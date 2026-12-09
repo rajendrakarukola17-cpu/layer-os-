@@ -232,10 +232,15 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
    source race in an unintegrated prototype only; and the admission state
    machine now exists as a default-off single-process prototype
    (`celina_pkg/admission_gate.py`, 10 tests, not imported by any runtime
-   path — no cross-process atomicity, fictional exclusion, oracle verify).
-   Still open: cross-process enrollment protocol (incl. pre-import
-   enrollment; protected `config.py` change needs approval), durable
-   controller ownership/crash recovery, selective-restart authorization,
+   path — no cross-process atomicity, fictional exclusion, oracle verify);
+   a cross-process flock-guarded prototype also exists
+   (`admission_gate_xproc.py`: shared record/participants/active-token
+   files, atomic admit across cooperating processes, resumable durable
+   CLOSING, controller-only stale-token pruning; subprocess tests pass
+   on Linux). Still open: production wiring incl. pre-import enrollment
+   (protected `config.py` change needs approval), durable controller
+   ownership/crash recovery beyond the label record, selective-restart
+   authorization, lock ordering with real install/writer flocks,
    recoverable installer transaction across app+venv+units+services+data.
    Prototypes/models exist (`writer_gate.py`, `maintenance_simulator.py`,
    admission design docs) — none is integrated enforcement.
@@ -277,6 +282,7 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
 | 2026-12-09 | (this series) | Whole-repo Linux suite + fixes: hygiene `BaseException`→`finally` (db_migration/gear0_storage/state_ops/gear05/release_prepare + subprocess timeouts), bwrap tmpfs-root remount-ro, audit clipboard/compose doubles, export-output paths, privilege-test absolute source path | Final run **6648 passed, 17 skipped, 2 failed** (both pass isolated: PATH harness + lock flake); logs `phase1-linux-{fullsuite,affected-rerun,bwrap-rerun,two-rerun}.log` |
 | 2026-12-09 | (this series) | Admission writer inventory completed + machine-checked guard test (DB/lease/spawn signal scan, all systemd units, launch-path grouping; stale `celina.service` row corrected) | New inventory test 5 passed (Windows + Linux); admission cluster on Linux **125 passed** (`phase1-linux-inventory.log`) |
 | 2026-12-09 | (this series) | Default-off admission-gate prototype (`celina_pkg/admission_gate.py`): enrollment/tokens, controller-claimed close, drain-gated fictional exclusion, verified reopen, review state, checksummed record recovering fail-closed; not imported by runtime paths | Prototype tests 10 passed (Windows + Linux); Linux admission+hygiene cluster **165 passed** (`phase1-linux-admission2.log`) |
+| 2026-12-09 | (this series) | Cross-process admission prototype V2 (`admission_gate_xproc.py`): flock-guarded shared record/participants/active tokens, atomic admit across processes, resumable CLOSING (no auto-REVIEW on join), controller-only `prune_stale` for killed holders; readiness G03/G10/G14 evidence refreshed | Linux real-subprocess tests: xproc 3 + V1 10 + inventory 5 = **18 passed** (`phase1-linux-xproc.log`); Windows skips xproc (fcntl) |
 
 Working-tree SHA-256 at last update (not a candidate): `gear05.py`
 `9bcdd7745a977c828d9657d225f2a51aa31fc75f7341dc20bb7d4cfcd5da8c62`,

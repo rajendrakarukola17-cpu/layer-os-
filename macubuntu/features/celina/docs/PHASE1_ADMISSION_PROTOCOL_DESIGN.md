@@ -17,6 +17,20 @@ imported by any runtime path. Its process-local lock provides **no**
 cross-process atomicity, its exclusion is a label rather than the real
 install/writer flocks, and `verified` is a caller oracle — see the module
 docstring. Tests: `test_phase1_admission_gate_prototype.py` (10 tests).
+
+**Cross-process prototype V2 (2026-12-09):** `admission_gate_xproc.py`
+(`SharedAdmissionGate`) keeps the same state machine but stores record /
+participants / active tokens in files under one root, with every
+operation under an exclusive flock so check-and-register is atomic across
+cooperating processes. Construction resumes the durable state as-is
+(a participant joining during a live CLOSING sees CLOSING and is denied;
+REVIEW is an explicit controller action). Killed holders leak tokens
+until the claimed controller calls `prune_stale` (pid-liveness check;
+PID-reuse caveat in the module docstring). Still not wired into runtime
+paths; no real install/writer flock ordering, oracle verify, or
+pre-import enrollment. Tests: `test_phase1_admission_xproc_prototype.py`
+(real subprocesses: cross-process denial + drain, killed-holder prune,
+restart resume).
 The inventory it would need to enroll is in
 `PHASE1_ADMISSION_ENROLLMENT_CRASH.md` (machine-checked by
 `test_phase1_writer_inventory.py`).

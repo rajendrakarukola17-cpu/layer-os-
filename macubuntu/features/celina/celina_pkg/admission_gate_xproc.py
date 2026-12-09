@@ -1,0 +1,345 @@
+"""EXPERIMENTAL cross-process admission prototype — not wired into runtime.
+
+V2 of the admission state machine (see admission_gate.py for V1 and
+docs/PHASE1_ADMISSION_PROTOCOL_DESIGN.md): shared state lives in files
+under one root directory, and every operation runs under an exclusive
+flock on ``.admission.lock`` so check-and-register is atomic across
+cooperating processes:
+
+- ``record.json``       state label (same checksummed format as V1)
+- ``participants.json`` enrolled participant ids
+- ``active.json``       admission tokens -> {participant, pid, boot_id}
+
+Explicit limitations (do not mistake this for a barrier):
+- Only cooperating processes using this module and the same root/boot
+  participate. Direct Python, old binaries, and non-cooperating writers
+  are invisible — the same caveat as writer_gate.
+- Tokens held by a killed process leak until an operator/controller
+  calls ``prune_stale``. Liveness is ``os.kill(pid, 0)``: PID reuse can
+  make a dead holder look alive (fail-closed: exclusion stays denied)
+  and a reused PID that happens to be dead-looking is not expected;
+  pruning is a controller-authorized manual action, never automatic.
+- ``verified`` remains a caller oracle, and exclusion remains a label,
+  not the real install/writer flocks. Lock *ordering* with those flocks
+  is future integration work required before any production use.
+- Pre-import enrollment (the config.py import-side-effects gap) is not
+  addressed here; that needs a protected-file change with approval.
+- Directory fsync is best-effort; same-boot rollback to an older valid
+  record remains undetectable (see PHASE1_ADMISSION_PROTOCOL_DESIGN.md).
+
+Nothing in production imports this module.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import secrets
+import time
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Iterator
+
+from .admission_gate import (
+    _FORMAT,
+    CLOSING,
+    EXCLUSION,
+    OPEN,
+    REVIEW,
+    AdmissionClosed,
+    AdmissionError,
+    NotEnrolled,
+    StaleOrCorruptRecord,
+    WrongController,
+    _checksum,
+)
+
+_RECORD = "record.json"
+_PARTICIPANTS = "participants.json"
+_ACTIVE = "active.json"
+_LOCK = ".admission.lock"
+
+
+def _read_json(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise StaleOrCorruptRecord(f"unreadable {path.name}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise StaleOrCorruptRecord(f"{path.name} is not a JSON object")
+    return data
+
+
+def _write_json_atomic(path: Path, payload: dict) -> None:
+    tmp = path.with_name(path.name + f".tmp{os.getpid()}")
+    with tmp.open("w", encoding="utf-8") as stream:
+        stream.write(json.dumps(payload, sort_keys=True) + "\n")
+        stream.flush()
+        try:
+            os.fsync(stream.fileno())
+        except OSError:
+            pass  # best-effort; see module limitations
+    tmp.replace(path)
+
+
+class SharedAdmissionGate:
+    """Flock-guarded admission state machine shared across processes."""
+
+    def __init__(self, root: Path, *, boot_id: str) -> None:
+        self._root = Path(root)
+        self._boot_id = boot_id
+        self._root.mkdir(parents=True, exist_ok=True)
+        self.state = OPEN
+        self.recovered_closed = False
+        with self._locked():
+            if not (self._root / _RECORD).exists():
+                self._save_record(
+                    {"state": OPEN, "controller_id": "", "generation": 0,
+                     "maintenance_done": False}
+                )
+            else:
+                # Resume the durable state as-is. A participant joining
+                # during a live CLOSING must see CLOSING (admissions
+                # denied), not a spurious REVIEW; a restarted controller
+                # likewise resumes CLOSING and must drive it forward or
+                # explicitly enter_review. recovered_closed is advisory.
+                payload, _parts, _active = self._current_locked()
+                self.recovered_closed = payload["state"] != OPEN
+
+    # -- locking / persistence helpers (call only under _locked) -----------
+
+    @contextmanager
+    def _locked(self) -> Iterator[None]:
+        self._root.mkdir(parents=True, exist_ok=True)
+        fd = os.open(self._root / _LOCK, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(fd)
+
+    def _load_record_locked(self) -> dict:
+        payload = _read_json(self._root / _RECORD)
+        if payload.get("format") != _FORMAT:
+            raise StaleOrCorruptRecord("admission record has wrong format")
+        checksum = payload.get("checksum")
+        body = {k: v for k, v in payload.items() if k != "checksum"}
+        if not isinstance(checksum, str) or _checksum(body) != checksum:
+            raise StaleOrCorruptRecord("admission record checksum mismatch (torn or tampered)")
+        if payload.get("boot_id") != self._boot_id:
+            raise StaleOrCorruptRecord("admission record is from a different boot; refusing")
+        if payload.get("state") not in (OPEN, CLOSING, EXCLUSION, REVIEW):
+            raise StaleOrCorruptRecord(f"unknown admission state {payload.get('state')!r}")
+        return payload
+
+    def _save_record(self, state_fields: dict) -> None:
+        payload = {
+            "format": _FORMAT,
+            "boot_id": self._boot_id,
+            "written_at": time.time(),
+            **state_fields,
+        }
+        payload["checksum"] = _checksum(payload)
+        _write_json_atomic(self._root / _RECORD, payload)
+
+    def _load_participants_locked(self) -> set[str]:
+        path = self._root / _PARTICIPANTS
+        if not path.exists():
+            return set()
+        data = _read_json(path)
+        names = data.get("participants")
+        if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+            raise StaleOrCorruptRecord("participants record malformed")
+        return set(names)
+
+    def _load_active_locked(self) -> dict:
+        path = self._root / _ACTIVE
+        if not path.exists():
+            return {}
+        data = _read_json(path)
+        tokens = data.get("tokens")
+        if not isinstance(tokens, dict):
+            raise StaleOrCorruptRecord("active record malformed")
+        return tokens
+
+    def _save_active_locked(self, tokens: dict) -> None:
+        _write_json_atomic(self._root / _ACTIVE, {"tokens": tokens})
+
+    def _current_locked(self) -> tuple[dict, set[str], dict]:
+        """Load fresh shared state as-is (no recovery conversion here:
+        that happens once at construction, otherwise a live CLOSING
+        gate would spuriously flip to REVIEW on the next operation)."""
+        payload = self._load_record_locked()
+        self.state = payload["state"]
+        return payload, self._load_participants_locked(), self._load_active_locked()
+
+    @staticmethod
+    def _require_controller(payload: dict, controller_id: str) -> None:
+        if not payload.get("controller_id") or controller_id != payload["controller_id"]:
+            raise WrongController("caller is not the claimed controller")
+
+    # -- participant side ----------------------------------------------------
+
+    def register_participant(self, participant_id: str) -> None:
+        with self._locked():
+            self._load_record_locked()
+            participants = self._load_participants_locked()
+            participants.add(participant_id)
+            _write_json_atomic(self._root / _PARTICIPANTS,
+                               {"participants": sorted(participants)})
+
+    def admit(self, participant_id: str) -> str:
+        with self._locked():
+            payload, participants, active = self._current_locked()
+            if participant_id not in participants:
+                raise NotEnrolled(f"participant {participant_id!r} is not enrolled")
+            if payload["state"] != OPEN:
+                raise AdmissionClosed(f"gate is {payload['state']}; new admissions denied")
+            token = secrets.token_hex(16)
+            active[token] = {
+                "participant": participant_id,
+                "pid": os.getpid(),
+                "boot_id": self._boot_id,
+                "admitted_at": time.time(),
+            }
+            self._save_active_locked(active)
+            return token
+
+    def done(self, token: str) -> None:
+        with self._locked():
+            self._load_record_locked()
+            active = self._load_active_locked()
+            if token not in active:
+                raise AdmissionError("unknown or already-released admission token")
+            del active[token]
+            self._save_active_locked(active)
+
+    def active_count(self) -> int:
+        with self._locked():
+            self._load_record_locked()
+            return len(self._load_active_locked())
+
+    # -- controller side -------------------------------------------------------
+
+    def claim_controller(self, controller_id: str) -> None:
+        with self._locked():
+            payload = self._load_record_locked()
+            owner = payload.get("controller_id") or ""
+            if owner and owner != controller_id:
+                raise WrongController(f"controller already claimed by {owner!r}")
+            payload["controller_id"] = controller_id
+            self._save_record({k: payload[k] for k in
+                                ("state", "generation", "maintenance_done") if k in payload}
+                               | {"controller_id": controller_id,
+                                  "generation": payload.get("generation", 0),
+                                  "maintenance_done": bool(payload.get("maintenance_done"))})
+
+    def begin_close(self, controller_id: str) -> None:
+        with self._locked():
+            payload, _parts, _active = self._current_locked()
+            self._require_controller(payload, controller_id)
+            if payload["state"] != OPEN:
+                raise AdmissionError(f"cannot begin close from state {payload['state']}")
+            self._save_record({"state": CLOSING,
+                                "controller_id": controller_id,
+                                "generation": payload.get("generation", 0),
+                                "maintenance_done": False})
+            self.state = CLOSING
+
+    def acquire_exclusion(self, controller_id: str) -> bool:
+        with self._locked():
+            payload, _parts, active = self._current_locked()
+            self._require_controller(payload, controller_id)
+            if payload["state"] != CLOSING:
+                raise AdmissionError(f"exclusion requires CLOSING state, got {payload['state']}")
+            if active:
+                return False
+            self._save_record({"state": EXCLUSION,
+                                "controller_id": controller_id,
+                                "generation": payload.get("generation", 0),
+                                "maintenance_done": False})
+            self.state = EXCLUSION
+            return True
+
+    def complete_maintenance(self, controller_id: str) -> None:
+        with self._locked():
+            payload, _parts, _active = self._current_locked()
+            self._require_controller(payload, controller_id)
+            if payload["state"] != EXCLUSION:
+                raise AdmissionError(f"maintenance requires EXCLUSION state, got {payload['state']}")
+            self._save_record({"state": EXCLUSION,
+                                "controller_id": controller_id,
+                                "generation": payload.get("generation", 0),
+                                "maintenance_done": True})
+
+    def verify_and_reopen(self, controller_id: str, *, verified: bool) -> None:
+        with self._locked():
+            payload, _parts, active = self._current_locked()
+            self._require_controller(payload, controller_id)
+            if not verified:
+                raise AdmissionError("reopen requires a verification signal")
+            if active:
+                raise AdmissionError("cannot reopen with active participants")
+            if payload["state"] == EXCLUSION and not payload.get("maintenance_done"):
+                raise AdmissionError("maintenance has not been completed under exclusion")
+            if payload["state"] not in (EXCLUSION, REVIEW):
+                raise AdmissionError(f"cannot reopen from state {payload['state']}")
+            self._save_record({"state": OPEN,
+                                "controller_id": controller_id,
+                                "generation": int(payload.get("generation", 0)) + 1,
+                                "maintenance_done": False})
+            self.state = OPEN
+            self.recovered_closed = False
+
+    def enter_review(self, controller_id: str) -> None:
+        with self._locked():
+            payload, _parts, _active = self._current_locked()
+            self._require_controller(payload, controller_id)
+            self._save_record({"state": REVIEW,
+                                "controller_id": controller_id,
+                                "generation": payload.get("generation", 0),
+                                "maintenance_done": False})
+            self.state = REVIEW
+
+    def prune_stale(self, controller_id: str) -> int:
+        """Remove tokens whose holder pid is dead (or from another boot).
+
+        Controller-authorized manual recovery only; PID reuse caveat in
+        the module docstring applies.
+        """
+        with self._locked():
+            payload, _parts, active = self._current_locked()
+            self._require_controller(payload, controller_id)
+            stale = []
+            for token, entry in active.items():
+                if not isinstance(entry, dict) or entry.get("boot_id") != self._boot_id:
+                    stale.append(token)
+                    continue
+                pid = entry.get("pid")
+                if not isinstance(pid, int):
+                    stale.append(token)
+                    continue
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    stale.append(token)
+                except PermissionError:
+                    pass  # exists, owned by someone else: still alive
+                except OSError:
+                    stale.append(token)
+            for token in stale:
+                del active[token]
+            if stale:
+                self._save_active_locked(active)
+            return len(stale)
+
+
+__all__ = [
+    "AdmissionClosed",
+    "AdmissionError",
+    "NotEnrolled",
+    "SharedAdmissionGate",
+    "StaleOrCorruptRecord",
+    "WrongController",
+]
