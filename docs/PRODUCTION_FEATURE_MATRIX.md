@@ -70,7 +70,7 @@ NOT VERIFIED (no clean-install evidence on a candidate).
 | `55-security-biometrics.sh` | Hardware security, TPM 2.0 advisory | `ENABLE_BIOMETRICS`, `ENABLE_DNS_FILTER`, `ENABLE_PARENTAL_CONTROLS` | Continue-on-error default. **Dry-run verified**: TPM/LUKS advisor inspect-only (never modifies encryption), biometric PAM opt-in echoes apt + pam_unix.so fallback verification, parental/DNS-filter/vault-audit opt-in echoes, AppArmor bwrap deploy echo — all default-off gates refuse cleanly; zero stubs fire |
 | `60-extras.sh` | Extras (tiling, flameshot, screen recorder) | `ENABLE_TILING`, `ENABLE_FLAMESHOT`, `ENABLE_MACOS_CMD_KEYS`, … | Continue-on-error default; stage file delegates every mutation to dry-run-aware `common.sh` helpers — **verified**: fixture dry-run with all toggles on fires no stubbed mutating command and leaves HOME byte-identical (`test_phase1_stage60_dryrun.py`) |
 | `61-recovery-polish.sh` | Recovery & polish (timeshift, btrfs-only) | `ENABLE_TIMESNAP`, `ENABLE_BTRFS_SNAPPER`, `ENABLE_SELF_HEAL` | Continue-on-error default. **Dry-run verified**: timeshift opt-in skips on non-btrfs root (rsync mode intentionally never enabled) and yields to Snapper when both on; Snapper verification warn-only off-btrfs; sysext status read-only; self-heal opt-in echoes; final polish (fc-cache/desktop-db/ldconfig) proven unreachable under dry-run; zero stubs fire |
-| `70-feature-celina.sh` | Built-in Celina AI feature | `ENABLE_CELINA`, `ENABLE_VOICE_PIPELINE_UPGRADE` | Continue-on-error default; see Celina rows above for runtime evidence |
+| `70-feature-celina.sh` | Built-in Celina AI feature | `ENABLE_CELINA`, `ENABLE_VOICE_PIPELINE_UPGRADE` | Continue-on-error default. **Dry-run verified** (`test_phase1_stage70_celina_dryrun.py`): unconditional `--check-upgrade` proven read-only (exits before staging), slice/XDG-dir/ollama-pull echoes, voice opt-in echoes, standalone installer `--dry-run` really executed with zero stubs firing and HOME byte-identical; `ENABLE_CELINA=false` exits at the top before even the check-upgrade (no runtime state, no installer invocation). Runtime evidence for Celina itself: see Celina rows above |
 | `99-verify.sh` | Strict post-install security/OS verification | Mirrors the `ENABLE_*` toggles it verifies | Failure surfaces in pipeline summary/exit 1 under default policy. **Fixture-verified** (non-dry never run in tests): read-only probes only (command/service/file/permission checks, sysctl reads, python unit blocks, /tmp .mubundle self-test); under dry-run it echoes the state.json would-write, suppresses the failure banner, and exits 0 with `[DRY-RUN PREVIEW COMPLETE]` even with required components missing; nonzero exit + `VERIFICATION FAILED` banner exist only in non-dry mode |
 
 Evidence: header/toggle trace of all 19 stage files plus
@@ -80,8 +80,8 @@ whole-suite runs). Guard: `test_phase1_stage_matrix.py` fails if a
 stage file exists that this matrix does not name. Next evidence:
 per-toggle defaults audit inside `init_defaults` (now done, below),
 clean-install and interrupted-run VM evidence per stage class
-(dry-run paths for stages 00/10/20/25/30/32/33/34/35/40/45/46/49/50/55/60/61/99
-are fixture-verified, see their rows; Stage 70 is covered by its own suites; real
+(dry-run paths for all 19 stages are
+fixture-verified, see their rows; real
 kernel/bootloader/hardware effects remain VM-only).
 
 ### Toggle defaults (traced 2026-12-09, machine-checked)
