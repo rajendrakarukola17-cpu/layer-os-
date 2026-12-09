@@ -58,7 +58,7 @@ NOT VERIFIED (no clean-install evidence on a candidate).
 | `20-appearance.sh` | macOS appearance (theme/fonts/blur) | `DISABLE_PER_FRAME_BLUR`, `ENABLE_HIDPI_FONTS`, `ENABLE_SAFARI_FIREFOX`, … | Continue-on-error default |
 | `25-desktop-dock.sh` | Desktop extensions, floating dock | `ENABLE_CLIPBOARD_HISTORY`, `ENABLE_DYNAMIC_ISLAND_EXT`, `ENABLE_DESKTOP_ICONS`, … | Continue-on-error default |
 | `30-input-typography.sh` | Input physics & typography | `ENABLE_EXPERIMENTAL_UINPUT` (experimental gate), `ENABLE_WAYLAND_TEXT_INJECTION` | Continue-on-error default |
-| `32-low-latency-kernel.sh` | Low-latency kernel (XanMod/Liquorix) | `ENABLE_LOW_LATENCY_KERNEL`, `ENABLE_SCHED_EXT` | Continue-on-error default; kernel/bootloader-class change — reboot implications NOT VERIFIED |
+| `32-low-latency-kernel.sh` | Low-latency kernel (XanMod/Liquorix) | `ENABLE_LOW_LATENCY_KERNEL` (default **false**, choice `xanmod`), `ENABLE_SCHED_EXT` (default **true**) | Continue-on-error default; kernel/bootloader-class change takes effect only after reboot (stage records a manual reboot step). **Fixture-verified** (`test_phase1_stage32_kernel_dryrun.py`): default posture skips kernel + warns-only on missing sched_ext sysfs; opted-in xanmod dry-run echoes keyring/apt/kernel + scx config writes with zero stubs firing; **liquorix fails closed without dry-run** (no pinned key SHA-256 — exit 1 before any download) and warns-blocked under dry-run; unknown choice exits 1. Secure Boot MOK re-enrollment warning traced. Real kernel install/reboot/VM evidence still NOT VERIFIED — never exercised here |
 | `33-preload.sh` | Predictive app preloading | `ENABLE_PRELOAD`, `SKIP_PRELOAD` (incl. known NVMe-transport skip) | Continue-on-error default |
 | `34-snap-removal.sh` | Replace snaps with native packages | `ENABLE_SNAP_REMOVAL` (default **true**) | Continue-on-error default; destructive-class stage. **Dry-run verified**: fixture dry-run under default-on toggle fires no mutating stub, HOME byte-identical; opt-out without dry-run also fires no dangerous stub (`test_phase1_destructive_stages_dryrun.py`) |
 | `35-memory-zram.sh` | ZRAM swap & VM sysctl tuning | Many (zram, MGLRU, sched-ext, BBR, noatime, fstrim, …) | Continue-on-error default |
@@ -80,8 +80,8 @@ whole-suite runs). Guard: `test_phase1_stage_matrix.py` fails if a
 stage file exists that this matrix does not name. Next evidence:
 per-toggle defaults audit inside `init_defaults` (now done, below),
 clean-install and interrupted-run VM evidence per stage class
-(destructive stage 32 kernel-class next; 34/49 dry-run paths and
-Stage 60 dry-run safety are now fixture-verified, see their rows).
+(dry-run paths for stages 32/34/49/60 are now fixture-verified, see
+their rows; real kernel/bootloader effects remain VM-only).
 
 ### Toggle defaults (traced 2026-12-09, machine-checked)
 
