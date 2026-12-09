@@ -259,8 +259,14 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
    Prototypes/models exist (`writer_gate.py`, `maintenance_simulator.py`,
    admission design docs) — none is integrated enforcement.
 5. **Data recovery (Workstream D, G04–G05):** apply paths intentionally
-   remain disabled/fail-closed. Ownership map, authenticated backups,
-   tested restores/migrations on disposable datasets still required.
+   remain disabled/fail-closed. The storage ownership inventory is now
+   complete and machine-checked (`PHASE1_STORAGE_OWNERSHIP.md` coverage
+   section + `test_phase1_storage_inventory.py`: every DB opener named
+   with root/override, every `.db` literal in the storage/export modules
+   inventoried, checkpoint fixed list enumerated; `gear0_iot.py` live
+   path explicitly untraced). Still required: authenticated backups,
+   tested restores/migrations on disposable datasets, WAL/SHM +
+   cross-file consistency protocol.
 6. **Security/supply chain (Workstream E, G06–G07):** keep broker/approval
    fail-closed; `models/pins.proposed.json` (32 BLOCKED, null hashes) still
    needs trusted provenance before any download/use. Independent review
@@ -310,6 +316,7 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
 | 2026-12-09 | (this series) | Crash-matrix sweep: real subprocess killed at every publish hook point (data-snapshot/journal/publishing/units/pointer/before-commit) with units+data enabled; recovery classification and rollback/retry/commit actions asserted per point | Linux coordinator **29 passed**; release cluster **123 passed** (`phase1-linux-coord.log`) |
 | 2026-12-09 | (this series) | Controller-death during maintenance/acquisition (SIGKILL subprocesses): OS flock release, live-pid takeover refusal, fail-closed `recover_controller` → REVIEW → reopen, fresh gate-serialized publish succeeds | Linux coordinator **31 passed**; release cluster **125 passed** (`phase1-linux-coord.log`) |
 | 2026-12-09 | (this series) | Whole-protocol kill-matrix: participant killed during drain (prune then publish), publisher killed inside gate at `after_units` (rollback + reopen), restart consumer killed before consume (token outstanding blocks reopen) | Linux coordinator **34 passed**; release cluster **128 passed** |
+| 2026-12-09 | (this series) | Storage ownership inventory completed + machine-checked guard (every DB opener named with root/override; every `.db` literal in storage/export modules inventoried; checkpoint fixed list enumerated; `gear0_iot` live path flagged untraced) | Guards 7 passed (Windows); Linux storage cluster **160 passed** (`phase1-linux-storage.log`) |
 
 Working-tree SHA-256 at last update (not a candidate): `gear05.py`
 `9bcdd7745a977c828d9657d225f2a51aa31fc75f7341dc20bb7d4cfcd5da8c62`,

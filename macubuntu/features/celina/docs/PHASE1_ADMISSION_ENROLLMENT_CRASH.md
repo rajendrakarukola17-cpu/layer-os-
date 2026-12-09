@@ -101,6 +101,9 @@ Plugins and subpackages: `plugins/data_oracle.py`, `plugins/habit_engine.py`,
 `plugins/self_heal.py`, `planner/task_graph.py`, `security/mcp_guard.py`,
 `selfimprove/l4/store.py`, `selfimprove/wiring/_token_store.py`.
 Already covered above: `state_ops.py`, `gear0_storage.py`, `db_migration.py`.
+Transaction snapshots: `install_coordinator.py` opens caller-listed
+databases read-only for WAL-safe snapshot copies under
+`transactions/<txid>.data-snapshot/` (evidence only, never restored).
 Each opener may use a different root/override (`config` paths,
 `CELINA_STORAGE_DIR`, explicit `db_path` arguments); a barrier must enroll
 per effective root, not per module name.

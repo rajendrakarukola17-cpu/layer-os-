@@ -50,6 +50,39 @@ Additional stores include task, trace, other knowledge graph, spotlight, event, 
 - The `db_cutover` CLI apply and `db_migration.complete_cutover` are disabled; the read-only plan is advisory and does not establish integrity or quiescence. Valid v1 receipts remain accepted by the separate path gate for compatibility, not as authenticated proof; receipt inspection is capped at 64 KiB and rejects malformed or changing files, while source hashing itself is not bounded. The raw `copy_sqlite_database` helper still writes, and older binaries/direct tools can bypass this boundary. See `docs/db-cutover.md`.
 - The Gear 0 initialization lock covers cooperating initializers only; it does **not** establish that database writers have stopped. Other recovery tools or older installed binaries may still mutate data.
 
+## Machine-checked coverage (2026-12-09)
+
+`tests/test_phase1_storage_inventory.py` enforces this section: every
+`celina_pkg` module matching a DB signal (`sqlite3.connect` /
+`init_production_db`) must be named here, and every `.db` filename
+literal in `gear0_storage.py`, `state_ops.py`, `config.py`, `gear0.py`,
+or `memory.py` must appear here. Modules not in the table above:
+
+| Store / source owner | Default path or path rule | Explicit override / notes |
+|---|---|---|
+| L1 semantic cache (`gear0.py`) | Same DB file as L0 exact cache (`D/celina/cache/l0_exact.db` by default); versioned `l1_cache_v2` rows filtered by `EMBEDDER_ID`, legacy unversioned rows ignored (see `PHASE1_GEAR0_VECTOR_REBUILD_PLAN.md`) | `db_path` argument on store/lookup APIs |
+| Cutover engine (`db_migration.py`) | No default store; caller-supplied source/destination paths only | Apply remains disabled; see `docs/db-cutover.md` |
+| Install coordinator snapshots (`install_coordinator.py`) | No live store of its own; reads caller-listed DBs under a caller-supplied data dir (read-only WAL-safe backup) into `transactions/<txid>.data-snapshot/` | Snapshot copies are transaction evidence, never auto-restored |
+| Graph store (`graph_store.py`) | Caller-supplied `db_path` required; no default literal in source | Root is whatever the caller passes — trace callers before cutover |
+| Island UI (`island_ui.py`) | No own DB; uses the router's `MemoryDB` (`C/memory.db`) plus `C/live_os_events.json` | — |
+| Finder tags (`macos_glue.py`) | `C/finder_tags.db` (table above) | Constructor `db_path` override |
+| Data oracle (`plugins/data_oracle.py`) | Caller-supplied third-party SQLite databases, read-only by default | Not Celina-owned stores; do not migrate as Celina state |
+| Self model (`self_model.py`) | Defaults to `config.DB_PATH` (`C/memory.db`, the shared core store) | `db_path` constructor argument |
+| Self-improve L4 store (`selfimprove/l4/store.py`) | Caller-supplied `db_path` required | — |
+| Approval spend ledger (`selfimprove/wiring/_token_store.py`) | `<directory>/approval-spends.sqlite3` | Directory is caller/config supplied; security-sensitive ledger, trace before any move |
+| Production DB helper (`sqlite_utils.py`) | No own store; `init_production_db(path)` opens the caller-supplied target | The path each caller passes decides ownership |
+| State export (`state_ops.py`) | Fixed DB list under supplied `base_dir` (default `C`): `memory.db`, `cache.db`, `spotlight_index.db`, `kg.db`, `tasks.db`, `traces.db`, `working_memory.db`, `ast_rag.db` (legacy retain), `ast_graph.db`, `priority_kg.db` | Output must avoid the source tree except `backups/` (see coverage above) |
+| Token speed cache (`token_speed.py`) | `<cache_dir>/cache.db` via `init_production_db` | Cache-dir-derived; confirm per caller whether this is the same file as `C/cache.db` before assuming identity |
+| IoT store (`gear0_iot.py` / checkpoint `iot.db`) | Checkpoint candidate `G/shared/iot.db`; the module contains no `.db` literal (path built dynamically elsewhere) | Owner live path **not traced** — must be established before cutover; do not assume the checkpoint file is its live store |
+
+Checkpoint DB list (`gear0_storage._CHECKPOINT_DB_FILES`, all under
+`G/shared`): `celina_shared.db`, `habits.db`, `self_heal.db`,
+`gear0_ledger.db`, `memory.db`, `contacts.db`, `graph.db`, `lists.db`,
+`routines.db`, `iot.db`, `assistant.db`. This fixed list — not operator
+choice — decides checkpoint coverage; anything outside it (overrides,
+`L`/`D`/`H` roots, `approval-spends.sqlite3`) is absent unless listed
+in the table above as covered by another mechanism.
+
 ## Required before cutover
 
 1. Review actual active consumers and paths for a representative installation, with the operator's permission. Include services, other versions, dynamically supplied paths, symlinks, aliases and mount boundaries.
