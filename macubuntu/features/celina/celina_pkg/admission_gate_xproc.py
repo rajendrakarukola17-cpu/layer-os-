@@ -25,9 +25,12 @@ Explicit limitations (do not mistake this for a barrier):
   through ``recover_controller``, which lands in REVIEW — recovery
   never resumes an interrupted close or reopens implicitly. A live
   recorded controller pid blocks both takeover and recovery.
-- ``verified`` remains a caller oracle, and exclusion remains a label,
-  not the real install/writer flocks. Lock *ordering* with those flocks
-  is future integration work required before any production use.
+- ``verified`` remains a caller oracle. ``maintenance_exclusion``
+  holds the real install + writer flocks in that order (see its
+  docstring), but the state check and lock acquisition are not one
+  atomic cross-process step, roots must match the installer's, and
+  production wiring must still reconcile the launcher's shared install
+  lock and restart paths before any real use.
 - Pre-import enrollment (the config.py import-side-effects gap) is not
   addressed here; that needs a protected-file change with approval.
 - Directory fsync is best-effort; same-boot rollback to an older valid
@@ -47,6 +50,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
+from . import release_switch, writer_gate
 from .admission_gate import (
     _FORMAT,
     CLOSING,
@@ -337,6 +341,42 @@ class SharedAdmissionGate:
                                 "maintenance_done": False})
             self.state = EXCLUSION
             return True
+
+    @contextmanager
+    def maintenance_exclusion(self, controller_id: str) -> Iterator[None]:
+        """Hold real install + writer locks under the admission exclusion.
+
+        Lock ordering (the only supported order): the short-lived
+        admission record lock is used only to check state and is always
+        released first; then the install lock
+        (``release_switch._install_lock``, nonblocking) is taken, then
+        the writer maintenance lease (exclusive, nonblocking). On exit
+        they release in reverse order. Busy install lock raises
+        ``OSError`` before the writer lease is touched; busy writer
+        lease raises ``WriterGateBusy`` and unwinds the install lock.
+        Re-entry is not supported: nested acquisition raises ``OSError``
+        from the nonblocking install flock and leaves the outer hold
+        intact. The gate remains in EXCLUSION state after the context;
+        reopening is the separate ``verify_and_reopen`` step.
+
+        Prototype limits: the state check and lock acquisition are not
+        one atomic cross-process step (a second controller process
+        could interleave transitions), and concurrent controller calls
+        from this same process are caller error. Production wiring must
+        also reconcile roots: install/writer locks here use this gate's
+        root, which must be the same root the installer and writer
+        participants actually use.
+        """
+        with self._locked():
+            payload = self._load_record_locked()
+            self._require_controller(payload, controller_id)
+            if payload["state"] != EXCLUSION:
+                raise AdmissionError(
+                    f"maintenance exclusion requires EXCLUSION state, got {payload['state']}"
+                )
+        with release_switch._install_lock(self._root):
+            with writer_gate.maintenance_lease(self._root):
+                yield
 
     def complete_maintenance(self, controller_id: str) -> None:
         with self._locked():

@@ -72,8 +72,12 @@ on any host remains unverified.
 
 **Lease participation is the exception, not the norm.** Of all DB-opening
 modules below, only `dbus_service.py` and `os_events.py` take a
-`writer_lease` (the gate itself is `writer_gate.py`). Every other module
-— including all Gear 0 satellite stores — opens SQLite without admission.
+`writer_lease` (the gate itself is `writer_gate.py`). The default-off
+prototypes `admission_gate.py` (single-process) and
+`admission_gate_xproc.py` (cross-process; its `maintenance_exclusion`
+takes `maintenance_lease` under the install lock) are not runtime
+participants until wired in. Every other module — including all Gear 0
+satellite stores — opens SQLite without admission.
 Install-lock participation is separate: shell `features/celina/install.sh`,
 root `install.sh`, `ops/lib/common.sh` (ops pip), and
 `stages/70-feature-celina.sh` use the `.install.lock` flock in shell;

@@ -16,6 +16,7 @@ import pytest
 fcntl = pytest.importorskip("fcntl")
 
 from celina_pkg import admission_gate_xproc as ax  # noqa: E402
+from celina_pkg import release_switch, writer_gate  # noqa: E402
 
 PY = sys.executable
 PKG_PARENT = str(Path(ax.__file__).resolve().parents[1])
@@ -199,6 +200,85 @@ def test_dead_controller_open_state_allows_takeover_claim(tmp_path):
     assert gate.state == ax.OPEN
     gate.register_participant("svc")
     assert gate.admit("svc")
+
+
+def _install_lock_free(root) -> bool:
+    fd = os.open(root / ".install.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        return True
+    finally:
+        os.close(fd)
+
+
+def _writer_lease_free(root) -> bool:
+    try:
+        with writer_gate.writer_lease(root):
+            return True
+    except writer_gate.WriterGateBusy:
+        return False
+
+
+def _excluded_gate(tmp_path):
+    root = tmp_path / "gate"
+    gate = ax.SharedAdmissionGate(root, boot_id="boot-test")
+    gate.claim_controller("maint-1")
+    gate.begin_close("maint-1")
+    assert gate.acquire_exclusion("maint-1") is True
+    return root, gate
+
+
+def test_maintenance_exclusion_holds_both_locks_then_releases(tmp_path):
+    root, gate = _excluded_gate(tmp_path)
+    with gate.maintenance_exclusion("maint-1"):
+        assert not _install_lock_free(root)
+        assert not _writer_lease_free(root)
+    assert _install_lock_free(root)
+    assert _writer_lease_free(root)
+    assert gate.refresh() == ax.EXCLUSION  # still closed; reopen is separate
+
+
+def test_maintenance_exclusion_writer_busy_unwinds_install_lock(tmp_path):
+    root, gate = _excluded_gate(tmp_path)
+    with writer_gate.writer_lease(root):
+        with pytest.raises(writer_gate.WriterGateBusy):
+            with gate.maintenance_exclusion("maint-1"):
+                pass
+    assert _install_lock_free(root)  # unwound, not leaked
+    assert gate.refresh() == ax.EXCLUSION
+
+
+def test_maintenance_exclusion_install_busy_never_takes_writer(tmp_path):
+    root, gate = _excluded_gate(tmp_path)
+    with release_switch._install_lock(root):
+        with pytest.raises(OSError):
+            with gate.maintenance_exclusion("maint-1"):
+                pass
+        assert _writer_lease_free(root)  # writer lock was never taken
+
+
+def test_maintenance_exclusion_requires_exclusion_state(tmp_path):
+    root = tmp_path / "gate"
+    gate = ax.SharedAdmissionGate(root, boot_id="boot-test")
+    gate.claim_controller("maint-1")
+    with pytest.raises(ax.AdmissionError):
+        with gate.maintenance_exclusion("maint-1"):
+            pass
+    assert _install_lock_free(root)
+    assert _writer_lease_free(root)
+
+
+def test_maintenance_exclusion_is_not_reentrant(tmp_path):
+    root, gate = _excluded_gate(tmp_path)
+    with gate.maintenance_exclusion("maint-1"):
+        with pytest.raises(OSError):
+            with gate.maintenance_exclusion("maint-1"):
+                pass
+        assert not _install_lock_free(root)  # outer hold intact after failed re-entry
+    assert _install_lock_free(root)
 
 
 def test_restart_resumes_closing_and_completes_lifecycle(tmp_path):

@@ -37,6 +37,20 @@ enrollment. Tests: `test_phase1_admission_xproc_prototype.py`
 (real subprocesses: cross-process denial + drain, killed-holder prune,
 restart resume, controller-kill recovery to REVIEW, dead-controller
 OPEN takeover).
+
+**Lock ordering (prototype, 2026-12-09):** `maintenance_exclusion()`
+holds the real flocks in the only supported order — short-lived
+admission record lock (check only, always released) → install lock
+(`release_switch._install_lock`, nonblocking) → writer maintenance
+lease (exclusive, nonblocking) — releasing in reverse on exit. Busy
+writer lease unwinds the install lock; busy install lock never touches
+the writer lease; re-entry raises from the nonblocking install flock
+with the outer hold intact. Gate roots for the two flocks are the
+gate root, so production wiring must reconcile them with the
+installer's actual root. The state check and lock acquisition are not
+one atomic cross-process step; making them atomic (or proving the
+window safe under single-controller claim) is required before any
+production use.
 The inventory it would need to enroll is in
 `PHASE1_ADMISSION_ENROLLMENT_CRASH.md` (machine-checked by
 `test_phase1_writer_inventory.py`).
