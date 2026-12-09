@@ -523,6 +523,71 @@ class LlamaServer:
                 return mid
         return None
 
+    def served_model_strict(self) -> tuple[str | None, str]:
+        """Strict served-model identity: refuse ambiguous answers.
+
+        Returns ``(model, "")`` on a single consistent identity, else
+        ``(None, reason)`` where reason is ``duplicate-keys``,
+        ``conflicting-fields``, ``multiple-models``, ``unparseable``,
+        or ``no-identity``. Unlike :meth:`served_model` (lenient
+        legacy precedence: duplicate keys last-wins, first identity
+        field wins, first ``/v1/models`` entry wins), duplicate JSON
+        keys are rejected via ``_unique_json_object``, conflicting
+        identity fields are refused, and a multi-entry models
+        response is ambiguous rather than first-wins. Callers that can
+        refuse ambiguity (Gear 0.5) should prefer this method; the
+        lenient method remains for compatibility callers.
+        """
+        props_values: list[str] = []
+        raw: bytes | None = None
+        try:
+            with urllib.request.urlopen(  # nosec B310 — base_url is the loopback literal in __init__
+                f"{self.base_url}/props", timeout=2.5
+            ) as resp:
+                if int(getattr(resp, "status", 0)) == 200:
+                    raw = resp.read() or b"{}"
+        except (urllib.error.URLError, TimeoutError, OSError):
+            raw = None
+        if raw is not None:
+            try:
+                payload = json.loads(raw, object_pairs_hook=_unique_json_object)
+            except ValueError as exc:
+                return None, "duplicate-keys" if "duplicate" in str(exc) else "unparseable"
+            if isinstance(payload, dict):
+                for key in ("model_path", "model", "model_alias"):
+                    value = payload.get(key)
+                    if isinstance(value, str) and value:
+                        props_values.append(value)
+        if props_values:
+            first = props_values[0]
+            if any(not _same_model(value, first) for value in props_values[1:]):
+                return None, "conflicting-fields"
+            return first, ""
+        # Fallback: /v1/models must name exactly one model.
+        raw_models: bytes | None = None
+        try:
+            with urllib.request.urlopen(  # nosec B310 — base_url is the loopback literal in __init__
+                f"{self.base_url}/v1/models", timeout=2.5
+            ) as resp:
+                if int(getattr(resp, "status", 0)) == 200:
+                    raw_models = resp.read() or b"{}"
+        except (urllib.error.URLError, TimeoutError, OSError):
+            raw_models = None
+        if raw_models is None:
+            return None, "no-identity"
+        try:
+            payload = json.loads(raw_models, object_pairs_hook=_unique_json_object)
+        except ValueError as exc:
+            return None, "duplicate-keys" if "duplicate" in str(exc) else "unparseable"
+        data = payload.get("data") if isinstance(payload, dict) else None
+        if isinstance(data, list) and len(data) > 1:
+            return None, "multiple-models"
+        if isinstance(data, list) and len(data) == 1 and isinstance(data[0], dict):
+            mid = data[0].get("id")
+            if isinstance(mid, str) and mid:
+                return mid, ""
+        return None, "no-identity"
+
     def ready_for(self, model_path: str | Path) -> bool:
         """Is this server awake AND serving the model we asked for?
 

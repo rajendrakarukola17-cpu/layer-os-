@@ -328,6 +328,27 @@ def test_smollm_dispatch_blocked_while_gear05_cleanup_latched(monkeypatch):
     assert calls == []
 
 
+def test_gear05_prefers_strict_identity_over_lenient(monkeypatch):
+    """If the server offers served_model_strict, Gear 0.5 must use it:
+    an ambiguous strict result refuses even when the lenient
+    served_model() name would match."""
+    class StrictServer(FakeServer):
+        def served_model_strict(self):
+            self.events.append("served_model_strict")
+            return None, "duplicate-keys"
+
+    monkeypatch.setattr(llama_server, "LlamaServer", StrictServer)
+    result = gear05.execute_short(
+        "fixture input", {"task_shape": "short_gen", "confidence": 1.0},
+        workers={"general": Path("/fake/fixture.gguf")},
+    )
+    assert not result.ok()
+    assert result.text == ""
+    events = StrictServer.instances[-1].events
+    assert "served_model_strict" in events
+    assert "chat" not in events
+
+
 def test_escalation_refuses_cleanup_uncertain_previous_response(monkeypatch):
     calls = []
     router = _stub_escalation(monkeypatch, calls)

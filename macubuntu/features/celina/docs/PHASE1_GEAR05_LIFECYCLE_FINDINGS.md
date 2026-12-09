@@ -141,3 +141,16 @@ called after operator verification (restart also clears it, with the
 port-check backstop above). Endpoint-to-child binding remains an
 assertion, not proof, and real pinned-runtime verification is still
 outstanding. Production remains **NO-GO**.
+
+## Subsequent strict-identity increment
+
+`LlamaServer.served_model_strict()` now parses identity strictly
+(duplicate JSON keys rejected, conflicting identity fields refused,
+multi-entry `/v1/models` refused as ambiguous) and Gear 0.5 prefers
+it over the lenient `served_model()` when available; the lenient
+method remains unchanged for compatibility callers, with its
+last-wins/first-wins behaviour pinned by characterization tests
+(`test_phase1_llama_strict_identity.py`). This removes ambiguity
+*within* an endpoint response; it does not bind the endpoint to the
+owned child (a swapped or lying endpoint can still assert the right
+name), so endpoint-to-child binding remains open as above.

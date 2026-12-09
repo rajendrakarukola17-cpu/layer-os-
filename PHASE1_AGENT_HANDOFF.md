@@ -213,12 +213,15 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
    regular-file `/etc/resolv.conf` → 8.8.8.8/1.1.1.1). Still missing:
    CI on an exact candidate SHA, VM/hardware checks, signed artifacts
    (G10–G12, G14, G16).
-2. **Gear 0.5 residuals:** endpoint-to-child binding is only a
-   basename/path assertion (needs a mechanism the pinned server actually
-   supports); latch is now visible in `gear05_status()` but recovery is
-   still manual (`clear_cleanup_latch()` call, no UI/CLI); other
-   `_run_inner` micro/smolLM paths untouched; real pinned-server
-   load/sleep/wake/crash evidence missing (G01, G08).
+2. **Gear 0.5 residuals:** endpoint-to-child binding is still only a
+   name assertion (strict identity parsing now preferred by Gear 0.5 —
+   duplicate/conflicting/multi-model ambiguity refused — but a swapped
+   or lying endpoint can still assert the right name; needs a mechanism
+   the pinned server actually supports); latch is now visible in
+   `gear05_status()` but recovery is still manual
+   (`clear_cleanup_latch()` call, no UI/CLI); smolLM dispatch is
+   latch-gated and the micro path is deterministic (no model server);
+   real pinned-server load/sleep/wake/crash evidence missing (G01, G08).
 3. **Gear 0 stored-vector compatibility (G13):** versioned v2 cache is
    implemented (increment G; legacy rows ignored/untouched). Still open:
    admission-coordinated real-install rollout, operator-approved
@@ -338,6 +341,7 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
 | 2026-12-09 | (this series) | Gate-bound snapshot capture (`capture_snapshot_set`): live snapshots + set signing only inside `maintenance_exclusion`; pausing-holder subprocess proves cooperating writers refused during capture; wrong-state/wrong-controller refused before any snapshot | Linux storage cluster **258 passed**; Windows manifest tests 13 passed/4 skipped (POSIX-only gate tests) |
 | 2026-12-09 | (this series) | Sandbox set-restore rehearsal (`restore_snapshot_set_to_sandbox`): verified set copied to separate sandbox (all-or-nothing destination pre-check), restored copies re-validated + links re-checked, originals untouched; validly-signed drift refused before any copy | Linux storage cluster **262 passed** |
 | 2026-12-09 | (this series) | Non-cooperating-writer capture boundary proven: gate-ignoring subprocess mutates traces between per-store snapshots during gate capture (unblocked), signed-set build refuses the torn combination | Linux storage cluster **263 passed** |
+| 2026-12-09 | (this series) | Strict served-model identity: `LlamaServer.served_model_strict()` (duplicate-key rejection, conflicting-field and multi-model ambiguity refused) preferred by Gear 0.5 over lenient parsing, whose last-wins/first-wins behaviour is pinned by characterization tests | Windows strict+lifecycle 34 passed/4 skipped; Linux llama/gear05 suites **203 passed**; hygiene clean |
 | 2026-12-09 | (this series) | Legacy migration planning prototype: read-only layout classification (legacy-only/partial/managed-only/mixed/neither + identities), step plan with cutover hard-disabled, publish-into-legacy refusal preserved (journal aborted-not-flipped, legacy byte-untouched) | Linux coordinator **37 passed**; release cluster **131 passed** |
 | 2026-12-09 | (this series) | Legacy retirement/cutover prototype behind explicit opt-in: identity-verified journaled move-aside + restore, `execute_legacy_migration` (retire → gate-serialized publish → auto-restore on failure), retirement recovery classifier | Linux coordinator **42 passed**; release cluster **136 passed**; hygiene clean |
 

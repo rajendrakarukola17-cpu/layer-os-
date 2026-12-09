@@ -464,17 +464,29 @@ def _llama_generate(model_path: Path, prompt: str, options: dict[str, Any]) -> s
             raise RuntimeError(
                 f"owned llama-server for {model_path.name} is not running after start"
             )
+        served_strict = getattr(server, "served_model_strict", None)
         served_model = getattr(server, "served_model", None)
-        if not callable(served_model):
+        if not callable(served_strict) and not callable(served_model):
             raise RuntimeError(
                 "llama-server does not expose served_model(); "
                 f"cannot verify model identity for {model_path.name}"
             )
-        served = served_model()
-        if not _same_model_id(served, model_path):
-            raise RuntimeError(
-                f"wrong or unknown model served for {model_path.name}: {served!r}"
-            )
+        if callable(served_strict):
+            # Prefer strict identity: ambiguous answers (duplicate keys,
+            # conflicting fields, multiple models) are refused even if
+            # a lenient name extraction would have matched.
+            served, ambiguity = served_strict()
+            if not _same_model_id(served, model_path):
+                raise RuntimeError(
+                    f"wrong or unknown model served for {model_path.name}: "
+                    f"{served!r} ({ambiguity})"
+                )
+        else:
+            served = served_model()
+            if not _same_model_id(served, model_path):
+                raise RuntimeError(
+                    f"wrong or unknown model served for {model_path.name}: {served!r}"
+                )
         reply = server.chat(messages, **kwargs)
         reply_text = str(reply.get("choices", [{}])[0].get("message", {}).get("content", ""))
     except Exception as exc:
