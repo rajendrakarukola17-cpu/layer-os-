@@ -246,7 +246,11 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
    implemented + tested, reopen gated on outstanding tokens; protected
    token delivery + service binding still undesigned; root
    reconciliation and launcher shared-lock semantics implemented),
-   recoverable installer transaction across app+venv+units+services+data.
+   recoverable installer transaction across app+venv+units+services+data
+   (journaled publish prototype exists — `install_coordinator.py` +
+   `PHASE1_INSTALL_TRANSACTION_DESIGN.md`: prepared→publishing→committed
+   journal around the pointer flip, crash classification, pre-commit
+   rollback; units/data/schema remain outside the transaction).
    Prototypes/models exist (`writer_gate.py`, `maintenance_simulator.py`,
    admission design docs) — none is integrated enforcement.
 5. **Data recovery (Workstream D, G04–G05):** apply paths intentionally
@@ -293,6 +297,7 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
 | 2026-12-09 | (this series) | Xproc acquisition atomicity: admission flock held across state-check + install/writer acquisition (released before maintenance body); fault-injection subprocess test proves concurrent `enter_review` cannot interleave into the gap | Linux xproc+V1+inventory **27 passed**; admission cluster regression **165 passed**; hygiene scan clean (180 files) |
 | 2026-12-09 | (this series) | Xproc root reconciliation + launcher shared-lock semantics: `expected_install_root` gate-root equality enforced at construction; shared-holder blocks maintenance until exit; shared restart lock available after maintenance while gate still EXCLUSION | Linux xproc+V1+inventory **31 passed**; admission cluster regression **165 passed** (`phase1-linux-xproc2.log`) |
 | 2026-12-09 | (this series) | Selective-restart authorization prototype: single-use restart tokens (service+generation+boot+expiry bound, hashes only on disk), consume/revoke, reopen gated on outstanding tokens | Linux xproc+V1+inventory **36 passed**; admission cluster regression **165 passed** (`phase1-linux-xproc2.log`) |
+| 2026-12-09 | (this series) | Journaled install-publish coordinator prototype (`install_coordinator.py` + `PHASE1_INSTALL_TRANSACTION_DESIGN.md`): prepared→publishing→committed journal around pointer flip, read-only crash classification, pre-commit rollback only, other-boot fail-closed | Linux coordinator tests **7 passed** (incl. real subprocess kill after flip); release cluster **101 passed** (`phase1-linux-coord.log`, `phase1-linux-release-cluster.log`); hygiene scan clean |
 
 Working-tree SHA-256 at last update (not a candidate): `gear05.py`
 `9bcdd7745a977c828d9657d225f2a51aa31fc75f7341dc20bb7d4cfcd5da8c62`,

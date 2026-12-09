@@ -16,6 +16,8 @@ These checks are not authentication or comprehensive runtime validation. The ven
 
 The separate `maintenance_simulator` is only a fictional ordering model; it does not actually stop services, acquire locks or authorize use of these release prototypes. Its proposed stop/lock/restart ordering has unresolved races. See `PHASE1_MAINTENANCE_SIMULATION.md`.
 
+A journaled publish protocol over these primitives is designed/prototyped in `celina_pkg.install_coordinator` (default-off; see `PHASE1_INSTALL_TRANSACTION_DESIGN.md`): journaled `prepared → publishing → committed` phases around the pointer flip, read-only crash classification, pre-commit rollback only. It does not make the prototype deployable — units/data migration, admission serialization, and VM/power-loss validation remain required below.
+
 ## Required before any integration or deployment
 
 - Design, implement and validate safe migration of legacy installs and their operator config; never replace or silently adopt them.

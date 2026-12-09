@@ -1,0 +1,77 @@
+# Install transaction design — journaled publish over release generations (prototype)
+
+**Status: prototype design + default-off module (`celina_pkg/install_coordinator.py`),
+not wired to the installer, not approved for deployment.** The production
+installer still uses the legacy layout and its own narrower journal
+(`features/celina/install_transaction.py`, phases `venv`/`publishing` for
+in-place venv/app publication). This design covers only the managed-layout
+path built by the `release_prepare`/`release_switch` prototypes. Gate: G03.
+
+## Protocol
+
+A publish transaction journals each phase transition to
+`<root>/transactions/<txid>.json` (checksummed, atomic replace, best-effort
+directory fsync) around the one atomic operation that matters — the
+`current` symlink flip inside `release_switch.activate` (itself under the
+install lock, retaining both generations):
+
+1. **prepared** — journal created after validating the candidate generation
+   (`release_switch._release`: READY marker, layout, no `.PREPARING`) and
+   recording the previous pointer target.
+2. **publishing** — journal rewritten, then `activate(name)` flips the
+   pointer atomically (single relative symlink replace + directory sync;
+   a sync failure there raises `SwitchDurabilityUncertain` and leaves the
+   journal in `publishing` for classification, never an auto-retry).
+3. **committed** — after re-resolving the pointer and re-validating the
+   generation, journal rewritten as `committed`. This is the commit point:
+   an operator decision that the flipped generation was verified.
+
+Crash hooks (`after_journal`, `after_journal_publishing`, `after_pointer`,
+`before_commit`) exist only as a fault-injection seam for tests.
+
+## Crash matrix (what `recover` reports; recover itself is read-only)
+
+| Crash point | Pointer | Journal | `recover` status | Recovery action |
+|---|---|---|---|---|
+| Before journal | unchanged | none | `no-transaction` | Nothing happened; retry with a new txid |
+| After `prepared` | unchanged | prepared | `prepared-not-published` | Discard or publish later |
+| After `publishing`, before flip | unchanged | publishing | `aborted-not-flipped` | Safe to discard generation; old current intact |
+| After flip, before commit | new generation | publishing | `needs-verify` | Verify then `commit_verify`, or `rollback` to previous |
+| After commit | new generation | committed | `committed` | Forward-fix only; rollback refused |
+| Any phase, other boot | any | boot mismatch | `different-boot` | Fail-closed report; no automatic action (legacy journal has the same rule) |
+| Journal torn/tampered | any | invalid checksum | — (raises) | Manual review; never guess from a corrupt journal |
+
+`rollback` is allowed only from `publishing` with the pointer at the
+published generation: it flips back via `activate(previous)` (or unlinks
+`current` for a first install) and journals `rolled_back`. After commit,
+rollback is refused by design — pointer rollback cannot undo data/schema
+effects a running new generation may have produced.
+
+## Ordering with admission (production wiring, not yet implemented)
+
+Intended sequence once wired: admission close + drain verified →
+`maintenance_exclusion` (install lock then writer lease, atomically
+acquired) → journal `prepared`/`publishing` → pointer flip → verify →
+`committed` → release locks while admission stays closed → designated
+restart (restart tokens) → verified reopen. The prototype currently
+assumes a single controller for journal transitions (activate's internal
+install lock serializes only the flip itself); serializing the whole
+publish under admission is wiring work, as is root reconciliation
+(gate root == installer root, already enforceable in the xproc gate).
+
+## Explicit non-goals / limits
+
+- Units, services, timers, model downloads, and **data** are not part of
+  this transaction. A generation flip does not migrate or roll back data;
+  schema/data compatibility and backup/restore (G04) are separate protocols.
+- The legacy in-place installer journal is a different record in a
+  different place (`<root>/.install-transaction.json`); the two journals
+  must never be merged or confused during a future migration.
+- Power-loss durability beyond `release_switch`'s existing directory-sync
+  reporting is not claimed; torn journals fail closed to manual review.
+- No legacy-layout adoption: `activate` still refuses existing
+  `app`/`venv` beside a managed pointer.
+
+Tests: `test_phase1_install_coordinator_prototype.py` (happy path, crash
+at journal/pointer/commit boundaries, rollback rules, other-boot refusal,
+real subprocess `os._exit` after the flip, missing-generation refusal).
