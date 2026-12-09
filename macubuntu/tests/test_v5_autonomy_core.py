@@ -438,8 +438,10 @@ def test_tasks_db_wal_4thread_concurrency_and_state_ops_autonomy_cli(tmp_path: P
     prop_out = json.loads(capsys.readouterr().out)
     assert isinstance(prop_out, list)
 
-    # Verify export_state includes tasks.db cleanly via WAL-safe sqlite3.backup
-    archive = tmp_path / "export.tar.gz"
+    # Verify export_state includes tasks.db cleanly via WAL-safe sqlite3.backup.
+    # Output must use the allowed backups/ exception location (never inside
+    # the source storage being exported).
+    archive = tmp_path / "backups" / "export.tar.gz"
     res = state_ops.export_state(archive, base_dir=tmp_path, config_dir=tmp_path / "cfg")
     assert Path(res["archive_path"]).is_file()
     with tarfile.open(archive, "r:gz") as tf:

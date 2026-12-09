@@ -21,11 +21,10 @@ def test_run_as_user_drops_privileges():
     # Create a test script that prints whoami
     with tempfile.NamedTemporaryFile(mode="w", suffix=".sh", delete=False) as f:
         f.write(
-            """#!/usr/bin/env bash
-source core/common.sh
-init_defaults
-run_as_user whoami
-"""
+            "#!/usr/bin/env bash\n"
+            f'source "{REPO_ROOT}/core/common.sh"\n'
+            "init_defaults\n"
+            "run_as_user whoami\n"
         )
         f.flush()
         os.chmod(f.name, 0o755)

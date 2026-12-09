@@ -205,6 +205,11 @@ def _build_bwrap_python_cmd(
         "--setenv",
         "LANG",
         "C.UTF-8",
+        # Fresh tmpfs root (not --ro-bind / /, which would leak the host
+        # filesystem): error-free for runtime binds below, then remounted
+        # read-only at the end so `/` itself is not writable inside.
+        "--tmpfs",
+        "/",
         "--tmpfs",
         str(home_resolved),
         "--tmpfs",
@@ -222,6 +227,7 @@ def _build_bwrap_python_cmd(
         "/tmp/work",  # nosec B108 — bwrap sandbox chdir target, not temp file creation
     ]
     base_cmd.extend(_bwrap_runtime_bind_args())
+    base_cmd.extend(["--remount-ro", "/"])
     base_cmd.extend(["--", sandbox_py, "-I", f"/tmp/work/{script_path.name}"])  # nosec B108 — bwrap sandbox script path, not temp file creation
     if systemd_prefix:
         return systemd_prefix + base_cmd
@@ -264,6 +270,9 @@ def _build_bwrap_bash_cmd(
         "--setenv",
         "LANG",
         "C.UTF-8",
+        # Fresh tmpfs root, remounted read-only below (see python builder).
+        "--tmpfs",
+        "/",
         "--tmpfs",
         str(home_resolved),
         "--tmpfs",
@@ -281,6 +290,7 @@ def _build_bwrap_bash_cmd(
         "/tmp/work",  # nosec B108 — bwrap sandbox chdir target, not temp file creation
     ]
     base_cmd.extend(_bwrap_runtime_bind_args())
+    base_cmd.extend(["--remount-ro", "/"])
     base_cmd.extend(["--", sandbox_sh, "-c", command])
     if systemd_prefix:
         return systemd_prefix + base_cmd

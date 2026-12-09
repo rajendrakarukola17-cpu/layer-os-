@@ -61,11 +61,13 @@ def _acquire_storage_lock():
     # database writers or a service-stop mechanism. Keep the handle open until
     # initialization ends, and do not continue if flock itself fails.
     lock_fd = open(_STORAGE_LOCK_FILE, "a")
+    locked = False
     try:
         fcntl.flock(lock_fd, fcntl.LOCK_EX)
-    except BaseException:
-        lock_fd.close()
-        raise
+        locked = True
+    finally:
+        if not locked:
+            lock_fd.close()
     return lock_fd
 
 
@@ -140,6 +142,7 @@ def set_backend_state(state: dict[str, Any]) -> None:
         prefix=f".{BACKEND_STATE_FILE.name}.", suffix=".tmp", dir=BACKEND_STATE_FILE.parent
     )
     temp_path = Path(name)
+    published = False
     try:
         handle = os.fdopen(fd, "w", encoding="utf-8")
         fd = -1  # The file object owns the descriptor after fdopen succeeds.
@@ -148,11 +151,12 @@ def set_backend_state(state: dict[str, Any]) -> None:
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temp_path, BACKEND_STATE_FILE)
-    except BaseException:
-        if fd >= 0:
-            os.close(fd)
-        temp_path.unlink(missing_ok=True)
-        raise
+        published = True
+    finally:
+        if not published:
+            if fd >= 0:
+                os.close(fd)
+            temp_path.unlink(missing_ok=True)
 
 
 def initialize_storage() -> None:
@@ -253,6 +257,7 @@ def create_checkpoint(label: str = "pre_switch") -> str:
     ensure_storage_layout()
     ts = int(time.time())
     cp_dir = Path(tempfile.mkdtemp(prefix=f"{label}_{ts}_", dir=CHECKPOINTS_DIR))
+    published = False
     try:
         copied: list[str] = []
         for src_path, name in _CHECKPOINT_DB_FILES:
@@ -275,11 +280,12 @@ def create_checkpoint(label: str = "pre_switch") -> str:
         manifest_tmp = cp_dir / ".manifest.tmp"
         manifest_tmp.write_text(json.dumps(manifest, indent=2))
         os.replace(manifest_tmp, cp_dir / "manifest.json")
-    except BaseException:
+        published = True
+    finally:
         # On ordinary failures, discard this newly created directory only.
         # If cleanup itself fails, the directory has no published manifest.
-        shutil.rmtree(cp_dir, ignore_errors=True)
-        raise
+        if not published:
+            shutil.rmtree(cp_dir, ignore_errors=True)
     return str(cp_dir)
 
 

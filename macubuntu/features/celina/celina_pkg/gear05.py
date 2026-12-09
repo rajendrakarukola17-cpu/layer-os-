@@ -445,7 +445,7 @@ def _llama_generate(model_path: Path, prompt: str, options: dict[str, Any]) -> s
         kwargs["keep_alive"] = int(options["keep_alive"])
 
     reply_text = ""
-    failure: BaseException | None = None
+    failure: Exception | None = None
     try:
         start_ready = getattr(server, "start_ready", None)
         if not callable(start_ready):
@@ -477,13 +477,16 @@ def _llama_generate(model_path: Path, prompt: str, options: dict[str, Any]) -> s
             )
         reply = server.chat(messages, **kwargs)
         reply_text = str(reply.get("choices", [{}])[0].get("message", {}).get("content", ""))
-    except BaseException as exc:  # cleanup must still be attempted below
+    except Exception as exc:
         failure = exc
-
-    cleanup_error = _confirm_cleanup(server, model_path)
-    if cleanup_error is not None:
-        _latch_cleanup_uncertain(model_path)
-        raise CleanupUnconfirmed(cleanup_error) from failure
+    finally:
+        # Cleanup must be attempted on every path out of the try block,
+        # including BaseExceptions (e.g. KeyboardInterrupt), which are not
+        # caught above and keep propagating unless cleanup itself fails.
+        cleanup_error = _confirm_cleanup(server, model_path)
+        if cleanup_error is not None:
+            _latch_cleanup_uncertain(model_path)
+            raise CleanupUnconfirmed(cleanup_error) from failure
     if failure is not None:
         raise failure
     return reply_text

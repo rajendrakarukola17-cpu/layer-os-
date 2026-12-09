@@ -226,6 +226,7 @@ def prepare(
             [str(python_executable), "-m", "venv", "--system-site-packages", str(venv)],
             env=clean_env,
             check=True,
+            timeout=600,
         )
         py = venv / "bin/python"
         venv_config = venv / "pyvenv.cfg"
@@ -248,30 +249,34 @@ def prepare(
             ],
             env=clean_env,
             check=True,
+            timeout=60,
         )
         subprocess.run(
             [str(py), "-m", "pip", "install", "--require-hashes", "-r", str(locked_requirements)],
             env=clean_env,
             check=True,
+            timeout=3600,
         )
         app_env = dict(clean_env, PYTHONPATH=str(app))
         for statement in (
             "import celina_pkg.router",
             "from celina_pkg.gear0_5_smolLM import gear0_5_smolLM_available",
         ):
-            subprocess.run([str(py), "-P", "-c", statement], env=app_env, check=True)
+            subprocess.run([str(py), "-P", "-c", statement], env=app_env, check=True, timeout=120)
 
         marker = generation / "READY.json"
         fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        written = False
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
                 json.dump({"format": "celina.release.v1", "id": name}, stream, sort_keys=True)
                 stream.write("\n")
                 stream.flush()
                 os.fsync(stream.fileno())
-        except BaseException:
-            marker.unlink(missing_ok=True)
-            raise
+            written = True
+        finally:
+            if not written:
+                marker.unlink(missing_ok=True)
         # A killed process leaves .PREPARING, so even a complete-looking marker
         # cannot be selected. This does not establish power-loss durability.
         preparing.unlink()

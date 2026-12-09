@@ -270,7 +270,7 @@ def test_get_system_stats():
 
 def test_set_volume(monkeypatch):
     """CB: set_volume works with mocked amixer."""
-    monkeypatch.setattr(tools.subprocess, "run", MagicMock(returncode=0))
+    monkeypatch.setattr(tools.subprocess, "run", MagicMock(return_value=MagicMock(returncode=0)))
     result = tools.set_volume(50)
     assert isinstance(result, str)
 
@@ -282,7 +282,7 @@ def test_set_volume(monkeypatch):
 
 def test_set_brightness(monkeypatch):
     """CB: set_brightness works with mocked brightnessctl."""
-    monkeypatch.setattr(tools.subprocess, "run", MagicMock(returncode=0))
+    monkeypatch.setattr(tools.subprocess, "run", MagicMock(return_value=MagicMock(returncode=0)))
     result = tools.set_brightness(50)
     assert isinstance(result, str)
 
@@ -1011,7 +1011,7 @@ def test_set_clipboard_not_installed(monkeypatch):
 def test_set_clipboard_success(monkeypatch):
     """CB: set_clipboard succeeds with wl-copy."""
     monkeypatch.setattr(tools.shutil, "which", lambda cmd: "/usr/bin/wl-copy")
-    monkeypatch.setattr(tools.subprocess, "run", MagicMock(returncode=0))
+    monkeypatch.setattr(tools.subprocess, "run", MagicMock(return_value=MagicMock(returncode=0)))
     result = tools.set_clipboard("hello")
     assert "Copied" in result
 

@@ -114,13 +114,15 @@ def _file_metadata(info: os.stat_result) -> tuple[int, int, int, int, int, int]:
 
 def _opened_regular_file(path: Path) -> int:
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    opened = False
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise ValueError("Expected a regular file")
+        opened = True
         return fd
-    except BaseException:
-        os.close(fd)
-        raise
+    finally:
+        if not opened:
+            os.close(fd)
 
 
 def _unchanged_open_file(path: Path, fd: int, initial: os.stat_result) -> None:

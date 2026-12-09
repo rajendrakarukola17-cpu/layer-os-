@@ -746,6 +746,7 @@ def _export_state_locked(
             prefix=f".{out_file.name}.", suffix=".tmp", dir=out_file.parent
         )
         tmp_archive = Path(temp_name)
+        published = False
         try:
             os.fchmod(archive_fd, 0o600)
             handle = os.fdopen(archive_fd, "wb")
@@ -764,11 +765,12 @@ def _export_state_locked(
                         with fpath.open("rb") as fh:
                             tf.addfile(info, fh)
             os.replace(tmp_archive, out_file)
-        except BaseException:
-            if archive_fd >= 0:
-                os.close(archive_fd)
-            tmp_archive.unlink(missing_ok=True)
-            raise
+            published = True
+        finally:
+            if not published:
+                if archive_fd >= 0:
+                    os.close(archive_fd)
+                tmp_archive.unlink(missing_ok=True)
 
     archive_sha = _sha256_file(out_file)
     # Write a new private sidecar instead of truncating an existing path (which
@@ -778,17 +780,19 @@ def _export_state_locked(
         prefix=f".{sha_sidecar.name}.", suffix=".tmp", dir=out_file.parent
     )
     sidecar_tmp = Path(temp_name)
+    sidecar_published = False
     try:
         handle = os.fdopen(fd, "w", encoding="utf-8")
         fd = -1
         with handle:
             handle.write(f"{archive_sha}  {out_file.name}\n")
         os.replace(sidecar_tmp, sha_sidecar)
-    except BaseException:
-        if fd >= 0:
-            os.close(fd)
-        sidecar_tmp.unlink(missing_ok=True)
-        raise
+        sidecar_published = True
+    finally:
+        if not sidecar_published:
+            if fd >= 0:
+                os.close(fd)
+            sidecar_tmp.unlink(missing_ok=True)
 
     return {
         "archive_path": str(out_file),

@@ -178,6 +178,7 @@ network service, hardware, installer execution, live data, or commit.
 | Combined relevant suite (A+B+D+G) | **Linux (same WSL env)** | **341 passed, 1 skipped**, 3 warnings | `../Work_Notes/phase1-linux-green.log` |
 | `test_control.py` | **Linux (same WSL env)** | **11 passed**, 3 warnings (real `flock`; Windows shim exclusion resolved) | session output 2026-12-09 |
 | Full Phase 1 fileset (39 files: `test_phase1_*.py` + `test_*phase1*.py`), non-root `tester` user, `jq` installed, `PYTHONPATH=macubuntu/features/celina` exported | **Linux (same WSL env)** | **679 passed, 0 failed**, 3 warnings (single clean run; first attempt 646/33 all harness-env: missing `jq`/`PYTHONPATH` for subprocess tests, rerun of affected files 191 passed) | `../Work_Notes/phase1-linux-phase1suite-clean.log` |
+| Whole repo suite `macubuntu/tests` (final run after hygiene/bwrap/audit fixes) | **Linux (same WSL env, tester)** | **6648 passed, 17 skipped, 2 failed** — both failures pass on isolated rerun (2 passed): L2 verifier smoke needs venv `pytest` on PATH (harness), install-journal lock test flaked at setup flock. Earlier pre-fix run was 6620 passed/30 failed; all 30 triaged (harness env, outdated clipboard/export test contracts, hygiene `BaseException` sites, genuine bwrap writable-root bug) | `../Work_Notes/phase1-linux-fullsuite.log`, `phase1-linux-affected-rerun.log`, `phase1-linux-bwrap-rerun.log`, `phase1-linux-two-rerun.log` |
 
 The 1 skip is an opt-in real-model test. The combined suite is:
 lifecycle, gear05 short/json/tool/synthesis, gear0 embed + rerank fallback,
@@ -202,14 +203,15 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
 
 ## What is NOT done — remaining Phase 1 backlog (priority order)
 
-1. **Full-repo Linux regression + exact-candidate CI.** Done: relevant
-   suites and the full 39-file Phase 1 fileset pass on Linux (679 passed;
-   WSL Ubuntu 26.04, tester user, venv `/root/venv` shared, disposable
-   copies at `/root/rt/RayanOS` and `/home/tester/work/RayanOS` — recreate
-   if wiped; harness needs `jq` + exported `PYTHONPATH` for subprocess
-   tests; DNS fix is a regular-file `/etc/resolv.conf` →
-   8.8.8.8/1.1.1.1). Still missing: whole-`macubuntu/tests` run, CI on an
-   exact candidate SHA, VM/hardware checks, signed artifacts
+1. **Exact-candidate CI + VM/hardware validation.** Done: relevant
+   suites, the 39-file Phase 1 fileset (679 passed), and the whole-repo
+   suite (6648 passed; 2 harness/transient failures pass on rerun) on
+   Linux in WSL (tester user, venv `/root/venv` shared, disposable copies
+   at `/root/rt/RayanOS` and `/home/tester/work/RayanOS` — recreate if
+   wiped; harness needs `jq`, system `python3-defusedxml`, `sudo`,
+   `pytest-asyncio`, exported `PYTHONPATH` and venv `PATH`; DNS fix is a
+   regular-file `/etc/resolv.conf` → 8.8.8.8/1.1.1.1). Still missing:
+   CI on an exact candidate SHA, VM/hardware checks, signed artifacts
    (G10–G12, G14, G16).
 2. **Gear 0.5 residuals:** endpoint-to-child binding is only a
    basename/path assertion (needs a mechanism the pinned server actually
@@ -263,15 +265,16 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
 | 2026-12-09 | (this series) | Increment G (L1 v2 by `EMBEDDER_ID`; smolLM blocked while Gear 0.5 cleanup latched), committed directly to local `main`, not pushed | 341 passed, 1 skipped (Windows fixtures, `phase1-l1v2-smollm-win-green.log`); `test_control.py::test_set_persists_via_atomic_writer` excluded on Windows (real `flock` vs loud shim) |
 | 2026-12-09 | (this series) | WSL2 + Ubuntu 26.04 installed (user-requested); DNS stub fixed (public resolvers); Linux verification of increments A–C/D/G relevant suites | Release 28 passed; combined 341 passed/1 skipped; `test_control` 11 passed (Linux logs `phase1-linux-*.log`) |
 | 2026-12-09 | (this series) | Broader Linux regression: full 39-file Phase 1 fileset as non-root `tester` (jq + PYTHONPATH harness fixes; first run 646/33 all env-caused, clean rerun single pass) | **679 passed, 0 failed** (`phase1-linux-phase1suite-clean.log`) |
+| 2026-12-09 | (this series) | Whole-repo Linux suite + fixes: hygiene `BaseException`→`finally` (db_migration/gear0_storage/state_ops/gear05/release_prepare + subprocess timeouts), bwrap tmpfs-root remount-ro, audit clipboard/compose doubles, export-output paths, privilege-test absolute source path | Final run **6648 passed, 17 skipped, 2 failed** (both pass isolated: PATH harness + lock flake); logs `phase1-linux-{fullsuite,affected-rerun,bwrap-rerun,two-rerun}.log` |
 
 Working-tree SHA-256 at last update (not a candidate): `gear05.py`
-`b7caf76d934631139db43900662db32c190e520ad7bb09a0016da4d45f1edcb1`,
+`9bcdd7745a977c828d9657d225f2a51aa31fc75f7341dc20bb7d4cfcd5da8c62`,
 `gear0.py`
 `80e7059a6bf99f7f30b8a704e1a131ebafa734673bfad47b823d99e30d65be02`,
 `router.py`
 `290420c0d233620e28c6580d5a3f0fd15e5f51bc91d870708121293e9437da91`,
 `release_prepare.py`
-`3c58a8b9e6196b2dc3b5dbc695248ea223646fef5283372f4e88be495ffb479b`;
+`ee1d2898a41464c4e18da6287da1ea60e7c9200bbaac5d9a44a0b8395b078f2a`;
 protected pins verified 6/6 at that time. Commits land directly on
 local `main` (never pushed without explicit instruction); use
 `git log origin/main..HEAD` for the local-main commit list.

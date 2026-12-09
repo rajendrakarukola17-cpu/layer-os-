@@ -485,11 +485,12 @@ def test_cap12_13_16_otel_intent_audit_and_durable_restart(tmp_path: Path):
     ok_chain, _msg, count = ledger1.verify_chain()
     assert ok_chain is True and count == 2
 
-    # WAL-safe export_state includes traces.db cleanly
+    # WAL-safe export_state includes traces.db cleanly. Output uses the
+    # allowed backups/ exception; config_dir is separate from base_dir.
     arc_info = state_ops.export_state(
-        output_path=tmp_path / "export.tar.gz",
+        output_path=tmp_path / "backups" / "export.tar.gz",
         base_dir=tmp_path,
-        config_dir=tmp_path,
+        config_dir=tmp_path / "cfg",
     )
     assert Path(arc_info["archive_path"]).is_file()
 

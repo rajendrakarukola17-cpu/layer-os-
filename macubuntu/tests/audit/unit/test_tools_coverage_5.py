@@ -48,7 +48,7 @@ def test_compose_message_whatsapp(monkeypatch):
     """CB: compose_message whatsapp channel."""
     launched = []
     monkeypatch.setattr(tools, "launch_detached", lambda cmd: launched.append(cmd) or True)
-    monkeypatch.setattr(tools, "set_clipboard", lambda text: None)
+    monkeypatch.setattr(tools, "set_clipboard", lambda text: "Copied text to clipboard.")
     result = tools.compose_message(
         "whatsapp", "+1234567890", "hello there", approval_cb=_always_approve
     )
@@ -60,7 +60,7 @@ def test_compose_message_whatsapp_no_digits(monkeypatch):
     """CB: compose_message whatsapp with no digits in recipient."""
     launched = []
     monkeypatch.setattr(tools, "launch_detached", lambda cmd: launched.append(cmd) or True)
-    monkeypatch.setattr(tools, "set_clipboard", lambda text: None)
+    monkeypatch.setattr(tools, "set_clipboard", lambda text: "Copied text to clipboard.")
     result = tools.compose_message(
         "whatsapp", "notanumber", "hello", approval_cb=_always_approve
     )
@@ -72,7 +72,7 @@ def test_compose_message_email(monkeypatch):
     """CB: compose_message email channel."""
     launched = []
     monkeypatch.setattr(tools, "launch_detached", lambda cmd: launched.append(cmd) or True)
-    monkeypatch.setattr(tools, "set_clipboard", lambda text: None)
+    monkeypatch.setattr(tools, "set_clipboard", lambda text: "Copied text to clipboard.")
     result = tools.compose_message(
         "email", "alice@example.com", "Hello", subject="Hi", approval_cb=_always_approve
     )
@@ -87,7 +87,7 @@ def test_compose_message_telegram(monkeypatch):
     """CB: compose_message telegram channel."""
     launched = []
     monkeypatch.setattr(tools, "launch_detached", lambda cmd: launched.append(cmd) or True)
-    monkeypatch.setattr(tools, "set_clipboard", lambda text: None)
+    monkeypatch.setattr(tools, "set_clipboard", lambda text: "Copied text to clipboard.")
     result = tools.compose_message(
         "telegram", "@handle", "hello", approval_cb=_always_approve
     )
@@ -99,7 +99,7 @@ def test_compose_message_telegram_no_handle(monkeypatch):
     """CB: compose_message telegram with no handle."""
     launched = []
     monkeypatch.setattr(tools, "launch_detached", lambda cmd: launched.append(cmd) or True)
-    monkeypatch.setattr(tools, "set_clipboard", lambda text: None)
+    monkeypatch.setattr(tools, "set_clipboard", lambda text: "Copied text to clipboard.")
     result = tools.compose_message(
         "telegram", "", "hello", approval_cb=_always_approve
     )
@@ -110,24 +110,26 @@ def test_compose_message_recipient_app(monkeypatch):
     """CB: compose_message with recipient opens application."""
     opened = []
     monkeypatch.setattr(tools, "open_application", lambda name: opened.append(name) or "opened")
-    monkeypatch.setattr(tools, "set_clipboard", lambda text: None)
+    monkeypatch.setattr(tools, "set_clipboard", lambda text: "Copied text to clipboard.")
     result = tools.compose_message("other", "firefox", "hello", approval_cb=_always_approve)
     assert opened == ["firefox"]
-    assert "clipboard" in result
+    assert "clipboard" in result.lower()
 
 
 def test_compose_message_no_recipient(monkeypatch):
     """CB: compose_message with no recipient just copies to clipboard."""
-    monkeypatch.setattr(tools, "set_clipboard", lambda text: None)
+    monkeypatch.setattr(tools, "set_clipboard", lambda text: "Copied text to clipboard.")
     result = tools.compose_message("other", "", "hello", approval_cb=_always_approve)
-    assert "clipboard" in result
+    assert "clipboard" in result.lower()
 
 
 def test_compose_message_no_wl_copy(monkeypatch):
-    """CB: compose_message when wl-copy not available skips clipboard."""
+    """CB: without a confirmed copy, compose refuses rather than launching
+    an external composer carrying the same unconfirmed message text."""
     monkeypatch.setattr(tools.shutil, "which", lambda cmd: None)
     result = tools.compose_message("email", "a@b.com", "hi", subject="s", approval_cb=_always_approve)
-    assert "email composer" in result.lower()
+    assert "not composed" in result.lower()
+    assert "clipboard" in result.lower()
 
 
 # ---------------------------------------------------------------------------

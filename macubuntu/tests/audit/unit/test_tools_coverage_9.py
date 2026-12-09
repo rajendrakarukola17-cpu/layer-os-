@@ -460,7 +460,7 @@ def test_set_clipboard_not_installed(monkeypatch):
 def test_set_clipboard_success(monkeypatch):
     """CB: set_clipboard succeeds with wl-copy."""
     monkeypatch.setattr(tools.shutil, "which", lambda cmd: "/usr/bin/wl-copy")
-    monkeypatch.setattr(tools.subprocess, "run", MagicMock(returncode=0))
+    monkeypatch.setattr(tools.subprocess, "run", MagicMock(return_value=MagicMock(returncode=0)))
     result = tools.set_clipboard("hello")
     assert "Copied" in result
 
