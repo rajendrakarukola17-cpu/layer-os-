@@ -69,7 +69,8 @@ release its memory immediately so a specialist can be loaded beside it.
 
 ## Specialist Models (Agent 4)
 
-Twenty execution specialists plus nine cognition stubs. One file per entry in
+Twenty execution specialists plus nine cognition entries (empty
+`model_path`; not dispatch-selected by default — see below). One file per entry in
 `models/specialists/<name>.md`, describing the expected filename, quantisation,
 minimum RAM, conflicts and task shapes.
 
@@ -78,9 +79,15 @@ model files, loads nothing, and imports no inference backend. Dispatch checks
 file presence at request time, so dropping the GGUFs in activates them with
 **zero code change**.
 
-The nine cognition stubs (`world_model`, `causal_debate`, `tom`, `evolution`,
+The nine cognition entries (`world_model`, `causal_debate`, `tom`, `evolution`,
 `planner`, `symbolic_verifier`, `embodied`, `meta_orchestrator`, `narrative`)
-carry `status="reserved_for_agent_5"` and are never selected by dispatch.
+are registered with `status="execution"` but `model_path=""` (no weights;
+Main Brain reuse or pure-Python bench helpers): dispatch's default pool
+excludes empty model paths, so they are never dispatched today, and even
+explicitly passed candidates fail closed as `model_absent`.
+`candidates_for()` can return them but has no production caller; the
+cognition helpers are reached via router/meta_orchestrator imports instead.
+(Traced 2026-12-09; see `PHASE1_AGENT_HANDOFF.md`.)
 
 ### Filenames
 

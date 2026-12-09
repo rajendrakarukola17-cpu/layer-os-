@@ -298,7 +298,11 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
    outstanding.
 7. **Feature/Connect/performance (later workstreams):** read-only
    inventory/planning only; do not enable by default or expand first-release
-   scope without owner decisions (owners still unassigned).
+   scope without owner decisions (owners still unassigned). Cognition
+   reachability traced and docs corrected (2026-12-09): the 9 entries
+   are execution-registered with empty model_path, never
+   dispatch-selected by default, `candidates_for` has no production
+   caller, helpers run via router/meta_orchestrator imports only.
 
 ## Rules for the next agent
 
@@ -348,6 +352,7 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
 | 2026-12-09 | (this series) | Signed multi-store snapshot sets: per-store manifests + declared cross-store probe references, build-time inconsistency refusal, verify-time link re-checks (valid-signature drift detected), tampered member/wrong-key failures | Linux storage cluster **255 passed** |
 | 2026-12-09 | (this series) | Gate-bound snapshot capture (`capture_snapshot_set`): live snapshots + set signing only inside `maintenance_exclusion`; pausing-holder subprocess proves cooperating writers refused during capture; wrong-state/wrong-controller refused before any snapshot | Linux storage cluster **258 passed**; Windows manifest tests 13 passed/4 skipped (POSIX-only gate tests) |
 | 2026-12-09 | (this series) | Sandbox set-restore rehearsal (`restore_snapshot_set_to_sandbox`): verified set copied to separate sandbox (all-or-nothing destination pre-check), restored copies re-validated + links re-checked, originals untouched; validly-signed drift refused before any copy | Linux storage cluster **262 passed** |
+| 2026-12-09 | (this series) | Cognition reachability trace: 9 entries execution-registered with empty model_path, never default-dispatched, `candidates_for` uncalled in production, helpers via router/orchestrator only; stale registry/dispatch/README/matrix docs corrected | Characterization tests 5 passed (Windows); Linux registry/dispatch/cognition suites **489 passed** |
 | 2026-12-09 | (this series) | Non-cooperating-writer capture boundary proven: gate-ignoring subprocess mutates traces between per-store snapshots during gate capture (unblocked), signed-set build refuses the torn combination | Linux storage cluster **263 passed** |
 | 2026-12-09 | (this series) | Strict served-model identity: `LlamaServer.served_model_strict()` (duplicate-key rejection, conflicting-field and multi-model ambiguity refused) preferred by Gear 0.5 over lenient parsing, whose last-wins/first-wins behaviour is pinned by characterization tests | Windows strict+lifecycle 34 passed/4 skipped; Linux llama/gear05 suites **203 passed**; hygiene clean |
 | 2026-12-09 | (this series) | Latch operator recovery helpers: port-silence verification (refusal or repeated loopback timeout; non-loopback timeouts fail closed) + `recover_latched_worker` requiring explicit operator verification, procedure documented in findings | Windows lifecycle 29 passed/4 skipped; Linux llama/gear05 suites **207 passed** |

@@ -191,8 +191,12 @@ def select_specialist(
     dispatch's scarce resource is memory, not quality -- the Main Brain remains
     the quality baseline.
 
-    Never picks a `reserved_for_agent_5` entry: those have no model and no
-    triggers, and selecting one would mean dispatching to nothing.
+    Never picks a `reserved_for_agent_5` entry (status check below),
+    and the default pool additionally excludes entries with an empty
+    ``model_path`` — the 9 cognition entries are ``execution``-status
+    descriptors with triggers/shapes but no weights, so they are
+    never default-selected; even passed explicitly, the model-file
+    check in :func:`dispatch` fails closed as ``model_absent``.
     """
     shape = str(briefing.get("task_shape", ""))
     user_input = str(briefing.get("intent", ""))

@@ -10,13 +10,21 @@ no models at all (which is what makes the registry testable here), and a
 corrupt or half-written entry can never break the router's import: the failure
 surfaces at dispatch, where it can fall back to the Main Brain.
 
-Two kinds of entry:
+Entry kinds today (29 registered):
 
-* ``status == "execution"`` -- 20 specialists that can be dispatched today.
-* ``status == "reserved_for_agent_5"`` -- 9 cognition stubs. Their
-  ``trigger_rules`` and ``task_shapes`` are intentionally empty: Agent 5 owns
-  those decisions, and filling in guessed triggers here would mean the router
-  started selecting cognition models that do not exist yet.
+* 20 model specialists (``status == "execution"`` with a ``model_path``)
+  that dispatch can select when the file and RAM allow.
+* 9 cognition entries (``world_model``, ``causal_debate``, ``tom``,
+  ``evolution``, ``planner``, ``symbolic_verifier``, ``embodied``,
+  ``meta_orchestrator``, ``narrative``), also ``status == "execution"``
+  but with ``model_path == ""``: they have no weights to load (Main
+  Brain reuse or pure-Python bench helpers), so dispatch's default
+  pool excludes them and they are never dispatched today.
+  ``candidates_for`` can return them and currently has no production
+  caller; the cognition helpers themselves are reached via
+  router/meta_orchestrator direct imports, not dispatch. An entry
+  only becomes ``reserved_for_agent_5`` if the YAML registry says so
+  (``cognition_stubs()`` returns those; none by default).
 
 ``conflicts_with`` is symmetric by construction and asserted symmetric by
 ``test_registry_conflicts.py``. Two specialists conflict when loading both at
