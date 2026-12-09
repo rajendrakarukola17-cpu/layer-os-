@@ -273,11 +273,27 @@ cleanup_stale_units() {
 }
 
 install_feature() {
-  local name="$1"
+  local name="$1" chk policy
   CURRENT_FEATURE="$name"
+  chk="$(reg_get "$name" '.install_check // empty')"
+  policy="$(reg_get "$name" ' | if has("install_check_policy") then .install_check_policy else "required" end')"
+  case "$policy" in
+    required|deferred) ;;
+    *) bad "feature '$name': invalid install_check_policy '$policy'"; return 1 ;;
+  esac
 
   if is_installed "$name"; then
     local v; v="$(marker_field "$name" '.version')"
+    # A marker records an earlier installation; it does not prove live state.
+    # Never erase a pre-existing marker or launch dependent installs on drift.
+    if ! is_dry && [[ -n "$chk" ]] && ! bash -c "$chk" >/dev/null 2>&1; then
+      if [[ "$policy" == "deferred" ]]; then
+        warn "feature '$name': deferred live probe still failing; marker retained"
+      else
+        bad "feature '$name': existing marker but required live probe failed; review and repair before retrying"
+        return 1
+      fi
+    fi
     ok "already installed: $name${v:+ (v$v)} — skipping"
     return 0
   fi
@@ -330,13 +346,16 @@ install_feature() {
     fi
   done < <(reg_get "$name" '.post_install[]?')
 
-  # Optional feature-specific probe.
-  local chk; chk="$(reg_get "$name" '.install_check // empty')"
+  # Required unless the registry explicitly marks the probe deferred (e.g. a
+  # reboot-dependent device). A failed required probe never creates a marker.
   if [[ -n "$chk" ]] && ! is_dry; then
     if bash -c "$chk" >/dev/null 2>&1; then
       ok "install_check passed: $name"
+    elif [[ "$policy" == "deferred" ]]; then
+      warn "feature '$name': deferred live probe failed; activation may require a reboot or manual action"
     else
-      warn "feature '$name' installed but its live probe failed — health_check will flag it"
+      bad "feature '$name': required install_check failed; no new marker written"
+      return 1
     fi
   fi
 
@@ -348,7 +367,7 @@ install_feature() {
   marker_write "$name" "$(jq -n -c \
     --arg f "$name" --arg ts "$(date -Iseconds)" --arg v "$version" \
     --argjson units "$unit_json" --argjson apt "${apt_json:-[]}" --argjson flatpak "${flat_json:-[]}" \
-    '{feature:$f, installed_at:$ts, version:$v, units:$units, apt:$apt, flatpak:$flatpak}')"
+    '{feature:$f, installed_at:$ts, version:$v, units:$units, apt:$apt, flatpak:$flatpak}')" || { bad "feature '$name': could not write install marker"; return 1; }
   ok "installed: $name"
   CURRENT_FEATURE=""
 }
@@ -371,7 +390,30 @@ for f in "${REQUESTED[@]}"; do
   }
 done
 
-mapfile -t PLAN < <(reg_order "${REQUESTED[@]}") || exit 2
+# Process substitution hides the producer's exit status from mapfile. Capture
+# it explicitly so cycles or missing dependencies cannot become an empty,
+# successful install plan.
+plan_output="$(reg_order "${REQUESTED[@]}")" || { bad "could not resolve feature dependency plan"; exit 2; }
+[[ -n "$plan_output" ]] || { bad "feature dependency plan is empty"; exit 2; }
+mapfile -t PLAN <<< "$plan_output"
+# Validate every selected feature before any feature's apt/flatpak/pip or
+# post-install actions. Registry changes after this point are not locked; the
+# pip helper independently rejects option operands immediately before use.
+for f in "${PLAN[@]}"; do
+  if ! jq -e --arg n "$f" '
+    .[$n] | if type != "object" then false else
+      (if has("pip") then .pip else [] end) as $p |
+      if ($p | type) != "array" then false else
+        all($p[]; if type != "string" then false else
+          (test("^[[:space:]]*$|^[[:space:]]*-|[[:cntrl:]]") | not)
+        end)
+      end
+    end
+  ' "$OPS_REGISTRY" >/dev/null 2>&1; then
+    bad "feature '$f': pip must be an array of nonempty requirement operands, not pip options"
+    exit 2
+  fi
+done
 if ((SKIP_PREFLIGHT == 0)); then
   # drain any per-feature dependency churn before doing work
   :
@@ -416,7 +458,7 @@ trap - ERR
 say ""
 if ((${#FAILED[@]})); then
   bad "install did not complete — failed: ${FAILED[*]}"
-  say "       partial state is safe to re-run; or reverse it with: ops/bin/rollback.sh ${FAILED[*]}"
+  say "       installation may be partial; review the log and existing state before retry or rollback"
   exit 1
 fi
 

@@ -6,7 +6,7 @@ After=celina-autonomy.service
 [Service]
 Type=oneshot
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/bin/sh -c 'VENV="${HOME}/.local/share/celina/venv/bin/python3"; [ -x "$VENV" ] || VENV=python3; PYTHONPATH="${HOME}/.local/share/celina/app:/usr/share/macubuntu/features/celina" exec "$VENV" -m celina_pkg.learning.self_improve'
+ExecStart=%h/.local/bin/celina-self-improve
 
 NoNewPrivileges=yes
 UMask=0077

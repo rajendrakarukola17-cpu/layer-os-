@@ -69,7 +69,6 @@ fi
 # Write hardware-scaled celina-ai.slice for user systemd (Celina AI runtime guard)
 if [[ "$DRY_RUN" == "1" ]]; then
     echo "  [dry-run] would write ~/.config/systemd/user/celina-ai.slice (MemoryHigh=$SLICE_HIGH MemoryMax=$SLICE_MAX)"
-    echo "  [dry-run] would pull Ollama model: $CELINA_MODEL"
 else
     cat <<SLICEEOF | write_user_file "${HOME}/.config/systemd/user/celina-ai.slice" 644
 [Unit]
@@ -125,6 +124,67 @@ else
     echo "      ✅ XDG directories provisioned (0700 private)"
 fi
 
+# Install the core app/venv before trying optional voice packages or model pulls.
+# The standalone installer is still nontransactional; earlier stage changes
+# (e.g. the slice and directories above) are not rolled back on failure.
+if [[ "$DRY_RUN" == "1" ]]; then
+    PYTHONPATH="$REPO_DIR/features/celina" bash "$REPO_DIR/features/celina/install.sh" --dry-run
+else
+    PYTHONPATH="$REPO_DIR/features/celina" bash "$REPO_DIR/features/celina/install.sh"
+fi
+
+# Use the same stable advisory lock as the standalone installer while touching
+# its venv. The subshell retains the descriptor until pip exits; it releases
+# automatically on ordinary exit. The gap between core install and this step is
+# intentional: reacquire nonblocking, or skip the optional install with warning.
+# This does not stop services or non-cooperating writers.
+install_voice_dependencies_with_lock() (
+    local lock_dir="$HOME/.local/share/celina" lock_file="$HOME/.local/share/celina/.install.lock"
+    local lock_fd old_umask variable venv="$HOME/.local/share/celina/venv" current="$HOME/.local/share/celina/current"
+    if ! command -v flock >/dev/null 2>&1; then
+        echo "Voice install lock unavailable: flock not found" >&2
+        return 1
+    fi
+    if [[ ! -d "$lock_dir" || -L "$lock_dir" || -L "$lock_file" || ( -e "$lock_file" && ! -f "$lock_file" ) ]]; then
+        echo "Voice install lock path invalid: $lock_file" >&2
+        return 1
+    fi
+    old_umask="$(umask)"
+    umask 077
+    if ! exec {lock_fd}>>"$lock_file"; then
+        echo "Voice install lock cannot be opened: $lock_file" >&2
+        return 1
+    fi
+    umask "$old_umask"
+    if ! flock -n "$lock_fd"; then
+        echo "Voice install lock is busy or unavailable: $lock_file" >&2
+        return 1
+    fi
+    if [[ -e "$lock_dir/.install-transaction.json" || -L "$lock_dir/.install-transaction.json" ]]; then
+        echo "Interrupted Celina installation requires review before voice pip" >&2
+        return 1
+    fi
+    if [[ -e "$current" || -L "$current" ]]; then
+        echo "Managed Celina layout is not supported by the voice pip installer" >&2
+        return 1
+    fi
+    if [[ -L "$venv" || ! -d "$venv" || -L "$venv/bin" || ! -d "$venv/bin" || -L "$venv/pyvenv.cfg" || ! -f "$venv/pyvenv.cfg" || ! -x "$venv/bin/python" ]]; then
+        echo "Voice install venv layout is missing or unsafe: $venv" >&2
+        return 1
+    fi
+    # As with the standalone installer, ignore inherited pip/Python redirects.
+    # This may disable custom indexes and does not make pip transactional.
+    for variable in ${!PIP_@}; do unset "$variable"; done
+    unset PYTHONHOME PYTHONPATH PYTHONUSERBASE VIRTUAL_ENV
+    export PYTHONNOUSERSITE=1 PIP_CONFIG_FILE=/dev/null PIP_NO_INPUT=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+    if ! "$venv/bin/python" -I -c \
+        'import os,sys; assert os.path.samefile(sys.prefix, sys.argv[1]), "incorrect venv prefix"' "$venv"; then
+        echo "Voice interpreter reports an incorrect venv prefix; pip not run" >&2
+        return 1
+    fi
+    "$venv/bin/python" -m pip install "$@"
+)
+
 # --- Voice pipeline upgrade: Kokoro-82M TTS + parakeet-rs ASR + Silero VAD ---
 # Full-duplex local voice with conversational turn-taking & barge-in
 # (replaces batch Whisper + Piper TTS for Jarvis-like live partner feel)
@@ -132,27 +192,28 @@ if is_true "$ENABLE_VOICE_PIPELINE_UPGRADE"; then
     step "Deploying full-duplex voice pipeline (Kokoro-82M TTS + parakeet-rs ASR + Silero VAD)..."
     if [[ "$DRY_RUN" == "1" ]]; then
         echo "      [dry-run] pip install into Celina venv: kokoro-onnx openwakeword parakeet-rs silero-vad onnxruntime"
-        echo "      [dry-run] download Kokoro-82M model (82M params, Apache 2.0, 24 kHz natural cadence)"
-        echo "      [dry-run] configure streaming ASR with parakeet-rs + OpenWakeWord wake phrase"
+        echo "      [dry-run] check for local Kokoro model files; no model is downloaded here"
+        echo "      [dry-run] voice runtime compatibility still requires verification"
     else
         VOICE_DIR="$HOME/.local/share/celina/voice"
         ensure_private_dir "$VOICE_DIR"
         # Install voice pipeline Python dependencies into Celina venv (never bare system pip3)
-        CELINA_VENV_PIP="$HOME/.local/share/celina/venv/bin/pip"
-        if [[ -x "$CELINA_VENV_PIP" ]]; then
-            pip_install "$CELINA_VENV_PIP" kokoro-onnx openwakeword parakeet-rs silero-vad onnxruntime || \
-                echo "      ⚠️  Some voice packages unavailable via pip — install manually"
-        elif command -v pip3 >/dev/null 2>&1; then
-            echo "      ⚠️  Celina venv not found — skipping system pip3 install (PEP 668 externally-managed-environment)"
+        CELINA_VENV_PYTHON="$HOME/.local/share/celina/venv/bin/python"
+        if [[ -x "$CELINA_VENV_PYTHON" ]]; then
+            if ! install_voice_dependencies_with_lock kokoro-onnx openwakeword parakeet-rs silero-vad onnxruntime; then
+                record_warn "Voice dependency installation failed or installer lock was unavailable; voice runtime is not verified"
+            fi
+        else
+            record_warn "Celina venv interpreter not found; optional voice dependencies skipped"
         fi
-        # Download Kokoro-82M model
+        # Check local Kokoro files; this stage does not download the model.
         if [[ ! -f "$VOICE_DIR/kokoro-v0_19.onnx" ]]; then
             echo "      ℹ️  Kokoro-82M model not found — download from https://github.com/thewh1tespider/kokoro-onnx"
             echo "      ℹ️  Place kokoro-v0_19.onnx + voices/ in $VOICE_DIR/"
         else
             echo "      ✅ Kokoro-82M model already present"
         fi
-        echo "      ✅ Voice pipeline configured (Kokoro-82M TTS + parakeet-rs ASR + Silero VAD + OpenWakeWord)"
+        echo "      ℹ️  Voice dependencies were attempted; model and runtime readiness are not verified."
     fi
 else
     echo "    ℹ️  Voice pipeline upgrade skipped (ENABLE_VOICE_PIPELINE_UPGRADE=false)"
@@ -166,36 +227,22 @@ else
 fi
 
 if [[ "$DRY_RUN" == "1" ]]; then
-    echo "  [dry-run] ollama pull ${FINAL_OLLAMA_MODEL} (hardware-matched: $CELINA_MODEL)"
-else
-    if [[ -n "$FINAL_OLLAMA_MODEL" && "$FINAL_OLLAMA_MODEL" != "auto" ]]; then
-        echo "  [real] ollama pull ${FINAL_OLLAMA_MODEL}"
-        ollama pull "${FINAL_OLLAMA_MODEL}" 2>/dev/null || true
-        # Record pulled digest for doctor.sh verification
+    echo "  [dry-run] ollama pull ${FINAL_OLLAMA_MODEL} (hardware-matched default: $CELINA_MODEL)"
+elif [[ -n "$FINAL_OLLAMA_MODEL" && "$FINAL_OLLAMA_MODEL" != "auto" ]]; then
+    echo "  [real] ollama pull ${FINAL_OLLAMA_MODEL}"
+    if command -v ollama >/dev/null 2>&1 && ollama pull "${FINAL_OLLAMA_MODEL}"; then
+        # Record a digest only after a successful pull. A reported digest is not
+        # independent provenance or proof that the model runs on this machine.
         DIGESTS_FILE="$HOME/.config/celina/model-digests.sha256"
-        ensure_private_dir "$HOME/.config/celina"
-        if command -v ollama >/dev/null 2>&1; then
-            DIGEST="$(ollama show "${FINAL_OLLAMA_MODEL}" 2>/dev/null | grep -i 'digest:' | awk '{print $2}' || true)"
-            if [[ -n "$DIGEST" ]]; then
-                echo "${DIGEST}  ${FINAL_OLLAMA_MODEL}" | write_user_file "$DIGESTS_FILE" 600
-                echo "      ✅ Recorded model digest to $DIGESTS_FILE (0600)"
-            fi
+        DIGEST="$(ollama show "${FINAL_OLLAMA_MODEL}" 2>/dev/null | grep -i 'digest:' | awk '{print $2}' || true)"
+        if [[ -n "$DIGEST" ]]; then
+            ensure_private_dir "$HOME/.config/celina"
+            echo "${DIGEST}  ${FINAL_OLLAMA_MODEL}" | write_user_file "$DIGESTS_FILE" 600
+            echo "      ✅ Recorded model digest to $DIGESTS_FILE (0600)"
+        else
+            record_warn "Ollama pull completed but no model digest was available for ${FINAL_OLLAMA_MODEL}"
         fi
+    else
+        record_warn "Ollama model pull failed or Ollama is unavailable: ${FINAL_OLLAMA_MODEL}"
     fi
-fi
-
-
-if [[ "${DRY_RUN:-0}" == "1" ]]; then
-    if [[ -n "${OLLAMA_MODEL:-}" && "${OLLAMA_MODEL}" != "auto" ]]; then
-        echo "  [dry-run] ollama pull ${OLLAMA_MODEL} (would use hardware-matched: $CELINA_MODEL)"
-    fi
-    PYTHONPATH="$REPO_DIR/features/celina" bash "$REPO_DIR/features/celina/install.sh" --dry-run
-else
-    # Use hardware-matched model unless user explicitly specified one
-    FINAL_OLLAMA_MODEL="${OLLAMA_MODEL:-$CELINA_MODEL}"
-    if [[ -n "$FINAL_OLLAMA_MODEL" && "$FINAL_OLLAMA_MODEL" != "auto" ]]; then
-        echo "  [real] ollama pull ${FINAL_OLLAMA_MODEL}"
-        ollama pull "${FINAL_OLLAMA_MODEL}" 2>/dev/null || true
-    fi
-    PYTHONPATH="$REPO_DIR/features/celina" bash "$REPO_DIR/features/celina/install.sh"
 fi

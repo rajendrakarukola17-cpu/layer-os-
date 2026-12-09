@@ -10,7 +10,7 @@ StartLimitIntervalSec=60s
 Type=simple
 Environment=PYTHONUNBUFFERED=1
 Environment=CELINA_DAEMON_ROLE=memory
-ExecStart=/bin/sh -c 'VENV="${HOME}/.local/share/celina/venv/bin/python3"; [ -x "$VENV" ] || VENV=python3; PYTHONPATH="${HOME}/.local/share/celina/app:/usr/share/macubuntu/features/celina" exec "$VENV" -m celina_pkg.kg_promoter --daemon'
+ExecStart=%h/.local/bin/celina-kg-promoter --daemon
 Restart=on-failure
 RestartSec=5s
 

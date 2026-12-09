@@ -62,6 +62,16 @@ STATE_SLEEPING = "sleeping"
 STATE_FAILED = "failed"
 
 
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Reject ambiguous duplicate object keys in lifecycle observations."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key: {key}")
+        result[key] = value
+    return result
+
+
 def _same_model(a: str, b: str) -> bool:
     """Do two model identifiers name the same file?
 
@@ -448,8 +458,9 @@ class LlamaServer:
         """Ask the server whether it is sleeping, via `GET /props`.
 
         Returns None when the question cannot be answered -- server not running,
-        timeout, or a `/props` payload with no `is_sleeping` field. The three
-        answers are deliberately distinct: "awake" and "cannot tell" lead to
+        timeout, invalid JSON, duplicate keys, or a non-boolean or absent
+        `is_sleeping` field. The three answers are deliberately distinct:
+        "awake" and "cannot tell" lead to
         different decisions, and collapsing them is how a lifecycle starts
         reporting state it invented.
 
@@ -463,14 +474,14 @@ class LlamaServer:
             ) as resp:
                 if int(getattr(resp, "status", 0)) != 200:
                     return None
-                payload = json.loads(resp.read() or b"{}")
+                payload = json.loads(resp.read() or b"{}", object_pairs_hook=_unique_json_object)
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
             _LOG.debug("could not read /props from %s: %s", self.base_url, exc)
             return None
-        if not isinstance(payload, dict) or "is_sleeping" not in payload:
-            # Supported by newer builds only. Absent is not "awake".
+        if not isinstance(payload, dict) or type(payload.get("is_sleeping")) is not bool:
+            # Absent, malformed or ambiguous is neither "awake" nor "asleep".
             return None
-        return bool(payload["is_sleeping"])
+        return payload["is_sleeping"]
 
     def served_model(self) -> str | None:
         """The model the server says it is serving, from `GET /props`.
@@ -542,9 +553,9 @@ class LlamaServer:
         which is how dispatch came to believe memory had been reclaimed
         (`dispatch.py` frees the Main Brain specifically to make room).
 
-        Failing closed here matters more than it looks: the caller's next step
-        is either "load a specialist that now fits" or "load one that does
-        not", and only the server can tell us which.
+        Failing closed matters: callers may use this result in a decision to
+        load another model. A server-reported sleep state does not establish
+        that enough host or device memory has actually been reclaimed.
         """
         req = urllib.request.Request(
             f"{self.base_url}/sleep",
@@ -583,11 +594,9 @@ class LlamaServer:
             return False
 
         # A 2xx means the request was accepted, not that the weights left RAM.
-        # Ask the server what state it is actually in (RY-07). If it cannot
-        # say, that is NOT confirmation: dispatch counts `ram_footprint_gb` on
-        # the strength of this bool, so "unknown" must not be spent as "freed".
-        # Falling back to the accepted POST here would repeat RY-01's mistake in
-        # a quieter form.
+        # Ask the server for its sleep state (RY-07). If it cannot say, that is
+        # not confirmation; even a confirmed state is not a RAM measurement.
+        # Falling back to the accepted POST would repeat RY-01's mistake.
         observed = self.is_asleep()
         if observed is None:
             _LOG.warning(

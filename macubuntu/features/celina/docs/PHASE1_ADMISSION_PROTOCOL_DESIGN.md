@@ -1,0 +1,117 @@
+# Proposed maintenance admission barrier — research model only
+
+**Status: not implemented, not approved for deployment, not a procedure.** The
+existing launcher and writer gate do not provide this barrier. No change in
+this note enables a real upgrade, restore, migration or service operation.
+The separate `maintenance_simulator` still has the stop-before-lock and
+unlock-before-restart races described in `PHASE1_MAINTENANCE_SIMULATION.md`.
+
+## Problem and proposed direction
+
+Stopping services before taking the install lock leaves a window in which a
+new process can start. Holding the exclusive install lock during restart is
+also incompatible with the current launcher, which requests a shared install
+lock. Releasing it before restart permits unrelated starts. The writer gate is
+separate and has incomplete participation. A free lock is not proof of
+quiescence.
+
+One direction to investigate is a **separate admission barrier**, distinct
+from the install and writer leases. Its essential rule would be: ordinary
+participants must be admitted before they can open protected resources, and
+closing admission must be serialized with every such admission. An admitted
+participant that won the race must remain accounted for until all its access
+and children have ended. After closure, new ordinary admissions must be denied,
+even while exclusive install/writer locks are released for a carefully
+controlled restart. This is a design target, not a property of today's code.
+
+Conceptual sequence, assuming these difficult properties have actually been
+implemented and verified:
+
+1. An authoritative controller captures the intended service/trigger state
+   and closes ordinary admissions at a linearization point. It prevents or
+   neutralizes relevant triggers and requests existing participants to drain.
+   A racing participant must either register before closure and be drained, or
+   be denied before it opens protected resources. Closure is not a service
+   stop, and obtaining an incomplete list is not evidence of completeness.
+2. Only after verified drain, obtain install then writer exclusion. If either
+   cannot be obtained, enter manual review; no maintenance may run. The test
+   model represents each lock as an ideal Boolean, not a real flock.
+3. Perform a separately reviewed maintenance transaction while both exclusions
+   hold. A failure may have partially changed data; remain closed for manual
+   review rather than assume rollback is safe.
+4. After the transaction, release writer then install exclusion **while the
+   separate admission barrier remains closed**. Permit only the designated
+   services to start through a special, authenticated, narrowly scoped
+   restart path. They must be accounted for like all other participants. Do
+   not restart triggers before service restoration has been verified.
+5. Check appropriate service health and data compatibility, then reopen normal
+   admission and restore the intended triggers. A failure or uncertain result
+   requires manual review. Reopening is itself a concurrency boundary: normal
+   work can start immediately, even before triggers are resumed.
+
+This sketch is intentionally incomplete: for example, the model's `verify`
+checks only that two fictional labels are present, **not** real health or data
+compatibility, and it treats the originally active set as fixed. The ordering
+is not an implementation specification or authorization.
+
+## What the finite tests actually check
+
+`tests/test_phase1_admission_model.py` contains the entire toy model. It has one
+controller, two fictional jobs and two fictional designated services; it
+explores all event interleavings reachable in that finite model, deduplicating
+identical states. The current exploration visits **110 states and 397 enabled
+transitions**. In this simplified system it checks that ordinary admissions
+are denied while the barrier is closed; already admitted jobs drain before
+fictional lock acquisition; work only occurs with both locks and no active
+participant; locks are released in reverse order; restart exceptions are limited
+to the two designated services; reopening needs a scripted presence check; and
+failure/crash enters review rather than reopening. A separate test illustrates
+an unmodelled launch inserted after the existing simulator's fictional unlock.
+
+The test **assumes**, rather than implements or establishes: atomic admission
+versus closure; a complete enrolled population; exclusive ownership of the
+model locks; reliable observation of active labels; immediate trigger blocking;
+unforgeable, non-replayable controlled starts; and a closed barrier surviving
+controller failure. It does not model a real systemd manager, fork/exec,
+filesystem durability, locks held by surviving children, identity or PID reuse,
+multiple controllers, clock/timeouts, liveness/fairness, stale or forged tokens,
+service health, file writes, data consistency or reboot. Its crash event is an
+ideal transition to closed review, not evidence a real crash is handled.
+Running this finite test is not model checking of the actual software.
+
+A follow-up source-level enrollment map and an abstract crash-persistence
+experiment are in `PHASE1_ADMISSION_ENROLLMENT_CRASH.md`. They identify entry
+points and demonstrate stale-record and pre-commit counterexamples; they do not
+implement enrollment or real crash recovery.
+
+## Work required before an implementation can be proposed
+
+- Complete the installation-specific inventory: every service, timer/socket,
+  D-Bus or other activator, CLI, direct database user, pip/update path, child,
+  detached process, override, old binary and external reader/writer. Determine
+  what cannot be controlled. A bypass invalidates the main assumption.
+- Define a stable shared identity/root and trusted controller. Specify a real
+  cross-process atomic admission/closure protocol, including a registration
+  handshake that completes **before** resource access and races correctly with
+  closure; distinguish ordinary service processes from child work. Do not rely
+  on a check-then-lock or a caller-provided assertion.
+- Specify lock ordering and ownership, all failure unwinds, and how
+  `release_prepare`/`release_switch` and the installer avoid recursively
+  reacquiring an already-held install lock. Existing `.install.lock` and
+  `.writers.lock` do not enforce the new admission rule. Prevent lockfile/root
+  replacement, identity mismatches and unsupported filesystem semantics.
+- Design selective restart authorization, lifetimes and replay/fencing
+  protections; ensure restart processes and children join the same accounting
+  domain before access. A simple environment variable or claimed identity is
+  not an adequate security boundary. Decide how service manager retries and
+  failed or unobservable stops behave.
+- Design durable state, atomic publication/fsync, controller death, reboot,
+  uncertain transactions and split-brain recovery. An in-memory closed flag
+  disappears on crash; a stale persisted open flag can permit unsafe access.
+  Recovery must fail closed on uncertainty, without assuming old-code rollback
+  is safe after a data migration. Plan operator diagnostics and availability.
+- Independently validate the design, then test real contention, admission races,
+  direct and old callers, inherited descriptors, child survival, timers/sockets,
+  service failures and process death in a disposable VM on supported filesystems.
+  Power loss, data/schema compatibility and full recovery require separate
+  validation. None has been done by these tests.

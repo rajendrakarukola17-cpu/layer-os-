@@ -1,10 +1,8 @@
-"""Explicit SQLite cutover planning and copying; this does not switch runtime paths.
+"""Advisory SQLite cutover planning; cutover apply is disabled.
 
-Only directories explicitly supplied on the command line are examined. The
-operator must stop ALL old writers before applying; the flag is an assertion,
-not a service-state check. A batch is not transactional and races or a crash can
-leave published databases that require manual review. Never use this as proof of
-secure or complete migration without an independent cutover review.
+Only explicitly supplied directories are examined by the planner. A plan does
+not establish quiescence, database integrity, complete ownership, authentication
+or durability. Files and writers may change during or after inspection.
 """
 
 from __future__ import annotations
@@ -13,7 +11,6 @@ import argparse
 import json
 import os
 from pathlib import Path
-import sqlite3
 import sys
 from typing import Any
 
@@ -149,50 +146,23 @@ def main(argv: list[str] | None = None) -> int:
         metavar=("SOURCE_DB", "TARGET_NAME"),
         help="map an inventoried absolute source to a distinct .db filename; repeat as needed",
     )
-    parser.add_argument("--apply", action="store_true", help="copy after conflict checks")
+    parser.add_argument("--apply", action="store_true", help="disabled; no cutover is performed")
     parser.add_argument(
         "--writers-stopped",
         action="store_true",
-        help="assert all legacy writers are stopped (not automatically verified)",
+        help="historical assertion; does not enable disabled cutover",
     )
     args = parser.parse_args(argv)
-    if args.apply and not args.writers_stopped:
-        parser.error("--apply requires --writers-stopped (stop all legacy writers first)")
-    if args.writers_stopped and not args.apply:
-        parser.error("--writers-stopped requires --apply")
+    if args.apply:
+        print("Cutover apply is disabled pending coordinated migration and recovery; no paths were inspected", file=sys.stderr)
+        return 2
+    if args.writers_stopped:
+        parser.error("--writers-stopped requires --apply, which is disabled")
     try:
         result = plan(args.source_dir, args.destination_dir, args.map_name)
     except (OSError, ValueError) as exc:
         print(f"Cutover plan refused: {exc}", file=sys.stderr)
         return 2
-    if args.apply:
-        result["mode"] = "apply"
-        if not result["entries"]:
-            result["conflicts"].append({"kind": "no-databases", "path": ""})
-    if not result["conflicts"] and args.apply:
-        for entry in result["entries"]:
-            if entry["status"] != "ready":
-                continue
-            try:
-                status = db_migration.complete_cutover(
-                    Path(entry["source"]),
-                    Path(entry["destination"]),
-                    writers_stopped=True,
-                )
-            except (OSError, ValueError, sqlite3.Error, TimeoutError) as exc:
-                entry["status"] = "error"
-                result["conflicts"].append(
-                    {"kind": "copy-error", "path": entry["source"], "detail": str(exc)}
-                )
-                break
-            entry["status"] = status
-            if status not in {"copied", "already-completed"}:
-                result["conflicts"].append({"kind": status, "path": entry["source"]})
-                break
-    if args.apply and result["conflicts"]:
-        for entry in result["entries"]:
-            if entry["status"] == "ready":
-                entry["status"] = "not-attempted"
     print(json.dumps(result, sort_keys=True))
     return 1 if result["conflicts"] else 0
 

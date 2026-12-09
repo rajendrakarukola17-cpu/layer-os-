@@ -60,18 +60,18 @@ class TestPolicyMap:
 
 class TestTranscriptionRecordsEmotion:
     def test_emotion_is_remembered(self):
-        result = voice.transcribe_with_emotion(b"\x00" * 80)
+        result = voice.transcribe_with_emotion(b"\x00" * 80, allow_mock=True)
         assert result["emotion"].startswith("<|")
         assert voice.last_user_emotion() == result["emotion"]
 
     def test_reset_clears_it(self):
-        voice.transcribe_with_emotion(b"\x00" * 80)
+        voice.transcribe_with_emotion(b"\x00" * 80, allow_mock=True)
         assert voice.last_user_emotion() is not None
         voice.reset_user_emotion()
         assert voice.last_user_emotion() is None
 
     def test_result_has_all_four_fields(self):
-        result = voice.transcribe_with_emotion(b"\x01" * 80)
+        result = voice.transcribe_with_emotion(b"\x01" * 80, allow_mock=True)
         assert set(result) == {"text", "language", "emotion", "events"}
         assert isinstance(result["events"], list)
 
@@ -82,11 +82,11 @@ class TestTranscriptionRecordsEmotion:
 
         monkeypatch.setattr(vb, "get_asr_backend", lambda: Bad())
         with pytest.raises(TypeError):
-            voice.transcribe_with_emotion(b"\x00" * 10)
+            voice.transcribe_with_emotion(b"\x00" * 10, allow_mock=True)
 
     def test_status_code_reaches_neutral_silently(self):
         """A missing emotion must not raise inside the voice loop."""
-        result = voice.transcribe_with_emotion(b"")
+        result = voice.transcribe_with_emotion(b"", allow_mock=True)
         assert isinstance(result["emotion"], str)
 
 
@@ -131,7 +131,7 @@ class TestRoundTrip:
 
         # Happy maps to <happy>, which is distinguishable from the <neutral>
         # default — so this fails if the remembered emotion is ignored.
-        voice.transcribe_with_emotion(_audio_for("happy"))
+        voice.transcribe_with_emotion(_audio_for("happy"), allow_mock=True)
         voice.speak_text("it will be ok")
         # speak_text runs its segments on a worker thread; wait for it.
         _wait_for(lambda: "tag" in seen)
@@ -149,7 +149,7 @@ class TestRoundTrip:
             voice, "split_by_language_segments", lambda t, force_lang=None: [("en", t)]
         )
 
-        voice.transcribe_with_emotion(_audio_for("<|HAPPY|>"))
+        voice.transcribe_with_emotion(_audio_for("<|HAPPY|>"), allow_mock=True)
         voice.speak_text("calm down", emotion_tag="<neutral>")
         _wait_for(lambda: "tag" in seen)
         assert seen["tag"] == "<neutral>"
@@ -170,7 +170,6 @@ def _wait_for(predicate, timeout: float = 2.0) -> None:
 def _audio_for(fixture: str) -> bytes:
     """Find an audio prefix whose hash selects `fixture`."""
     backend = vb.MockASRBackend()
-    names = ["happy", "angry", "neutral", "telugu"]
     want = fixture.strip("<|>").lower()
     if want == "sad":  # no sad fixture; sad is produced by the policy map only
         return b"\x00" * 80

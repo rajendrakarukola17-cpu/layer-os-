@@ -4021,6 +4021,8 @@ class CelinaRouter:
         if effective_tier is None:
             _preempt_reply, _preempt_src = self._maybe_preempt_main_brain(clean, callbacks)
             if _preempt_reply is not None:
+                if _preempt_src == "model_safety_blocked":
+                    return _preempt_reply, _preempt_src
                 _briefing = getattr(self, "_last_briefing", None)
                 _esc_reason = (
                     (_briefing.get("escalation_reason") if isinstance(_briefing, dict) else None)
@@ -4172,8 +4174,9 @@ class CelinaRouter:
         """Preempt Tier 1/2/3 with Main Brain when ``CELINA_ESCALATION=main_brain_preempt``.
 
         Default OFF (inert unless explicitly enabled). Only fires when a Main Brain
-        instance is loaded or its GGUF is present on disk; on missing model, failure,
-        or exception it logs and returns ``(None, None)`` so Tier 1 runs normally.
+        instance is loaded or its GGUF is present on disk; ordinary missing-model
+        failures or exceptions fall through. An explicit no-retry result stops
+        this turn before Tier 1 rather than assuming worker cleanup succeeded.
         """
         mode = os.environ.get("CELINA_ESCALATION", "none").strip()
         if mode != "main_brain_preempt":
@@ -4207,6 +4210,9 @@ class CelinaRouter:
             )
             return None, None
 
+        if _model_retry_blocked(outcome):
+            return _model_safety_blocked_reply()
+
         if outcome.ok():
             _agent4_log_event(
                 "escalation_requested",
@@ -4236,11 +4242,9 @@ class CelinaRouter:
     ) -> tuple[str | None, str | None]:
         """Escalate to the Main Brain, but only when explicitly enabled.
 
-        Returns ``(reply, source)`` on success and ``(None, None)`` in every
-        other case -- disabled, not implemented, or escalation failed. Callers
-        treat ``None`` as "no answer here" and fall through, so a broken
-        escalation can never consume a turn that would otherwise have ended in
-        the honest `no_match` message.
+        Returns ``(reply, source)`` on success, an explicit safety-blocked reply
+        when retry is refused, and ``(None, None)`` for ordinary disabled or
+        failed escalation. A safety refusal must not be hidden as `no_match`.
 
         Ordering is deliberate. This is only ever called *after* Tier 3 has
         declined, so enabling it cannot preempt a local or cloud model that
@@ -4298,6 +4302,9 @@ class CelinaRouter:
                     _agent4_dispatch.dispatch, measure_available_ram=_agent4_available_ram_gb
                 )
                 esc = orch.orchestrate(packaged, brain, dispatcher)
+                # Do not let telemetry failure discard a known safety refusal.
+                if _model_retry_blocked(esc):
+                    return _model_safety_blocked_reply()
                 events.emit(
                     "pipeline.stage",
                     {
@@ -4361,6 +4368,9 @@ class CelinaRouter:
                 {"mode": mode, "outcome": f"raised:{type(exc).__name__}"},
             )
             return None, None
+
+        if _model_retry_blocked(outcome):
+            return _model_safety_blocked_reply()
 
         if not outcome.ok():
             logger.info(
@@ -4786,6 +4796,29 @@ def _agent3_log_backends_once() -> dict[str, str]:
     return _AGENT3_BACKEND_SUMMARY
 
 
+def _model_retry_blocked(response: Any) -> bool:
+    """Honor an explicit same-turn no-retry result, not ordinary unavailability.
+
+    ``cleanup_uncertain is True`` blocks on its own: a worker whose cleanup
+    was not confirmed may still be resident, so no competing model may load
+    even if the producer forgot the no-retry flag. Ordinary unavailability
+    (neither marker) still falls through.
+    """
+    metadata = getattr(response, "metadata", None)
+    return isinstance(metadata, dict) and (
+        metadata.get("can_retry_main_brain") is False
+        or metadata.get("cleanup_uncertain") is True
+    )
+
+
+def _model_safety_blocked_reply() -> tuple[str, str]:
+    return (
+        "The model request stopped because worker cleanup or resource safety "
+        "could not be confirmed. Check the worker state before retrying.",
+        "model_safety_blocked",
+    )
+
+
 def execute_gear05(
     user_input: str,
     route_result: dict[str, Any] | None = None,
@@ -4835,12 +4868,21 @@ def _agent3_record_outcome(response: Any) -> None:
 
 
 def gear05_status() -> dict[str, Any]:
-    """Snapshot for diagnostics: worker models present + selected voice backends."""
+    """Snapshot for diagnostics: worker models present + selected voice backends.
+
+    Also surfaces the Gear 0.5 cleanup latch: models listed in
+    ``cleanup_uncertain_models`` are refused new work until an operator
+    verifies the worker stopped and clears the latch. Diagnostics only;
+    this never signals or clears anything itself.
+    """
+    latched = _gear05.cleanup_uncertain_models()
     return {
         "workers": _gear05.backend_status(),
         "voice": _agent3_voice.select_backends().summary(),
         "confidence_threshold": _gear05.CONFIDENCE_THRESHOLD,
         "shapes": sorted(_gear05.GEAR05_TASK_SHAPES),
+        "cleanup_latched": bool(latched),
+        "cleanup_uncertain_models": latched,
     }
 
 
@@ -4957,6 +4999,11 @@ def escalate(
     disk -- without it, only the failure branch of this function would ever
     execute in this sandbox.
     """
+    if _model_retry_blocked(gear05_response):
+        return _agent4_main_brain.Response(
+            text="", resolved_at="L4_failed", error="model_unavailable",
+            metadata={"reason": "previous_worker_retry_blocked", "can_retry_main_brain": False},
+        )
     route = route_result or {}
     ram = _agent4_available_ram_gb()
 
@@ -5009,6 +5056,13 @@ def escalate(
             "steps": result.actions,
         },
     )
+    if not result.can_retry_main_brain:
+        return _agent4_main_brain.Response(
+            text="",
+            resolved_at="L4_failed",
+            error="model_unavailable",
+            metadata={"reason": result.reason, "can_retry_main_brain": False},
+        )
     if result.responded and result.response is not None:
         events.emit(
             "pipeline.stage",
@@ -5020,14 +5074,6 @@ def escalate(
             },
         )
         return result.response
-    if not result.can_retry_main_brain:
-        return _agent4_main_brain.Response(
-            text="",
-            resolved_at="L4_failed",
-            error="model_unavailable",
-            metadata={"reason": result.reason},
-        )
-
     # No specialist could serve it: the Main Brain answers with the briefing,
     # which is the whole reason the briefing carries the evidence and draft.
     events.emit(

@@ -10,10 +10,9 @@
 #   2. DRY_RUN=1 is a strict zero-write invariant: no marker, no log dir, no
 #      unit file, no apt/pip/flatpak/systemctl call. Read-only probes
 #      (dpkg-query, apt-cache, command -v, jq) are still allowed.
-#   3. Idempotent: markers gate installs; apt/pip/flatpak/unit writes all
-#      detect "already present" and skip. Re-running is always safe.
-#   4. Files are written atomically (tmp + mv) and only when content differs,
-#      so re-running never churns mtimes on systemd units (no reload storms).
+#   3. Markers gate completed features; they do not make partial installs
+#      transactional or prove that a retry or rollback is safe.
+#   4. Selected files use tmp + mv; the overall installation is not atomic.
 #
 # Test seams (all optional, used by ops/tests/test_ops_layer.sh):
 #   OPS_REGISTRY            override features.registry.json path
@@ -167,10 +166,16 @@ marker_write() {
   local feature="$1" body="$2" m tmp
   is_dry && { dry "marker $feature = $body"; return 0; }
   m="$(marker_of "$feature")"
-  mkdir -p "$OPS_STATE_DIR"
-  tmp="${m}.tmp.$$"
-  printf '%s\n' "$body" > "$tmp"
-  mv -f "$tmp" "$m"
+  mkdir -p "$OPS_STATE_DIR" || return 1
+  tmp="$(mktemp "${m}.tmp.XXXXXXXX")" || return 1
+  if ! printf '%s\n' "$body" > "$tmp"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  if ! mv -f -- "$tmp" "$m"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
 }
 
 marker_remove() {
@@ -191,18 +196,81 @@ apt_available() {
 # --- pip --------------------------------------------------------------------
 celina_venv_python() { printf '%s/bin/python' "$CELINA_VENV"; }
 
-pip_install_into_celina_venv() {
-  # pip_install_into_celina_venv <requirement>...
+pip_install_into_celina_venv() (
+  # Hold the same stable lock as Celina's standalone installer and Stage 70
+  # while this cooperating ops path invokes pip. This is not a transaction and
+  # does not stop direct pip, running services, or other non-participants.
   local -a reqs=("$@")
+  local lock_dir="$HOME/.local/share/celina" lock_file="$HOME/.local/share/celina/.install.lock"
+  local lock_fd old_umask requirement
   ((${#reqs[@]})) || return 0
+  # These are requirement operands, never pip options. Check again here even
+  # when the registry plan was validated, and before dry-run or lock creation.
+  for requirement in "${reqs[@]}"; do
+    if [[ "$requirement" =~ ^[[:space:]]*$ || "$requirement" =~ ^[[:space:]]*- || "$requirement" =~ [[:cntrl:]] ]]; then
+      bad "Invalid pip requirement operand: options, empty values and control characters are not allowed"
+      return 1
+    fi
+  done
   if ! is_dry && [[ ! -x "$(celina_venv_python)" ]]; then
     bad "Celina venv missing at $CELINA_VENV — install the 'core' feature first"
     return 1
   fi
-  say "  pip: ${reqs[*]}"
-  if is_dry; then dry "pip install ${reqs[*]} (venv: $CELINA_VENV)"; return 0; fi
-  "$CELINA_VENV/bin/pip" install --quiet --disable-pip-version-check "${reqs[@]}"
-}
+  say "  pip: ${#reqs[@]} requirement(s)"
+  if is_dry; then dry "pip install ${#reqs[@]} requirement(s) (venv: $CELINA_VENV)"; return 0; fi
+  if ! have flock; then
+    bad "Celina installer lock unavailable: flock not found"
+    return 1
+  fi
+  if [[ -L "$lock_dir" ]] || ! mkdir -p -- "$lock_dir"; then
+    bad "Celina installer lock directory is unavailable: $lock_dir"
+    return 1
+  fi
+  if [[ -L "$lock_file" || ( -e "$lock_file" && ! -f "$lock_file" ) ]]; then
+    bad "Celina installer lock path invalid: $lock_file"
+    return 1
+  fi
+  old_umask="$(umask)"
+  umask 077
+  if ! exec {lock_fd}>>"$lock_file"; then
+    bad "Cannot open Celina installer lock: $lock_file"
+    return 1
+  fi
+  umask "$old_umask"
+  if ! flock -n "$lock_fd"; then
+    bad "Celina installer lock is busy or unavailable: $lock_file"
+    return 1
+  fi
+  # An interrupted standalone install must be reviewed before another pip
+  # mutation. This guard does not cover direct pip or non-cooperating writers.
+  if [[ -e "$lock_dir/.install-transaction.json" || -L "$lock_dir/.install-transaction.json" ]]; then
+    bad "Interrupted Celina installation requires review before pip"
+    return 1
+  fi
+  # Recheck the selected destination while holding the cooperating lock.
+  # A managed layout needs a reviewed installer, not in-place legacy pip.
+  local current="$lock_dir/current" variable
+  if [[ -e "$current" || -L "$current" ]]; then
+    bad "Managed Celina layout is not supported by the ops pip installer"
+    return 1
+  fi
+  if [[ -L "$CELINA_VENV" || ! -d "$CELINA_VENV" || -L "$CELINA_VENV/bin" || ! -d "$CELINA_VENV/bin" || -L "$CELINA_VENV/pyvenv.cfg" || ! -f "$CELINA_VENV/pyvenv.cfg" || ! -x "$CELINA_VENV/bin/python" ]]; then
+    bad "Celina venv layout is missing or unsafe: $CELINA_VENV"
+    return 1
+  fi
+  # Match the standalone installer's pip isolation. This deliberately ignores
+  # inherited custom PIP_* indexes and pip configuration files.
+  for variable in ${!PIP_@}; do unset "$variable"; done
+  unset PYTHONHOME PYTHONPATH PYTHONUSERBASE VIRTUAL_ENV
+  export PYTHONNOUSERSITE=1 PIP_CONFIG_FILE=/dev/null PIP_NO_INPUT=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+  if ! "$CELINA_VENV/bin/python" -I -c \
+      'import os,sys; assert os.path.samefile(sys.prefix, sys.argv[1]), "incorrect venv prefix"' \
+      "$CELINA_VENV"; then
+    bad "Celina interpreter reports an incorrect venv prefix; pip not run"
+    return 1
+  fi
+  "$CELINA_VENV/bin/python" -m pip install --quiet --disable-pip-version-check -- "${reqs[@]}"
+)
 
 # --- files / systemd --------------------------------------------------------
 unit_dir() { printf '%s/systemd/user' "${XDG_CONFIG_HOME:-$HOME/.config}"; }

@@ -24,8 +24,12 @@ class TestCelinaInstallerPolicy(unittest.TestCase):
                 "#!/usr/bin/env bash\n"
                 'if [[ "$1" == "-m" && "$2" == "venv" ]]; then\n'
                 '  mkdir -p "$4/bin"\n'
-                f'  printf "%s\\n" "#!/usr/bin/env bash" '
-                f'\'exec {shlex.quote(sys.executable)} "$@"\' > "$4/bin/python"\n'
+                '  cat > "$4/bin/python" <<\'STUB\'\n'
+                '#!/usr/bin/env bash\n'
+                'if [[ "$1" == "-I" && "$2" == "-c" ]]; then exit 0; fi\n'
+                'if [[ "$1" == "-m" && "$2" == "pip" ]]; then shift 2; exec "$(dirname "$0")/pip" "$@"; fi\n'
+                f'exec {shlex.quote(sys.executable)} "$@"\n'
+                'STUB\n'
                 '  printf "%s\\n" "#!/usr/bin/env bash" "exit 0" > "$4/bin/pip"\n'
                 '  /bin/chmod +x "$4/bin/python" "$4/bin/pip"\n'
                 "  exit 0\n"
@@ -49,8 +53,9 @@ class TestCelinaInstallerPolicy(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             for unit in ("celina.service", "celina-eventd.service", "celina-daemon.service"):
                 unit_text = (home / ".config/systemd/user" / unit).read_text()
-                self.assertIn("ExecStart=%h/.local/share/celina/venv/bin/python ", unit_text)
-                self.assertIn("Environment=PYTHONPATH=%h/.local/share/celina/app", unit_text)
+                wrapper = "celina-eventd" if unit == "celina-eventd.service" else "celina-dbus"
+                self.assertIn(f"ExecStart=%h/.local/bin/{wrapper} --daemon", unit_text)
+                self.assertNotIn("Environment=PYTHONPATH=", unit_text)
             hostile = root / "hostile"
             (hostile / "celina_pkg").mkdir(parents=True)
             (hostile / "celina_pkg" / "__init__.py").write_text('raise RuntimeError("hijacked")\n')
@@ -76,7 +81,7 @@ class TestCelinaInstallerPolicy(unittest.TestCase):
         proc = subprocess.run(
             ["bash", str(INSTALL_SH), "--dry-run"], capture_output=True, text=True, check=True
         )
-        pip_commands = [line for line in proc.stdout.splitlines() if "/bin/pip install " in line]
+        pip_commands = [line for line in proc.stdout.splitlines() if "/bin/python -m pip install " in line]
         self.assertEqual(len(pip_commands), 1)
         self.assertIn("install --require-hashes -r ", pip_commands[0])
         self.assertTrue(pip_commands[0].endswith("/requirements.lock"))

@@ -19,7 +19,7 @@
     "post_install": [
       "bash features/celina/install.sh"
     ],
-    "install_check": "test -x \"$HOME/.local/share/celina/venv/bin/celina\"",
+    "install_check": "test -x \"$HOME/.local/bin/celina\" && test -x \"$HOME/.local/share/celina/venv/bin/python\" && test -f \"$HOME/.local/share/celina/app/celina_pkg/__main__.py\"",
     "notes": "pip is intentionally empty: Celina's Python deps are hash-pinned in features/celina/requirements.lock and installed by features/celina/install.sh (P4 D5 zero-unpinned rule). Do not add floating specs here."
   },
   "celina-ai": {
@@ -130,6 +130,7 @@
       "sudo modprobe v4l2loopback video_nr=10 card_label='iPhone Continuity Camera' exclusive_caps=1 max_buffers=2 2>/dev/null || echo '  WARN v4l2loopback not loaded (Secure Boot MOK?) \u2014 run tools/enroll-mok.sh, or /dev/video10 appears after reboot' >&2"
     ],
     "install_check": "command -v scrcpy >/dev/null && ls /dev/video10 >/dev/null 2>&1",
+    "install_check_policy": "deferred",
     "notes": "modprobe is best-effort on purpose: with Secure Boot enabled the unsigned DKMS module is rejected until MOK is enrolled (see COMPATIBILITY.md). /etc/modules-load.d + /etc/modprobe.d drop-ins from Stage 40 make it load at boot once MOK is enrolled. The kernel module is a reboot-class change: health_check reports it as a WARN, not a FAIL.",
     "enable_flag": "ENABLE_ANDROID_MIRROR",
     "default_enabled": "false"

@@ -213,10 +213,54 @@ _SAFE_OPS: dict[type[ast.operator], Any] = {
 }
 
 
+def _fast_integer_math(cleaned: str) -> int | None:
+    """Evaluate a bounded subset of integer arithmetic, or defer unchanged.
+
+    Only addition, subtraction, multiplication and unary signs are handled.
+    Expressions outside this small subset keep the existing SymPy/fallback
+    behavior, including exact rational and symbolic output.
+    """
+    if len(cleaned) > 128:
+        return None
+    try:
+        tree = ast.parse(cleaned, mode="eval")
+        if sum(1 for _ in ast.walk(tree)) > 64:
+            return None
+
+        def evaluate(node: ast.AST) -> int:
+            if isinstance(node, ast.Expression):
+                value = evaluate(node.body)
+            elif isinstance(node, ast.Constant) and type(node.value) is int:
+                value = node.value
+            elif isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+                operand = evaluate(node.operand)
+                value = operand if isinstance(node.op, ast.UAdd) else -operand
+            elif isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult)):
+                left, right = evaluate(node.left), evaluate(node.right)
+                if isinstance(node.op, ast.Add):
+                    value = left + right
+                elif isinstance(node.op, ast.Sub):
+                    value = left - right
+                else:
+                    value = left * right
+            else:
+                raise ValueError("not simple integer arithmetic")
+            if value.bit_length() > 256:
+                raise ValueError("integer exceeds fast-path limit")
+            return value
+
+        return evaluate(tree)
+    except (SyntaxError, ValueError, RecursionError):
+        return None
+
+
 def _safe_eval_math(expr: str) -> str | None:
     cleaned = expr.strip()
     if not cleaned or not re.fullmatch(r"[0-9\s\+\-\*\/\%\(\)\.\^]+", cleaned):
         return None
+    fast = _fast_integer_math(cleaned)
+    if fast is not None:
+        return str(fast)
     try:
         import sympy  # type: ignore[import-untyped]
 

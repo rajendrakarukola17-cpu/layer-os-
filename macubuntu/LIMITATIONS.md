@@ -6,6 +6,10 @@ Trustworthy software is explicit about what it **cannot** do. This document draw
 
 ---
 
+**Database cutover:** The current CLI apply and `complete_cutover` API are disabled pending coordinated migration and recovery. The planner is advisory, old receipts remain usable by the path gate for compatibility, and low-level SQLite copy, older binaries and external tools can still write; they do not provide a safe cutover.
+
+**Legacy standalone update bundle:** Building and running the old tar.gz updater (including cleanup, rollback and dry-run) is disabled in the current source pending a safe replacement. Old downloaded bundles and older scripts are unchanged and may still perform unsafe operations; do not run them. This does not certify the separate signed `.mubundle` workflow.
+
 ## 1. Hard Cryptographic & Hardware Ceilings (Cannot Be Emulated in Software)
 
 | Capability | Why It Cannot Work Natively on Linux | Honest Workaround |
@@ -95,7 +99,7 @@ lookup, not real content flow.
 
 | Subsystem | Status | Requires Apple ID? | Key Caveat |
 |---|---|---|---|
-| **Core macOS UI, ZRAM, PipeWire, Safari Firefox, LocalSend, GSConnect, UxPlay, Shairport-Sync, Celina Core** | **Tier A — Production-Safe** | **No (Zero Apple ID risk)** | Pinned SHAs (`download-locks.sha256`, `extensions.lock`), `flock`-guarded, reversible via `uninstall.sh` & `celina undo`. |
+| **Core macOS UI, ZRAM, PipeWire, Safari Firefox, LocalSend, GSConnect, UxPlay, Shairport-Sync, Celina Core** | **Not fully release-verified** | **No (Zero Apple ID risk)** | Some downloads are pinned and some operations use `flock`, but Celina app/venv upgrades and data recovery are not transactional. The Linux app-directory exchange retains previous app trees but does not provide a complete venv or data rollback. A retained venv copy can be restored on certain ordinary failures before app publication, but that is not crash recovery or a coordinated snapshot; custom files absent from the new app tree are no longer active. Retained trees need manual review and consume space. Uninstall and file undo are not a complete upgrade or database rollback. |
 | **Opt-in `keyd` macOS Cmd Keys (`--macos-cmd-keys`) & Silent Boot (`--silent-boot`)** | **Tier A — Opt-In** | **No** | Never enabled silently; dual-boot Windows GRUB entries are preserved via `GRUB_DISABLE_OS_PROBER=false`. |
 | **Opt-in Accessibility (`--accessibility`: Orca, KMagnifier, AT-SPI2)** | **Tier A — Opt-In** | **No** | Subject to Ubuntu's upstream `at-spi2-core.mo` English role-name fallback in non-English locales. |
 | **Celina Project Astra Autonomous GUI Mode (`autonomous_gui_task`)** | **Experimental (Approval-Gated)** | **No** | Upfront mission approval + per-action re-confirmation on sensitive targets + Esc emergency stop + durable step checkpoints (`celina checkpoints`). |
@@ -108,16 +112,18 @@ lookup, not real content flow.
 
 ## 4. Operational Recovery Guarantees (What You Should Do Before Upgrading or Traveling)
 
-1. **Back up Celina's identity independently of Timeshift:**
+1. **Inspect selected-state exports independently of Timeshift:**
    ```bash
-   celina-export ~/celina-backup.tar.gz          # WAL-safe SQLite + KG + skills + SHA-256 manifest
+   celina-export ~/celina-backup.tar.gz          # Selected files, per-DB SQLite snapshots and SHA-256 manifest
    celina-import ~/celina-backup.tar.gz --dry-run
    ```
-2. **Reverse any Celina file edit/move/trash immediately:**
+   This export does not cover every Celina store, and its manifest is not proof of authenticity. Actual state import and Gear 0 checkpoint restore are disabled until coordinated, recoverable restoration is implemented. Do not rely on these commands as a complete recovery plan.
+2. **Inspect or attempt a recorded file undo:**
    ```bash
    celina undo --list
-   celina undo --last                            # Verifies pre-execution SHA-256 before restoring
+   celina undo --last
    ```
+   Undo refuses uncommitted actions, changed post-action files, recreated trash targets, unverifiable snapshots and directory operations. Current-version journal operations cooperate using a lock, but older versions and external writers bypass it; the lock does not cover the file mutation between recording and finalization. Hash checks compare file contents, not all metadata, and are not atomic with other file writers. Move reversal can partially complete, and a crash can leave the journal inconsistent with files. Some prior entries without post-action hashes can no longer be undone automatically. Failed and pending actions require manual review and can fill the journal, preventing further recorded mutations. Snapshot blobs are retained even after records are pruned, so disk use and retained sensitive data can grow; no safe automatic garbage collector is provided. Undo is not a substitute for an independent backup.
 3. **Preview any macubuntu upgrade before touching disk:**
    ```bash
    ./install.sh --dry-run --upgrade              # Shows schema, tool-tier, extension & drop-in diffs
@@ -139,4 +145,6 @@ lookup, not real content flow.
 
 - **Production Tier-2 Actuation Fail-Closed Without Live Broker:** HMAC issuer-bound approval tokens and `approval_broker_daemon.py` (`celina-approval-broker.service`) are verified in unit and adversarial acceptance tests; Tier-2 mutating tools remain fail-closed whenever the out-of-process broker daemon is not running/provisioned. Live broker daemon E2E on a desktop host is **`NOT VERIFIED`** (G4). See [`../docs/RELEASE_READINESS.md`](../docs/RELEASE_READINESS.md) and [`../docs/STATUS.md`](../docs/STATUS.md).
 - **Evidence Ledger Storage Format:** Celina stores its tamper-evident Tier-2 audit trail as an **append-only SHA-256 hash-chained JSONL file** (`~/.local/share/celina/evidence/ledger.jsonl`, mode `0600`) paired with an external fail-closed anchor (`~/.config/celina/evidence_anchors/<sha>.anchor`, mode `0600`) — strictly separate from SQLite `memory.db` (not a SQLite `evidence.db` file). Deleting, truncating, or tampering with `ledger.jsonl` fails closed on startup (`EvidenceIntegrityError`).
+- **Debian Celina CLI compatibility:** System CLI wrappers now require a usable per-user Celina app/venv pair and use the package-provided launcher. They no longer fall back to system Python and package source if the pair is absent. Package and per-user updates are separate; units shipped by the package may require newer per-user wrappers.
+
 - **Statically vs. Live-Verified Subsystems (Updated 2026-12-06, Post-Merge Rebase on `bde26a5` — PR `#137` `D-03`+`D-05` merged — + #138 review-prompt on `b31a95d` + Combined @ `ac863c2` — Verdict: `NOT RELEASE-VERIFIED`):** All core `main` CI workflows (`Celina CI` `47560312911`, `ops-layer` `47560312938`, `CodeQL` `47560312945`, `macubuntu Security` `47560312919`) and full double-run tests (`5,528` collected tests — sandbox Python 3.11, `numpy==2.4.6`, no `onnxruntime`; authoritative CI 3.12 — `48/48` acceptance, `0` failures) pass on `bde26a5` (`D-03`+`D-05` merged via `#137`); `pip-audit` is clean across all 6/6 `requirements*.txt` files (`0` CVEs), `unit_hardening_review --gate` is enforced in CI (`#135`), and `D-01`/`D-02`/`D-03`/`D-05`/`D-06`/`H-01..03`/`A3-01,03,05`/`W-1,2,3`/`NEW-06` are on `main` (`bde26a5`); **#138 review-prompt on `b31a95d` (30 tests — sandbox Python 3.11, `numpy==2.4.6`, no `onnxruntime`; authoritative CI 3.12 — 100-way 0/100, race PASS, audit-failure PASS, `SUBSTITUTE_SESSION_UID` fail-closed, binding-ON PASS, 20× 0/20, *ui_ready* PASS) + combined `ac863c2` (merges without conflict — see `STATUS.md` §2E) fully verified** (see `STATUS.md` §2C/§2E). **D-04 did NOT land** (on GNOME 46-49 the approval card has no animation and no 45 s auto-dismiss — `easeAsync` + `GLib.timeout_add_seconds_once` need GNOME 50+ — **degraded, not broken**, see `STATUS.md` §2D; unguarded D-Bus export still `OPEN`). Remaining open items: **`router.py:2642, 2643, 2660, 2661` — fixed in `#141` (`c2c87d0`), unmerged — CLOSED only after merge verifying SHA (still `OPEN` on `bde26a5`)**, missing root `LICENSE` (`NEW-07`), **`RY-06` `PARTIAL` (pending thread-propagation)** + **`D-04` `OPEN` — degraded not broken on GNOME 46-49** + `test_voice_backend_select.py`; PR `#138` @ `b31a95d` (Gate 4.7) + `#136` + combined @ `ac863c2` (merges without conflict) — not merge-ready until live-host verification and close obsolete `#131`; Owner Decision D6; and `RY-03` (offline, `models/pins.proposed.json` `BLOCKED`) (all local counts sandbox Python 3.11, `numpy==2.4.6`, no `onnxruntime`; authoritative CI 3.12). Meanwhile, **all 8 G4 clean Ubuntu 26.04 LTS VM & 8 GB hardware checks** (`G4-1`–`G4-8` in [`../docs/VM_HARDWARE_VERIFICATION_CHECKLIST.md`](../docs/VM_HARDWARE_VERIFICATION_CHECKLIST.md): clean install, reboot, `llama-server` lifecycle, model switching under 8 GB memory pressure with RSS/swap logs, live voice E2E, cross-UID D-Bus, partial-install rollback, and clean uninstall) plus live microphone Whisper STT, live LibreOffice UNO/GUI rendering, live AT-SPI desktop clicks, and live `bwrap` container isolation remain **`NOT VERIFIED`** in CI.

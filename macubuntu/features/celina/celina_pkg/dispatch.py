@@ -17,8 +17,8 @@ the conversation context the Main Brain was holding. So the order is always:
 and it is only taken when all of the following hold:
 
   1. the model file exists and is not a placeholder;
-  2. ``available_ram_gb >= specialist.min_ram_gb`` -- after the sleep, because
-     a sleeping Main Brain has already released its memory;
+  2. available host RAM meets ``specialist.min_ram_gb`` using the supplied
+     pre-sleep value or a valid post-sleep measurement, never estimated reclaim;
   3. the conflict check allows it.
 
 When (2) fails **and** sleeping to reclaim RAM would lose multi-turn context,
@@ -36,6 +36,7 @@ import logging
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from numbers import Real
 from pathlib import Path
 from typing import Any
 
@@ -161,6 +162,23 @@ def _model_exists(model_path: str, *, root: Path | None = None) -> tuple[bool, s
     return path is not None, reason
 
 
+class InvalidRamValue(ValueError):
+    """A RAM observation or matching model requirement is invalid."""
+
+
+def _checked_ram_gb(value: Any) -> float:
+    """Return a finite nonnegative real RAM value, never a coercible string or bool."""
+    if isinstance(value, bool) or not isinstance(value, Real):
+        raise InvalidRamValue("RAM value is not a real number")
+    try:
+        number = float(value)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise InvalidRamValue("RAM value cannot be represented") from exc
+    if not math.isfinite(number) or number < 0:
+        raise InvalidRamValue("RAM value must be finite and nonnegative")
+    return number
+
+
 def select_specialist(
     briefing: dict,
     candidates: list[dict] | None = None,
@@ -208,7 +226,7 @@ def select_specialist(
         if score:
             # Sort key: higher score first, then lower RAM. Negated RAM so a
             # single ascending sort expresses "best, then smallest".
-            scored.append((-score, float(entry.get("min_ram_gb", 0.0)), entry))
+            scored.append((-score, _checked_ram_gb(entry.get("min_ram_gb")), entry))
 
     if not scored:
         return None
@@ -244,8 +262,10 @@ def dispatch(
 
     `candidates` overrides the registry lookup -- for tests, and for a future
     caller that has already narrowed the field.
-    Production callers can supply `measure_available_ram` to confirm the
-    OS actually has enough memory after the Main Brain reports sleeping.
+    A valid `measure_available_ram` callback supplies a post-sleep host RAM
+    observation; without it, the supplied pre-sleep value is retained and no
+    estimated reclaimed memory is added. These snapshots do not reserve memory
+    or establish that GPU/device memory is available.
 
     `multi_turn` is the caller's assertion that this conversation has context
     the Main Brain is holding. It is what makes the insufficient-RAM branch
@@ -255,10 +275,26 @@ def dispatch(
     loaded = list(loaded_specialists or [])
     actions: list[str] = []
 
-    # NEW-08: re-evaluate the Main Brain's RAM tier BEFORE any RAM arithmetic
-    # below, so the footprint estimate and the is_loaded() check reflect the
-    # host's current RAM, never a tier detected at process start. getattr
-    # guard: test doubles may not implement refresh_tier().
+    # Reject invalid input and every matching requirement before any model or
+    # tier lifecycle action. Unmatched entries do not participate in selection.
+    try:
+        available_ram_gb = _checked_ram_gb(available_ram_gb)
+    except InvalidRamValue:
+        actions.append("insufficient_ram:invalid_available_ram")
+        return DispatchResult(responded=False, reason=REASON_INSUFFICIENT_RAM, actions=actions)
+    try:
+        specialist = select_specialist(briefing, candidates)
+        min_ram = _checked_ram_gb(specialist.get("min_ram_gb")) if specialist is not None else None
+    except InvalidRamValue:
+        actions.append("insufficient_ram:invalid_model_requirement")
+        return DispatchResult(responded=False, reason=REASON_INSUFFICIENT_RAM, actions=actions)
+    if specialist is None:
+        actions.append("no_candidate")
+        return DispatchResult(responded=False, reason=REASON_NO_CANDIDATE, actions=actions)
+
+    # NEW-08: refresh the Main Brain's tier before lifecycle decisions.
+    # Test doubles may not implement refresh_tier(). The tier's footprint
+    # estimate is not evidence of reclaimed memory.
     refresh = getattr(main_brain, "refresh_tier", None)
     if callable(refresh):
         try:
@@ -266,13 +302,8 @@ def dispatch(
         except Exception as exc:  # noqa: BLE001 - a tier refresh must not block dispatch
             log.warning("dispatch: tier refresh failed: %s", exc)
 
-    specialist = select_specialist(briefing, candidates)
-    if specialist is None:
-        actions.append("no_candidate")
-        return DispatchResult(responded=False, reason=REASON_NO_CANDIDATE, actions=actions)
-
     name = specialist["name"]
-    min_ram = float(specialist.get("min_ram_gb", 0.0))
+    assert min_ram is not None
 
     # 1. Is the model actually there? Checked before any RAM arithmetic:
     #    there is no point evicting the Main Brain for a file that is absent,
@@ -340,10 +371,10 @@ def dispatch(
                 specialist=name,
                 actions=actions,
             )
-        # Main Brain is resident and no context is at stake: evicting it is
-        # free, so the sleep below makes room. Fall through.
+        # Main Brain is resident and no context is at stake. Sleep may make
+        # room, but the subsequent check must not assume it did.
 
-    # 4. Free the Main Brain's memory before the specialist needs it.
+    # 4. Ask the Main Brain to sleep before loading the specialist.
     slept = False
     post_sleep_ram = available_ram_gb
     if main_brain.is_loaded():
@@ -354,13 +385,9 @@ def dispatch(
                 responded=False, reason=REASON_INSUFFICIENT_RAM, specialist=name, actions=actions
             )
         slept = True
-        if measure_available_ram is None:
-            post_sleep_ram += main_brain.ram_footprint_gb
-        else:
+        if measure_available_ram is not None:
             try:
-                post_sleep_ram = float(measure_available_ram())
-                if not math.isfinite(post_sleep_ram) or post_sleep_ram < 0:
-                    raise ValueError("invalid available RAM measurement")
+                post_sleep_ram = _checked_ram_gb(measure_available_ram())
             except Exception as exc:  # noqa: BLE001 - fail closed on measurement failure
                 log.warning("dispatch: unable to measure available RAM: %s", exc)
                 actions.append("insufficient_ram:measurement_failed")
@@ -377,16 +404,14 @@ def dispatch(
     else:
         actions.append("sleep(main_brain):already_asleep")
 
-    # 4b. Re-check after the sleep. Sleeping frees the Main Brain's weights,
-    #     and on an 8 GB machine that is the difference between fitting and
-    #     not -- so the pre-sleep comparison in step 3 is not the last word.
-    #     Then verify the sleep was actually enough: a 32B Main Brain and a 20
-    #     GB specialist can each fit alone while neither can follow the other.
+    # 4b. Re-check using measured post-sleep host RAM if available, otherwise
+    #     the supplied pre-sleep snapshot. A sleep acknowledgment does not
+    #     establish that the estimated footprint was actually reclaimed.
     if post_sleep_ram < min_ram:
         actions.append(f"insufficient_ram:after_sleep({post_sleep_ram:.1f}<{min_ram:.1f})")
         log.warning(
-            "dispatch: %s needs %.1f GB but only %.1f GB would be free after "
-            "sleeping the Main Brain -> NOT loading",
+            "dispatch: %s needs %.1f GB but the available RAM observation "
+            "is only %.1f GB -> NOT loading",
             name,
             min_ram,
             post_sleep_ram,

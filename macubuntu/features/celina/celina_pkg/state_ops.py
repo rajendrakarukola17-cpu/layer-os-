@@ -1,11 +1,12 @@
 """Celina Operational Trust & State Lifecycle Engine (v4.4):
-1. UndoJournal (`celina undo`): Automatic SHA-256 pre-execution snapshots for
-every `files_office` Tier-2 mutation tool with tamper-checked atomic rollback.
-2. Tamper-Evident Export/Import (`celina-export` / `celina-import`): Versioned
-`.tar.gz` archive of selected Celina state (WAL-safe SQLite online backups
-of memory.db / cache.db / spotlight_index.db, KG, goals, trusted & quarantined
-skills, Astra checkpoints, undo history, neural-schema.json) with SHA-256
-MANIFEST.json verification, Tar-Slip defense, and pre-import safety backup.
+1. UndoJournal (`celina undo`): Pre-execution snapshots for selected file
+mutation tools, with integrity and post-change checks. Undo is not transactional
+or coordinated with external writers.
+2. Selected-file export and import inspection (`celina-export` / `celina-import`):
+Versioned `.tar.gz` archives with per-file SQLite online backups and SHA-256
+manifest consistency checks. SHA-256 alone does not authenticate an archive.
+Actual import is disabled pending coordinated, recoverable multi-file restore;
+import dry-run inspects an archive without modifying its destination.
 3. Schema & Tool Migration (`celina migrate [--dry-run]`): Reports exact tools
 added/removed/tier-changed between versions and executes idempotent SQLite +
 neural-schema.json migrations while preserving personal settings.
@@ -16,6 +17,8 @@ step recovery logs from long-running or interrupted autonomous GUI missions.
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
+import fcntl
 import hashlib
 import io
 import json
@@ -24,6 +27,7 @@ import secrets
 import shutil
 import socket
 import sqlite3
+import stat
 import sys
 import tarfile
 import tempfile
@@ -40,6 +44,18 @@ EXPORT_FORMAT_VERSION = "1.0"
 CELINA_STATE_VERSION = "4.4.0"
 MAX_UNDO_ENTRIES = 100
 MAX_UNDO_BLOB_BYTES = 50 * 1024 * 1024  # 50 MiB cap per single pre-execution snapshot
+# Bounds cooperating journal lock contention, not stalled filesystem calls.
+_UNDO_JOURNAL_LOCK_TIMEOUT_SEC = 10.0
+# Bounds SQLite backup progress/retry cycles, not a stuck OS or filesystem call.
+_EXPORT_BACKUP_TIMEOUT_SEC = 10.0
+# Resource limits for untrusted archive inspection. These are compatibility
+# limits as well as safeguards; exports exceeding them cannot be inspected by
+# this version. They do not bound tar/gzip header parsing or OS calls.
+_IMPORT_MAX_MEMBERS = 50_000
+_IMPORT_MAX_FILE_BYTES = 8 * 1024**3
+_IMPORT_MAX_TOTAL_BYTES = 32 * 1024**3
+_IMPORT_MAX_MANIFEST_BYTES = 16 * 1024**2
+_IMPORT_MAX_SIDECAR_BYTES = 4096
 
 
 def _sha256_file(path: Path) -> str:
@@ -85,18 +101,28 @@ def _is_within_root(target: Path, root: Path) -> bool:
 def _safe_sqlite_online_backup(src_db: Path, dst_db: Path) -> bool:
     """Uses SQLite's native online backup API so WAL transactions are never torn."""
     if not src_db.is_file():
-        return False
+        # The export enumerates optional DBs first. Once selected, a vanished
+        # source is a failed export, not permission to publish an incomplete one.
+        raise FileNotFoundError(f"SQLite export source missing or not a file: {src_db}")
     dst_db.parent.mkdir(parents=True, exist_ok=True)
     from urllib.parse import quote
 
     uri = f"file:{quote(str(src_db), safe='/')}?mode=ro"
-    src_conn = sqlite3.connect(uri, uri=True, timeout=5.0)
-    dst_conn = init_production_db(dst_db, timeout=5.0)
+    deadline = time.monotonic() + _EXPORT_BACKUP_TIMEOUT_SEC
+
+    def progress(_status: int, _remaining: int, _total: int) -> None:
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"SQLite export timed out for {src_db.name}")
+
+    src_conn = sqlite3.connect(uri, uri=True, timeout=0.05)
     try:
-        src_conn.backup(dst_conn)
-        dst_conn.commit()
+        dst_conn = init_production_db(dst_db, timeout=0.05)
+        try:
+            src_conn.backup(dst_conn, pages=128, progress=progress, sleep=0.05)
+            dst_conn.commit()
+        finally:
+            dst_conn.close()
     finally:
-        dst_conn.close()
         src_conn.close()
     try:
         os.chmod(dst_db, 0o600)
@@ -111,9 +137,11 @@ def _safe_sqlite_online_backup(src_db: Path, dst_db: Path) -> bool:
 
 
 class UndoJournal:
-    """Lightweight, Celina-owned pre-execution backup & atomic rollback store for
-    `files_office` Tier-2 mutation tools. Stored under `~/.local/share/celina/undo/`
-    with `0700` dir / `0600` blob permissions.
+    """Celina-owned pre-execution file snapshots for selected mutation tools.
+
+    Cooperating current-version instances serialize journal operations, but
+    the file mutation itself is not covered; external and older writers can
+    race verification or restoration. Restore is not a transaction.
     """
 
     def __init__(
@@ -132,35 +160,71 @@ class UndoJournal:
         self._lock = threading.RLock()
 
     def _ensure_dirs(self) -> None:
+        if self.undo_dir.is_symlink() or self.blobs_dir.is_symlink():
+            raise ValueError("Undo directory and blob directory must not be symlinks")
         config.ensure_private_dir(self.undo_dir)
         config.ensure_private_dir(self.blobs_dir)
 
+    @contextmanager
+    def _journal_guard(self):
+        # Stable lock inode shared by cooperating current-version processes.
+        # Do not remove it: that would allow two independent lock domains.
+        with self._lock:
+            self._ensure_dirs()
+            lock_path = self.undo_dir / ".journal.lock"
+            flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
+            fd = os.open(lock_path, flags, 0o600)
+            try:
+                st = os.fstat(fd)
+                if (
+                    not stat.S_ISREG(st.st_mode)
+                    or st.st_uid != os.geteuid()
+                    or st.st_nlink != 1
+                    or st.st_mode & 0o077
+                ):
+                    raise ValueError("Undo journal lock must be a private single-link file")
+                deadline = time.monotonic() + _UNDO_JOURNAL_LOCK_TIMEOUT_SEC
+                while True:
+                    try:
+                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        break
+                    except BlockingIOError:
+                        if time.monotonic() >= deadline:
+                            raise TimeoutError("Undo journal lock is busy") from None
+                        time.sleep(0.01)
+                current = os.stat(lock_path, follow_symlinks=False)
+                if (current.st_dev, current.st_ino) != (st.st_dev, st.st_ino):
+                    raise ValueError("Undo journal lock changed during acquisition")
+                yield
+            finally:
+                os.close(fd)
+
     def _load_entries(self) -> list[dict[str, Any]]:
-        if not self.journal_path.is_file():
+        if not os.path.lexists(self.journal_path):
             return []
+        if self.journal_path.is_symlink() or not self.journal_path.is_file():
+            raise ValueError("Undo journal is not a regular file")
         try:
             raw = json.loads(self.journal_path.read_text(encoding="utf-8"))
-            if isinstance(raw, list):
-                return raw
-        except (OSError, json.JSONDecodeError):
-            pass
-        return []
+        except json.JSONDecodeError as exc:
+            raise ValueError("Undo journal is corrupt; manual recovery required") from exc
+        if not isinstance(raw, list) or not all(isinstance(item, dict) for item in raw):
+            raise ValueError("Undo journal has an invalid format; manual recovery required")
+        return raw
 
     def _save_entries(self, entries: list[dict[str, Any]]) -> None:
         self._ensure_dirs()
-        # Prune oldest entries and their orphaned blobs beyond max_entries
-        if len(entries) > self.max_entries:
-            dropped = entries[: len(entries) - self.max_entries]
-            entries = entries[-self.max_entries :]
-            for item in dropped:
-                for bkey in ("blob_file", "dst_blob_file"):
-                    bname = item.get(bkey)
-                    if bname:
-                        try:
-                            (self.blobs_dir / bname).unlink(missing_ok=True)
-                        except OSError:
-                            pass
-        _atomic_write_json(self.journal_path, entries)
+        # Never discard a pending action: a process could still be using its
+        # snapshot, or it may be needed to inspect an interrupted mutation.
+        excess = max(0, len(entries) - self.max_entries)
+        removable = [i for i, item in enumerate(entries) if item.get("committed")]
+        if len(removable) < excess:
+            raise RuntimeError("Undo journal full of pending actions; manual review required")
+        dropped = set(removable[:excess])
+        kept = [item for i, item in enumerate(entries) if i not in dropped]
+        # Do not delete blobs: older processes and crashes are not coordinated,
+        # so safe garbage collection remains unsolved.
+        _atomic_write_json(self.journal_path, kept)
 
     def _snapshot_file(
         self, src: Path, blob_name: str
@@ -184,13 +248,26 @@ class UndoJournal:
         *,
         dst_path: Path | str | None = None,
     ) -> str:
-        """Captures a tamper-checked SHA-256 snapshot BEFORE a `files_office` tool touches disk.
-        Returns a unique `action_id` (e.g. `act_20261115_174500_a1b2c3`).
-        """
+        """Serialize journal snapshot and publication with cooperating processes."""
+        with self._journal_guard():
+            return self._record_before_mutation_locked(tool_name, target_path, dst_path=dst_path)
+
+    def _record_before_mutation_locked(
+        self,
+        tool_name: str,
+        target_path: Path | str,
+        *,
+        dst_path: Path | str | None = None,
+    ) -> str:
+        """Capture a SHA-256 snapshot before the file mutation."""
+        entries = self._load_entries()
+        required = max(0, len(entries) + 1 - self.max_entries)
+        if sum(bool(item.get("committed")) for item in entries) < required:
+            raise RuntimeError("Undo journal full of pending actions; manual review required")
         target = Path(target_path).expanduser().resolve()
         dst = Path(dst_path).expanduser().resolve() if dst_path is not None else None
         stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
-        action_id = f"act_{stamp}_{secrets.token_hex(3)}"
+        action_id = f"act_{stamp}_{secrets.token_hex(12)}"
 
         existed = target.exists()
         blob_file: str | None = None
@@ -232,17 +309,15 @@ class UndoJournal:
             "undone": False,
             "undone_at_utc": None,
         }
-        with self._lock:
-            entries = self._load_entries()
-            entries.append(entry)
-            self._save_entries(entries)
+        entries.append(entry)
+        self._save_entries(entries)
         return action_id
 
     def finalize_mutation(
         self, action_id: str, *, succeeded: bool = True, final_path: Path | str | None = None
     ) -> None:
-        """Marks an undo entry committed (recording post-SHA256) or removes it if the mutation failed."""
-        with self._lock:
+        """Record a committed result or retain a failed action for manual review."""
+        with self._journal_guard():
             entries = self._load_entries()
             kept: list[dict[str, Any]] = []
             for item in entries:
@@ -250,13 +325,10 @@ class UndoJournal:
                     kept.append(item)
                     continue
                 if not succeeded:
-                    for bkey in ("blob_file", "dst_blob_file"):
-                        bname = item.get(bkey)
-                        if bname:
-                            try:
-                                (self.blobs_dir / bname).unlink(missing_ok=True)
-                            except OSError:
-                                pass
+                    # A failed operation can have changed the target. Preserve
+                    # both its recovery metadata and snapshot for review.
+                    item["failed"] = True
+                    kept.append(item)
                     continue
                 item["committed"] = True
                 check_p = (
@@ -274,25 +346,34 @@ class UndoJournal:
                 kept.append(item)
             self._save_entries(kept)
 
-    def list_actions(self, limit: int = 20, include_undone: bool = True) -> list[dict[str, Any]]:
-        with self._lock:
-            entries = [e for e in self._load_entries() if e.get("committed")]
+    def list_actions(
+        self, limit: int = 20, include_undone: bool = True, include_pending: bool = False
+    ) -> list[dict[str, Any]]:
+        with self._journal_guard():
+            entries = [e for e in self._load_entries() if include_pending or e.get("committed")]
             if not include_undone:
                 entries = [e for e in entries if not e.get("undone")]
             return list(reversed(entries[-max(1, int(limit)) :]))
 
-    def _restore_blob_atomically(
-        self, blob_name: str, expected_sha: str | None, dest: Path, mode: int | None
-    ) -> None:
+    def _verify_blob(self, blob_name: str, expected_sha: str | None) -> Path:
+        # Journal data is not a capability to read arbitrary files.
+        if Path(blob_name).name != blob_name or not expected_sha:
+            raise ValueError("Undo snapshot name or digest is invalid")
         blob_path = self.blobs_dir / blob_name
-        if not blob_path.is_file():
-            raise FileNotFoundError(f"Undo snapshot blob missing: {blob_name}")
+        if blob_path.is_symlink() or not blob_path.is_file():
+            raise FileNotFoundError(f"Undo snapshot blob missing or unsafe: {blob_name}")
         actual_sha = _sha256_file(blob_path)
-        if expected_sha and actual_sha != expected_sha:
+        if actual_sha != expected_sha:
             raise ValueError(
                 f"Undo snapshot integrity check FAILED for {blob_name} "
                 f"(expected {expected_sha[:12]}..., got {actual_sha[:12]}...)",
             )
+        return blob_path
+
+    def _restore_blob_atomically(
+        self, blob_name: str, expected_sha: str | None, dest: Path, mode: int | None
+    ) -> None:
+        blob_path = self._verify_blob(blob_name, expected_sha)
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest.with_name(f".{dest.name}.celina.undo.{secrets.token_hex(3)}.tmp")
         shutil.copy2(blob_path, tmp)
@@ -304,10 +385,13 @@ class UndoJournal:
         os.replace(tmp, dest)
 
     def undo_action(self, action_id: str | None = None) -> tuple[bool, str]:
-        """Atomically rolls back a recorded Tier-2 file mutation.
-        If `action_id` is None, rolls back the most recent committed non-undone action.
+        """Attempt to roll back a committed Tier-2 file mutation.
+
+        Refuse if the recorded post-mutation state no longer matches. This
+        check is not atomic with respect to other writers and moves can still
+        partially complete; it is not a transactional recovery mechanism.
         """
-        with self._lock:
+        with self._journal_guard():
             entries = self._load_entries()
             target_idx: int | None = None
             if action_id:
@@ -329,10 +413,18 @@ class UndoJournal:
             aid = str(entry["action_id"])
             if entry.get("undone"):
                 return False, f"Action '{aid}' was already undone at {entry.get('undone_at_utc')}."
+            if not entry.get("committed"):
+                return False, f"Error: Action '{aid}' is not committed; manual inspection required."
 
             tool_name = str(entry.get("tool", ""))
-            target = Path(entry["target_path"]).resolve()
-            dst = Path(entry["dst_path"]).resolve() if entry.get("dst_path") else None
+            target = Path(entry["target_path"])
+            dst = Path(entry["dst_path"]) if entry.get("dst_path") else None
+            # The journal stored resolved paths. Do not follow a new symlink in
+            # the target or an ancestor introduced since the mutation.
+            if not target.is_absolute() or target.resolve() != target or (
+                dst and (not dst.is_absolute() or dst.resolve() != dst)
+            ):
+                return False, "Blocked: Undo path has changed or contains a symlink."
 
             if not _is_within_root(target, self.home_root) or config.is_hard_blocked_path(target):
                 return (
@@ -345,7 +437,27 @@ class UndoJournal:
                 return False, f"Blocked: Refusing to undo move involving protected path ({dst})."
 
             try:
+                if entry.get("is_dir"):
+                    return False, "Error: Directory undo is unsupported; manual restore required."
+                if tool_name == "trash_file":
+                    # Trash has no post-operation file to hash. A newly created
+                    # file at the old path must never be overwritten.
+                    if os.path.lexists(target):
+                        return False, "Error: Undo target was recreated; manual restore required."
+                else:
+                    check_path = dst if tool_name == "move_file" else target
+                    expected = entry.get("post_sha256")
+                    if not check_path or not expected or not check_path.is_file():
+                        return False, "Error: Undo cannot verify the post-mutation file."
+                    if _sha256_file(check_path) != expected:
+                        return False, "Error: File changed since the recorded action; undo refused."
                 if tool_name == "move_file" and dst is not None:
+                    # Verify a destination snapshot before moving anything, so
+                    # an already-missing/corrupt backup cannot cause a partial undo.
+                    if entry.get("dst_existed_before"):
+                        if not entry.get("dst_blob_file"):
+                            return False, "Error: Move destination backup missing; manual restore required."
+                        self._verify_blob(entry["dst_blob_file"], entry.get("dst_pre_sha256"))
                     if not dst.exists():
                         return (
                             False,
@@ -410,7 +522,7 @@ def get_undo_journal() -> UndoJournal:
 
 
 # ============================================================================
-# 2. Tamper-Evident Export & Import (`celina-export` / `celina-import`)
+# 2. Selected-file export and import inspection (`celina-export` / `celina-import`)
 # ============================================================================
 
 
@@ -430,6 +542,59 @@ def _collect_dir_files(root: Path, arc_prefix: str) -> list[tuple[Path, str]]:
     return out
 
 
+def _stage_export_file(source: Path, destination: Path) -> int:
+    """Stage a selected non-DB file and detect ordinary concurrent changes.
+
+    The private copy makes the manifest and archive use the same bytes. The
+    before/after metadata check detects common source races, not malicious
+    concurrent tampering or cross-file inconsistency.
+    """
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(source, flags)
+    with os.fdopen(fd, "rb") as src:
+        before = os.fstat(src.fileno())
+        if not stat.S_ISREG(before.st_mode):
+            raise ValueError(f"Export source is not a regular file: {source}")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        out_fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(out_fd, "wb") as dst:
+            shutil.copyfileobj(src, dst)
+        after = os.fstat(src.fileno())
+        current = source.stat(follow_symlinks=False)
+        fields = ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
+
+        def signature(item: os.stat_result) -> tuple[int, ...]:
+            return tuple(getattr(item, name) for name in fields)
+
+        if signature(before) != signature(after) or signature(after) != signature(current):
+            raise RuntimeError(f"Export source changed during staging: {source}")
+        return before.st_mode & 0o777
+
+
+@contextmanager
+def _export_directory_lock(out_file: Path):
+    """Fail fast if another cooperating export uses this output directory.
+
+    The lock file is deliberately persistent; unlinking it can split holders
+    across different inodes. It cannot constrain non-cooperating processes.
+    """
+    lock_path = out_file.parent / ".celina-export.lock"
+    if out_file == lock_path:
+        raise ValueError("Export output conflicts with the export lock file")
+    flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(lock_path, flags, 0o600)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("Export lock must be a regular file")
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise BlockingIOError(f"Another export holds the directory lock: {lock_path}") from exc
+        yield
+    finally:
+        os.close(fd)
+
+
 def export_state(
     output_path: Path | str | None = None,
     *,
@@ -440,14 +605,20 @@ def export_state(
     """Produce a versioned `.tar.gz` snapshot of selected Celina state.
 
     Uses WAL-safe SQLite backups for its fixed database inventory, plus selected
-    skills, checkpoints, undo data and config. It is not a complete inventory
-    of all runtime paths or overrides. The SHA-256 manifest and companion file
-    detect inconsistent contents but do not authenticate the archive.
+    skills, checkpoints, undo data and config staged as separate file copies.
+    This needs temporary space and is not a coordinated cross-file snapshot or a
+    complete inventory of runtime paths and overrides. A persistent advisory
+    lock serializes cooperating exports in the output directory; a busy lock
+    raises immediately. The SHA-256 manifest and companion file detect
+    inconsistent contents but do not authenticate the archive, and are still
+    published separately.
     """
     src_base = Path(base_dir) if base_dir is not None else config.BASE_DIR
     src_cfg = Path(config_dir) if config_dir is not None else config.CONFIG_DIR
 
     stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
+    if output_path is not None and Path(output_path).name == ".celina-export.lock":
+        raise ValueError("Export output conflicts with the export lock file")
     out_file = (
         Path(output_path).expanduser().resolve()
         if output_path is not None
@@ -455,11 +626,39 @@ def export_state(
             src_base / "backups" / f"celina-state-v{CELINA_STATE_VERSION}-{stamp}.tar.gz"
         ).resolve()
     )
+    # Never place an archive or its digest over the state being exported.
+    # The default backups directory is the only allowed location inside the
+    # data root. Resolve paths so ordinary symlinks into source trees do not
+    # bypass the check. This is not a lock against hostile concurrent changes.
+    data_root = src_base.resolve()
+    config_root = src_cfg.resolve()
+    backups_root = (src_base / "backups").resolve()
+    # An alias from backups back into another part of the source tree must not
+    # grant that source region the backups-directory exception.
+    backup_exception_valid = backups_root == data_root / "backups"
+    sha_sidecar = Path(f"{out_file}.sha256")
+    for dest in (out_file, sha_sidecar):
+        resolved = dest.resolve()
+        if _is_within_root(resolved, config_root) or (
+            _is_within_root(resolved, data_root)
+            and not (backup_exception_valid and _is_within_root(resolved, backups_root))
+        ):
+            raise ValueError(f"export output conflicts with source storage: {dest}")
     out_file.parent.mkdir(parents=True, exist_ok=True)
 
+    with _export_directory_lock(out_file):
+        return _export_state_locked(out_file, sha_sidecar, src_base, src_cfg, include_secrets)
+
+
+def _export_state_locked(
+    out_file: Path, sha_sidecar: Path, src_base: Path, src_cfg: Path, include_secrets: bool
+) -> dict[str, Any]:
+    # Caller holds the output-directory lock for staging and both publications.
     with tempfile.TemporaryDirectory(prefix="celina-export-") as tmp_s:
         staging = Path(tmp_s)
         payload_entries: list[tuple[Path, str]] = []
+        source_entries: list[tuple[Path, str]] = []
+        source_modes: dict[str, int] = {}
 
         # 1. Online WAL-safe SQLite database backups
         for db_name in (
@@ -482,13 +681,13 @@ def export_state(
 
         # 2. Private state subtrees (skills trusted + quarantine, checkpoints, undo, tamper-evident evidence)
         for sub in ("skills/trusted", "skills/quarantine", "checkpoints", "undo", "evidence"):
-            payload_entries.extend(_collect_dir_files(src_base / sub, f"data/{sub}"))
+            source_entries.extend(_collect_dir_files(src_base / sub, f"data/{sub}"))
 
         # 3. Legacy JSON state files if present
         for extra_data in ("semantic_memory.json",):
             p = src_base / extra_data
             if p.is_file() and not p.is_symlink():
-                payload_entries.append((p, f"data/{extra_data}"))
+                source_entries.append((p, f"data/{extra_data}"))
 
         # 4. Configuration files (NEVER export raw API keys in `env` unless explicitly requested!)
         cfg_names = [
@@ -503,7 +702,14 @@ def export_state(
         for cname in cfg_names:
             cp = src_cfg / cname
             if cp.is_file() and not cp.is_symlink():
-                payload_entries.append((cp, f"config/{cname}"))
+                source_entries.append((cp, f"config/{cname}"))
+
+        # Hash and archive the same private bytes, not mutable live files.
+        # This is a per-file snapshot, not coordination across files/writers.
+        for source, arcname in source_entries:
+            staged_file = staging / "files" / arcname
+            source_modes[arcname] = _stage_export_file(source, staged_file)
+            payload_entries.append((staged_file, arcname))
 
         payload_entries.sort(key=lambda item: item[1])
 
@@ -515,7 +721,7 @@ def export_state(
                     "arcname": arcname,
                     "sha256": _sha256_file(fpath),
                     "size_bytes": st.st_size,
-                    "mode": oct(st.st_mode & 0o777),
+                    "mode": oct(source_modes.get(arcname, st.st_mode & 0o777)),
                 },
             )
 
@@ -534,33 +740,55 @@ def export_state(
         }
         manifest_bytes = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
-        tmp_archive = out_file.with_name(f".{out_file.name}.{secrets.token_hex(3)}.tmp")
+        # Create the output temp privately from the first byte, even under a
+        # permissive process umask. Keep the descriptor open while writing.
+        archive_fd, temp_name = tempfile.mkstemp(
+            prefix=f".{out_file.name}.", suffix=".tmp", dir=out_file.parent
+        )
+        tmp_archive = Path(temp_name)
         try:
-            with tarfile.open(tmp_archive, "w:gz") as tf:
-                ti = tarfile.TarInfo(name="MANIFEST.json")
-                ti.size = len(manifest_bytes)
-                ti.mode = 0o600
-                ti.mtime = int(time.time())
-                tf.addfile(ti, io.BytesIO(manifest_bytes))
+            os.fchmod(archive_fd, 0o600)
+            handle = os.fdopen(archive_fd, "wb")
+            archive_fd = -1
+            with handle:
+                with tarfile.open(fileobj=handle, mode="w:gz") as tf:
+                    ti = tarfile.TarInfo(name="MANIFEST.json")
+                    ti.size = len(manifest_bytes)
+                    ti.mode = 0o600
+                    ti.mtime = int(time.time())
+                    tf.addfile(ti, io.BytesIO(manifest_bytes))
 
-                for fpath, arcname in payload_entries:
-                    info = tf.gettarinfo(str(fpath), arcname=arcname)
-                    info.mode = 0o600
-                    with fpath.open("rb") as fh:
-                        tf.addfile(info, fh)
-            os.chmod(tmp_archive, 0o600)
+                    for fpath, arcname in payload_entries:
+                        info = tf.gettarinfo(str(fpath), arcname=arcname)
+                        info.mode = 0o600
+                        with fpath.open("rb") as fh:
+                            tf.addfile(info, fh)
             os.replace(tmp_archive, out_file)
-        except Exception:
+        except BaseException:
+            if archive_fd >= 0:
+                os.close(archive_fd)
             tmp_archive.unlink(missing_ok=True)
             raise
 
     archive_sha = _sha256_file(out_file)
-    sha_sidecar = Path(f"{out_file}.sha256")
-    sha_sidecar.write_text(f"{archive_sha}  {out_file.name}\n", encoding="utf-8")
+    # Write a new private sidecar instead of truncating an existing path (which
+    # might be a hard link or symlink). Archive and digest are still two separate
+    # publications; if this step fails the pair can be mismatched.
+    fd, temp_name = tempfile.mkstemp(
+        prefix=f".{sha_sidecar.name}.", suffix=".tmp", dir=out_file.parent
+    )
+    sidecar_tmp = Path(temp_name)
     try:
-        os.chmod(sha_sidecar, 0o600)
-    except OSError:
-        pass
+        handle = os.fdopen(fd, "w", encoding="utf-8")
+        fd = -1
+        with handle:
+            handle.write(f"{archive_sha}  {out_file.name}\n")
+        os.replace(sidecar_tmp, sha_sidecar)
+    except BaseException:
+        if fd >= 0:
+            os.close(fd)
+        sidecar_tmp.unlink(missing_ok=True)
+        raise
 
     return {
         "archive_path": str(out_file),
@@ -593,9 +821,17 @@ def import_state(
     base_dir: Path | None = None,
     config_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Verifies a `celina-export` archive (Tar-Slip protection + `MANIFEST.json` envelope
-    + per-file SHA-256 verification) BEFORE touching disk, creates an automatic pre-import
-    safety backup when existing state is present, and restores with 0700/0600 permissions.
+    """Inspect an export archive, or refuse a requested restore.
+
+    Dry runs extract to temporary storage, verify the manifest and payload hashes,
+    and report destination paths without changing the destinations. These checks
+    do not authenticate who made the archive or prove the planned restore is safe.
+    Inspection rejects duplicate paths and enforces fixed member, manifest,
+    aggregate and sidecar limits; larger exports cannot be inspected here.
+    These limits do not bound malicious tar/gzip header parsing or OS calls.
+    Apply is disabled until writers, SQLite sidecars and partial multi-file failure
+    can be coordinated. ``create_safety_backup`` remains for call compatibility;
+    it cannot enable import or trigger a backup while apply is disabled.
     """
     arc = Path(archive_path).expanduser().resolve()
     if not arc.is_file():
@@ -607,7 +843,17 @@ def import_state(
     # Optional companion .sha256 check if present
     sidecar = Path(f"{arc}.sha256")
     if sidecar.is_file():
-        expected_arc_sha = sidecar.read_text(encoding="utf-8").strip().split()[0].lower()
+        with sidecar.open("rb") as stream:
+            sidecar_bytes = stream.read(_IMPORT_MAX_SIDECAR_BYTES + 1)
+        if len(sidecar_bytes) > _IMPORT_MAX_SIDECAR_BYTES:
+            raise ValueError("Archive digest sidecar exceeds size limit")
+        try:
+            fields = sidecar_bytes.decode("utf-8").strip().split()
+        except UnicodeDecodeError as exc:
+            raise ValueError("Archive digest sidecar is not valid UTF-8") from exc
+        if not fields:
+            raise ValueError("Archive digest sidecar is empty")
+        expected_arc_sha = fields[0].lower()
         actual_arc_sha = _sha256_file(arc)
         if expected_arc_sha != actual_arc_sha:
             raise ValueError(
@@ -618,12 +864,28 @@ def import_state(
     with tempfile.TemporaryDirectory(prefix="celina-import-") as tmp_s:
         staging = Path(tmp_s)
         with tarfile.open(arc, "r:gz") as tf:
-            members = tf.getmembers()
-            for m in members:
+            # Iterate instead of materializing an unbounded member list. The
+            # tar parser may still consume resources on malformed headers.
+            names: set[str] = set()
+            total_bytes = 0
+            for count, m in enumerate(tf, start=1):
+                if count > _IMPORT_MAX_MEMBERS:
+                    raise ValueError("Archive member count exceeds limit")
                 if not m.isfile():
                     raise ValueError(f"Unsafe non-regular archive entry rejected: {m.name}")
                 if not _validate_arcname(m.name):
                     raise ValueError(f"Unsafe archive path rejected (Tar-Slip defense): {m.name}")
+                canonical_name = Path(m.name).as_posix()
+                if canonical_name in names:
+                    raise ValueError(f"Duplicate archive entry rejected: {m.name}")
+                names.add(canonical_name)
+                if m.size < 0 or m.size > _IMPORT_MAX_FILE_BYTES:
+                    raise ValueError(f"Archive member exceeds size limit: {m.name}")
+                if canonical_name == "MANIFEST.json" and m.size > _IMPORT_MAX_MANIFEST_BYTES:
+                    raise ValueError("Archive manifest exceeds size limit")
+                total_bytes += m.size
+                if total_bytes > _IMPORT_MAX_TOTAL_BYTES:
+                    raise ValueError("Archive total extracted size exceeds limit")
                 dest = (staging / m.name).resolve()
                 if not _is_within_root(dest, staging):
                     raise ValueError(f"Escaping archive path rejected: {m.name}")
@@ -654,11 +916,16 @@ def import_state(
 
         # 2. Verify EVERY file's SHA-256 + ensure no unlisted stray files were injected
         listed_names = {"MANIFEST.json"}
+        canonical_manifest_names: set[str] = set()
         planned: list[dict[str, Any]] = []
         for item in manifest_files:
             aname = str(item["arcname"])
             if not _validate_arcname(aname) or aname == "MANIFEST.json":
                 raise ValueError(f"Invalid manifest entry: {aname}")
+            canonical_name = Path(aname).as_posix()
+            if canonical_name in canonical_manifest_names:
+                raise ValueError(f"Duplicate manifest entry rejected: {aname}")
+            canonical_manifest_names.add(canonical_name)
             listed_names.add(aname)
             staged_file = staging / aname
             if not staged_file.is_file():
@@ -700,40 +967,14 @@ def import_state(
                 "planned": planned,
             }
 
-        # 3. Create automatic pre-import safety backup if existing state exists
-        safety_backup_path: str | None = None
-        if create_safety_backup and (
-            (dst_base / "memory.db").exists() or (dst_cfg / "neural-schema.json").exists()
-        ):
-            stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
-            sb = dst_base / "backups" / f"pre-import-safety-{stamp}.tar.gz"
-            res = export_state(sb, include_secrets=False, base_dir=dst_base, config_dir=dst_cfg)
-            safety_backup_path = res["archive_path"]
-
-        # 4. Atomically write verified payload files with strict 0700 / 0600 permissions
-        config.ensure_private_dir(dst_base)
-        config.ensure_private_dir(dst_cfg)
-        for pitem in planned:
-            staged_file = staging / pitem["arcname"]
-            target = Path(pitem["target"])
-            config.ensure_private_dir(target.parent)
-            # Remove stale WAL/SHM sidecars when replacing SQLite DBs cleanly
-            if target.suffix == ".db":
-                for suf in ("-wal", "-shm"):
-                    Path(f"{target}{suf}").unlink(missing_ok=True)
-            tmp = target.with_name(f".{target.name}.import.{secrets.token_hex(3)}.tmp")
-            shutil.copy2(staged_file, tmp)
-            os.chmod(tmp, 0o600)
-            os.replace(tmp, target)
-
-        return {
-            "dry_run": False,
-            "verified": True,
-            "celina_version": manifest.get("celina_version", "unknown"),
-            "file_count": len(planned),
-            "safety_backup": safety_backup_path,
-            "restored": planned,
-        }
+        # A hash-verified archive is not enough to make replacing databases or
+        # deleting WAL/SHM sidecars safe. A writer may still be active, and a
+        # multi-file import can fail halfway through. Refuse before touching any
+        # destination or creating a safety backup. There is no bypass flag.
+        raise RuntimeError(
+            "State import is disabled until coordinated, recoverable restore is implemented; "
+            "use --dry-run to inspect the archive. No destination files were changed."
+        )
 
 
 # ============================================================================
@@ -917,17 +1158,19 @@ def run_cli(argv: list[str] | None = None) -> int:
     )
 
     p_imp = sub.add_parser(
-        "import", help="Verify SHA-256 manifest and restore a celina-export archive"
+        "import", help="Inspect an export archive; actual restore is currently disabled"
     )
     p_imp.add_argument("archive", help="Path to celina-state-*.tar.gz archive")
     p_imp.add_argument(
-        "--profile", default=None, help="Restore into an isolated target profile directory"
+        "--profile", default=None, help="Propose destinations in a profile directory (dry-run only)"
     )
     p_imp.add_argument(
-        "--dry-run", action="store_true", help="Verify archive & show restore plan without writing"
+        "--dry-run",
+        action="store_true",
+        help="Inspect archive & show plan without writing destinations",
     )
     p_imp.add_argument(
-        "--no-safety-backup", action="store_true", help="Skip automatic pre-import backup"
+        "--no-safety-backup", action="store_true", help="Legacy option; restore remains disabled"
     )
 
     p_undo = sub.add_parser(
@@ -939,7 +1182,7 @@ def run_cli(argv: list[str] | None = None) -> int:
         default=None,
         help="Specific action ID (omit or use --last for most recent)",
     )
-    p_undo.add_argument("--list", action="store_true", help="List recent reversible mutations")
+    p_undo.add_argument("--list", action="store_true", help="List recent journaled file mutations")
     p_undo.add_argument(
         "--last", action="store_true", help="Undo the most recent reversible mutation"
     )
@@ -1043,7 +1286,11 @@ def run_cli(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.command == "export":
-        res = export_state(args.output, include_secrets=bool(args.include_secrets))
+        try:
+            res = export_state(args.output, include_secrets=bool(args.include_secrets))
+        except Exception as exc:
+            print(f"❌ Export failed: {exc}", file=sys.stderr)
+            return 1
         print(f"✅ Celina state exported ({res['file_count']} files)")
         print(f"   Archive:  {res['archive_path']}")
         print(f"   SHA-256:  {res['archive_sha256']}")
@@ -1067,35 +1314,35 @@ def run_cli(argv: list[str] | None = None) -> int:
         except Exception as exc:
             print(f"❌ Import failed: {exc}", file=sys.stderr)
             return 1
-        if res["dry_run"]:
-            print(
-                f"✅ Verified archive (Celina {res['celina_version']}, {res['file_count']} files) [DRY-RUN]:"
-            )
-            for p in res["planned"]:
-                print(f"   [{p['action']}] {p['arcname']} -> {p['target']} ({p['sha256'][:12]}...)")
-        else:
-            print(
-                f"✅ Verified & imported {res['file_count']} files from Celina {res['celina_version']}"
-            )
-            if res.get("safety_backup"):
-                print(f"   Pre-import safety backup: {res['safety_backup']}")
+        print(
+            f"✅ Archive hashes verified (Celina {res['celina_version']}, {res['file_count']} files) [DRY-RUN]:"
+        )
+        for p in res["planned"]:
+            print(f"   [{p['action']}] {p['arcname']} -> {p['target']} ({p['sha256'][:12]}...)")
+        print("   Hashes do not authenticate the archive; actual import is disabled.")
         return 0
 
     if args.command == "undo":
         journal = get_undo_journal()
         if args.list or (args.action_id is None and not args.last):
-            items = journal.list_actions(limit=args.limit)
+            items = journal.list_actions(limit=args.limit, include_pending=True)
             if not items:
-                print("No reversible Celina file mutations recorded yet.")
+                print("No Celina file mutations recorded yet.")
                 return 0
-            print(f"Reversible Celina File Mutations ({len(items)} shown):")
+            print(f"Celina File Mutations ({len(items)} shown):")
             for it in items:
-                st = "UNDONE" if it.get("undone") else "ACTIVE"
+                st = (
+                    "FAILED" if it.get("failed") and not it.get("committed")
+                    else "PENDING" if not it.get("committed")
+                    else "UNDONE" if it.get("undone")
+                    else "ACTIVE"
+                )
                 sha = (it.get("pre_sha256") or "new-file")[:12]
                 print(
-                    f"  {it['action_id']}  [{st:6s}]  {it['tool']:16s}  {it['target_path']}  (pre:{sha})"
+                    f"  {it['action_id']}  [{st:7s}]  {it['tool']:16s}  {it['target_path']}  (pre:{sha})"
                 )
-            print("\nRun `celina undo <action_id>` or `celina undo --last` to restore.")
+            print("\nPending and failed actions require manual review; undo is not transactional.")
+            print("Run `celina undo <action_id>` or `celina undo --last` to attempt restoration.")
             return 0
         ok, msg = journal.undo_action(None if args.last else args.action_id)
         print(msg, file=sys.stdout if ok else sys.stderr)

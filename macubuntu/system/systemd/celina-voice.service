@@ -11,7 +11,6 @@ StartLimitIntervalSec=60s
 Type=simple
 Environment=PYTHONUNBUFFERED=1
 Environment=CELINA_DAEMON_ROLE=voice
-Environment=PYTHONPATH=%h/.local/share/celina/app
 # PipeWire / PulseAudio sockets live inside XDG_RUNTIME_DIR (%t/pipewire-0 & %t/pulse/native)
 # Opt-in sched_ext guard (CELINA_ENABLE_SCX_LAVD=1): activates scx_lavd ONLY while voice runs,
 # and ALWAYS reverts to the kernel's native EEVDF scheduler (`scxctl stop`) on exit to eliminate
@@ -20,7 +19,7 @@ ExecStartPre=-/bin/sh -c '[ "${CELINA_ENABLE_SCX_LAVD:-0}" = "1" ] && command -v
 # Persistent warm-standby STT worker (voice.py:_cli --worker), NOT the island UI:
 # celina-island only understands --toggle/--voice/--quit/--auth-anim, and
 # --voice is a one-shot IPC nudge, not a service entry point.
-ExecStart=/bin/sh -c 'exec "$HOME/.local/share/celina/venv/bin/python" -P -m celina_pkg.voice --worker'
+ExecStart=%h/.local/bin/celina-voice --worker
 # Only revert scx_lavd -> EEVDF if we opted into scx_lavd on start.
 # Never kill system-wide scx_bpfland on normal stop/restart!
 ExecStopPost=-/bin/sh -c '[ "${CELINA_ENABLE_SCX_LAVD:-0}" = "1" ] && command -v scxctl >/dev/null 2>&1 && scxctl stop || true'

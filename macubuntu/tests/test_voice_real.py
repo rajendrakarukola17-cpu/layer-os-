@@ -12,9 +12,11 @@ Why it cannot run here
 * No ``.gguf`` may be committed (``.gitattributes`` routes them to LFS, and LFS
   is not installed either).
 
-On a networked host::
+On a disposable target host, independently verify and pin the required model
+and runtime artifacts before provisioning them. The default downloader refuses
+unpinned entries, and a locally recorded hash alone is not provenance. After
+provisioning and checking the expected paths, opt in to the tests::
 
-    ./populate_models.sh                 # fetch + verify the six models
     export CELINA_VOICE_REAL=1
     pytest macubuntu/tests/test_voice_real.py -v
 """
@@ -48,7 +50,7 @@ pytestmark = pytest.mark.skipif(
 def sensevoice():
     path = MODELS_DIR / vb.SENSEVOICE_GGUF
     if not path.exists():
-        pytest.skip(f"{path} absent — run ./populate_models.sh first")
+        pytest.skip(f"{path} absent — verify and provision the required model first")
     return vb.RealSenseVoiceBackend(model_path=path)
 
 
@@ -56,7 +58,7 @@ def sensevoice():
 def svara():
     path = MODELS_DIR / vb.SVARA_GGUF
     if not path.exists():
-        pytest.skip(f"{path} absent — run ./populate_models.sh first")
+        pytest.skip(f"{path} absent — verify and provision the required model first")
     return vb.RealSvaraBackend(model_path=path)
 
 

@@ -14,9 +14,13 @@ Models (see models/README.md, fetched by download_models.py):
 
 Warm-at-all-times policy: ONNX sessions are created lazily once and cached
 for the process lifetime (never re-loaded per call). If a model file or
-onnxruntime is unavailable, each function degrades to a deterministic local
-fallback (hashed embeddings / lexical rerank / rule router / regex NER) so
-Gear 0 never hard-fails; `backend_status()` reports which path is live.
+onnxruntime is unavailable, functions can degrade to local fallbacks (hashed
+embeddings / lexical rerank / rule router / regex NER). The unverified neural
+reranker and embedder are disabled regardless of model presence; their
+deterministic fallbacks are always used. (The embedder's ONNX path built
+token IDs from Python's randomized ``hash()``, so its vectors differed per
+process and are not comparable to fallback vectors; see ``embed()``.)
+`backend_status()` reports the selected paths, not model quality.
 The deterministic fallbacks are NOT the tiny models — HANDOFF_AGENT2.md
 records which path was exercised.
 """
@@ -81,10 +85,10 @@ def _onnx_session(filename: str) -> Any | None:
 
 
 def backend_status() -> dict[str, str]:
-    """Reports which backend each Gear 0 function will use ('onnx'/'gguf' or 'fallback')."""
+    """Report backend indicators; session or file presence is not successful inference."""
     return {
-        "embed": "onnx" if _onnx_session(_BEKKO_FILE) is not None else "fallback",
-        "rerank": "onnx" if _onnx_session(_RERANK_FILE) is not None else "fallback",
+        "embed": "fallback",  # tokenizer/input contract is not verified; session not opened
+        "rerank": "fallback",  # tokenizer and model contract are not verified
         "extract": "onnx" if _onnx_session(_GLINER_FILE) is not None else "fallback",
         "route": "gguf" if (MODELS_DIR / _ARCH_GGUF).exists() else "fallback",
     }
@@ -134,29 +138,18 @@ def _fallback_embed(text: str) -> list[float]:
 
 
 def embed(text: str) -> Any:
-    """Embeds `text` into a 384-dim vector (np.ndarray when numpy is present)."""
-    vec: list[float] | None = None
-    session = _onnx_session(_BEKKO_FILE)
-    if session is not None:
-        try:  # Best-effort ONNX path; tokenizer-free models only
-            import numpy as np
+    """Embeds `text` into a 384-dim vector (np.ndarray when numpy is present).
 
-            tokens = _TOKEN_RE.findall((text or "").lower())[:256] or ["[empty]"]
-            ids = np.array([[(hash(t) % 30000) + 1 for t in tokens]], dtype=np.int64)
-            mask = np.ones_like(ids)
-            inputs = {session.get_inputs()[0].name: ids}
-            if len(session.get_inputs()) > 1:
-                inputs[session.get_inputs()[1].name] = mask
-            out = session.run(None, inputs)[0]
-            pooled = out[0].mean(axis=0).astype("float32")
-            if pooled.shape[0] >= EMBED_DIM:
-                pooled = pooled[:EMBED_DIM]
-                n = float(np.linalg.norm(pooled)) or 1.0
-                vec = (pooled / n).tolist()
-        except Exception:
-            vec = None
-    if vec is None:
-        vec = _fallback_embed(text)
+    Always uses the deterministic sha256-hashed fallback. The previous ONNX
+    path synthesized token IDs with Python's randomized ``hash()``, so the
+    same text embedded differently in every process and its vectors are not
+    comparable to fallback vectors stored in the (unversioned) L1 cache.
+    Replacing the hash alone would not establish a valid tokenizer/input
+    contract, so -- like the reranker -- the neural path stays disabled
+    until verified against reference vectors. No stored vector is migrated
+    or deleted here; a reviewed rebuild/rollback plan is still required.
+    """
+    vec = _fallback_embed(text)
     if _np is not None:
         return _np.asarray(vec, dtype=_np.float32)
     return vec
@@ -192,28 +185,13 @@ def _lexical_score(query: str, doc: str) -> float:
 
 
 def rerank(query: str, docs: list[str]) -> list[tuple[str, float]]:
-    """Returns [(doc, score)] sorted by descending relevance."""
-    scored: list[tuple[str, float]] = []
-    session = _onnx_session(_RERANK_FILE)
-    for doc in docs:
-        score: float | None = None
-        if session is not None:
-            try:  # Best-effort ONNX cross-encoder scoring
-                import numpy as np
+    """Rank lexically until the neural reranker's tokenization is verified.
 
-                qtok = _TOKEN_RE.findall((query or "").lower())[:64]
-                dtok = _TOKEN_RE.findall((doc or "").lower())[:192]
-                ids = np.array(
-                    [[(hash(t) % 30000) + 1 for t in (qtok + ["[SEP]"] + dtok)]],
-                    dtype=np.int64,
-                )
-                out = session.run(None, {session.get_inputs()[0].name: ids})[0]
-                score = float(out[0][0])
-            except Exception:
-                score = None
-        if score is None:
-            score = _lexical_score(query, doc)
-        scored.append((doc, score))
+    Scores are lexical overlap, not neural relevance or calibrated confidence.
+    The previous ONNX path generated token IDs from Python's randomized hash;
+    replacing that hash alone would not establish a valid model input contract.
+    """
+    scored = [(doc, _lexical_score(query, doc)) for doc in docs]
     scored.sort(key=lambda kv: kv[1], reverse=True)
     return scored
 

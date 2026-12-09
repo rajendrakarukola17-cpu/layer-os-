@@ -89,6 +89,10 @@ case "$name" in
       uninstall) rm -f "$STUB_STATE/flatpak/$last"; exit 0 ;;
       *) exit 0 ;;
     esac ;;
+  python)
+    if [[ "${1:-}" == -I && "${2:-}" == -c ]]; then exit 0; fi
+    if [[ "${1:-}" == -m && "${2:-}" == pip ]]; then exit 0; fi
+    echo "stub-python 9.9.9"; exit 0 ;;
   systemctl|modprobe|pip) exit 0 ;;
   *) echo "stub-$name 9.9.9"; exit 0 ;;
 esac
@@ -102,6 +106,7 @@ done
 # Fake Celina venv so pip targets never touch the host.
 FAKE_VENV="$ROOT/venv"
 mkdir -p "$FAKE_VENV/bin"
+printf 'fixture\n' > "$FAKE_VENV/pyvenv.cfg"
 ln -sf "$ROOT/stub" "$FAKE_VENV/bin/pip"
 ln -sf "$ROOT/stub" "$FAKE_VENV/bin/python"
 
@@ -150,7 +155,7 @@ check "T1c no log dir created" test ! -e "$ROOT/logs"
 check "T1d no unit dir created" test ! -e "$ROOT/config/systemd"
 mutating_since() { tail -n +"$(($1 + 1))" "$STUB_STATE/calls.log" 2>/dev/null || true; }
 check "T1e no mutating command ran (apt install/flatpak install/systemctl/pip)" \
-  bash -c "! tail -n +$(($before_calls + 1)) '$STUB_STATE/calls.log' | grep -qE '^(apt-get install|flatpak (install|uninstall)|systemctl|pip install)'"
+  bash -c "! tail -n +$(($before_calls + 1)) '$STUB_STATE/calls.log' | grep -qE '^(apt-get install|flatpak (install|uninstall)|systemctl|pip install|python -m pip install)'"
 assert_grep "T1f dry-run prints the resolved plan" 'core' "$ROOT/t1.out"
 assert_grep "T1g dry-run names post-install intent" 'dry' "$ROOT/t1.out"
 
@@ -173,7 +178,7 @@ assert_nogrep "T2j no @TOKEN@ left in unit" '@[A-Z_]+@' "$ROOT/config/systemd/us
 assert_grep "T2k AUDIO_BACKEND substituted (token consumed)" 'test-backend' "$ROOT/config/systemd/user/beta-user.service"
 assert_grep "T2l apt installs alpha-only-pkg" 'apt-get install .*alpha-only-pkg' "$STUB_STATE/calls.log"
 assert_grep "T2m flatpak app installed" 'flatpak install .*org.example.Beta' "$STUB_STATE/calls.log"
-assert_grep "T2n pip ran in the Celina venv" 'pip install .*example-req==1.0' "$STUB_STATE/calls.log"
+assert_grep "T2n pip ran through the Celina venv interpreter" '^python -m pip install .*example-req==1.0' "$STUB_STATE/calls.log"
 assert_grep "T2o systemctl enabled the unit" 'systemctl --user enable --now beta-user.service' "$STUB_STATE/calls.log"
 
 printf '%s\n' "${YLW}== T3: idempotency ==${RST}"
@@ -233,11 +238,16 @@ assert_grep "T6b explains the dependent" "still required by installed feature.*a
 check "T6c core marker untouched" test -f "$ROOT/state/core.installed"
 
 printf '%s\n' "${YLW}== T2p: the install gate refuses a degraded machine ==${RST}"
-mv "$STUBBIN/alpha-tool" "$ROOT/alpha-tool.hidden"
+# T5 removed beta's marker; restore it before testing drift on a marked feature.
+run_install --enable beta --no-gate > "$ROOT/t2p-setup.out" 2>&1
+check "T2p setup reinstalls beta" test $? -eq 0
+# beta's probe is `true`, so this still reaches the health gate; alpha's
+# required probe catches a missing alpha-tool earlier during marker validation.
+mv "$STUBBIN/beta-tool" "$ROOT/beta-tool.hidden"
 run_install --enable beta > "$ROOT/t2p.out" 2>&1; rc=$?
 check "T2p gate fails the install when a marker's binary is gone" test $rc -eq 4
-assert_grep "T2q gate names the missing binary" "missing binary 'alpha-tool'" "$ROOT/t2p.out"
-mv "$ROOT/alpha-tool.hidden" "$STUBBIN/alpha-tool"
+assert_grep "T2q gate names the missing binary" "missing binary 'beta-tool'" "$ROOT/t2p.out"
+mv "$ROOT/beta-tool.hidden" "$STUBBIN/beta-tool"
 
 printf '%s\n' "${YLW}== T8: unknown feature ==${RST}"
 before="$(find "$ROOT/state" -name '*.installed' 2>/dev/null | wc -l)"

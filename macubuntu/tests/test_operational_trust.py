@@ -46,7 +46,7 @@ def _run_bash(cmd: str, env_extra: dict[str, str] | None = None) -> subprocess.C
     return subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, timeout=60, env=env)
 
 
-def test_celina_export_import_wal_safe_and_tamper_evident(tmp_path: Path):
+def test_celina_export_wal_snapshot_and_import_inspection(tmp_path: Path):
     src_base = tmp_path / "src_data"
     src_cfg = tmp_path / "src_cfg"
     src_base.mkdir()
@@ -90,33 +90,35 @@ def test_celina_export_import_wal_safe_and_tamper_evident(tmp_path: Path):
         mem.close()
         sc.close()
 
-    # 2. Dry-run import into empty destination writes ZERO bytes
+    # Verify the exported WAL snapshot itself retains facts and triples.
+    snapshot = tmp_path / "exported-memory.db"
+    with tarfile.open(arc_path, "r:gz") as tf:
+        member = tf.extractfile("data/memory.db")
+        assert member is not None
+        snapshot.write_bytes(member.read())
+    exported_mem = memory.MemoryDB(db_path=snapshot)
+    try:
+        facts, _eps = exported_mem.recall_relevant("favorite_editor", max_facts=5)
+        assert any("neovim" in value for _key, value in facts)
+        triples = exported_mem.recall_knowledge_triples("macubuntu")
+        assert any("4.4" in str(triple) for triple in triples)
+    finally:
+        exported_mem.close()
+
+    # 2. Dry-run import does not create the destination directories.
     dst_base = tmp_path / "dst_data"
     dst_cfg = tmp_path / "dst_cfg"
     dry = state_ops.import_state(arc_path, dry_run=True, base_dir=dst_base, config_dir=dst_cfg)
     assert dry["verified"] is True and dry["dry_run"] is True
     assert not dst_base.exists() and not dst_cfg.exists()
 
-    # 3. Live import restores WAL SQLite DB + KG + skills + schema byte-for-byte with 0600 perms
-    res = state_ops.import_state(arc_path, dry_run=False, base_dir=dst_base, config_dir=dst_cfg)
-    assert res["verified"] is True and res["file_count"] == exp["file_count"]
-    assert (dst_base / "skills" / "trusted" / "morning.md").read_text(encoding="utf-8") == "# Morning Routine\n"
-    assert stat.S_IMODE((dst_base / "memory.db").stat().st_mode) == 0o600
+    # 3. Restore is intentionally disabled pending coordinated writer shutdown,
+    # sidecar handling and recoverable multi-file publication.
+    with pytest.raises(RuntimeError, match="State import is disabled"):
+        state_ops.import_state(arc_path, dry_run=False, base_dir=dst_base, config_dir=dst_cfg)
+    assert not dst_base.exists() and not dst_cfg.exists()
 
-    restored_mem = memory.MemoryDB(db_path=dst_base / "memory.db")
-    try:
-        facts, _eps = restored_mem.recall_relevant("favorite_editor", max_facts=5)
-        assert any("neovim" in v for _k, v in facts)
-        triples = restored_mem.recall_knowledge_triples("macubuntu")
-        assert any("4.4" in str(t) for t in triples)
-    finally:
-        restored_mem.close()
-
-    # 4. Re-importing over existing state creates an automatic pre-import safety backup
-    res2 = state_ops.import_state(arc_path, dry_run=False, base_dir=dst_base, config_dir=dst_cfg)
-    assert res2["safety_backup"] and Path(res2["safety_backup"]).is_file()
-
-    # 5. Tamper test: flip 1 byte in a payload file inside a forged archive -> MUST reject
+    # 4. Tamper test: modify a payload file without updating its manifest -> reject
     tampered = tmp_path / "tampered.tar.gz"
     with tarfile.open(arc_path, "r:gz") as zin, tarfile.open(tampered, "w:gz") as zout:
         for m in zin.getmembers():

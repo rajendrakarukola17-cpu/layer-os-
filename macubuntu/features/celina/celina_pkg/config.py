@@ -181,13 +181,15 @@ if os.environ.get("DRY_RUN") != "1":
     ):
         ensure_private_dir(_d)
 
-# Harden existing config files to 0600 when present
-for _f in (ENV_FILE, SCHEMA_FILE, MCP_CONFIG_FILE, IOT_ALLOWLIST_FILE):
-    if _f.exists():
-        try:
-            os.chmod(_f, 0o600)
-        except OSError:
-            pass
+# DRY_RUN skips import-time permission changes as well as directory setup.
+# Normal imports retain the existing best-effort permission hardening.
+if os.environ.get("DRY_RUN") != "1":
+    for _f in (ENV_FILE, SCHEMA_FILE, MCP_CONFIG_FILE, IOT_ALLOWLIST_FILE):
+        if _f.exists():
+            try:
+                os.chmod(_f, 0o600)
+            except OSError:
+                pass
 
 
 def _load_default_neural_schema() -> dict[str, Any]:

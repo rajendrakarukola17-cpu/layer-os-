@@ -230,101 +230,35 @@ set -euo pipefail
 exec /usr/share/macubuntu/tools/os-hardening-setup.sh "$@"
 EOF
 
-# --- P0: Never fall back $HOME to /tmp in wrappers; use system paths -----------
-cat > "$STAGE/usr/bin/celina-dbus" <<'EOF'
+# Package CLIs select the package-shipped bootstrap, which resolves the user's
+# installed app and venv. This avoids depending on an older per-user bootstrap
+# while preserving the paired layout. CLI module targets are intentional; the
+# package autonomy CLI uses autonomy.engine, unlike the user router wrapper.
+make_system_celina_wrapper() {
+    local name="$1" module="$2" target="$STAGE/usr/bin/$1"
+    cat > "$target" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-if [[ -z "${HOME:-}" || "${HOME:-}" == "/tmp" ]]; then
-    echo "❌ celina-dbus: HOME is unset or /tmp; refusing to run (P0-3)" >&2
+if [[ -z "${HOME:-}" || "$HOME" != /* || "$HOME" == "/tmp" ]]; then
+    echo "Celina: HOME is unset, relative, or /tmp; refusing to run" >&2
     exit 2
 fi
-VENV_PY="${HOME}/.local/share/celina/venv/bin/python3"
-[[ -x "$VENV_PY" ]] || VENV_PY="python3"
-USER_APP="${HOME}/.local/share/celina/app"
-if [[ -d "$USER_APP/celina_pkg" ]]; then
-    export PYTHONPATH="$USER_APP${PYTHONPATH:+:$PYTHONPATH}"
-else
-    export PYTHONPATH="/usr/share/macubuntu/features/celina${PYTHONPATH:+:$PYTHONPATH}"
+CELINA_ROOT="$HOME/.local/share/celina"
+LAUNCHER="/usr/share/macubuntu/features/celina/runtime_launcher.py"
+if [[ ! -f "$LAUNCHER" || -L "$LAUNCHER" ]]; then
+    echo "Celina package runtime launcher is missing or unsafe; repair the package" >&2
+    exit 1
 fi
-exec "$VENV_PY" -m celina_pkg.dbus_service "$@"
 EOF
+    printf 'exec /usr/bin/python3 -I "$LAUNCHER" "$CELINA_ROOT" %q "$@"\n' "$module" >> "$target"
+}
 
-cat > "$STAGE/usr/bin/celina-autonomy" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-umask 077
-if [[ -z "${HOME:-}" || "${HOME:-}" == "/tmp" ]]; then
-    echo "❌ celina-autonomy: HOME is unset or /tmp; refusing to run (P0-3)" >&2
-    exit 2
-fi
-VENV_PY="${HOME}/.local/share/celina/venv/bin/python3"
-[[ -x "$VENV_PY" ]] || VENV_PY="python3"
-USER_APP="${HOME}/.local/share/celina/app"
-if [[ -d "$USER_APP/celina_pkg" ]]; then
-    export PYTHONPATH="$USER_APP${PYTHONPATH:+:$PYTHONPATH}"
-else
-    export PYTHONPATH="/usr/share/macubuntu/features/celina${PYTHONPATH:+:$PYTHONPATH}"
-fi
-exec "$VENV_PY" -m celina_pkg.autonomy.engine "$@"
-EOF
-
-cat > "$STAGE/usr/bin/celina-proactive" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-umask 077
-if [[ -z "${HOME:-}" || "${HOME:-}" == "/tmp" ]]; then
-    echo "❌ celina-proactive: HOME is unset or /tmp; refusing to run (P0-3)" >&2
-    exit 2
-fi
-VENV_PY="${HOME}/.local/share/celina/venv/bin/python3"
-[[ -x "$VENV_PY" ]] || VENV_PY="python3"
-USER_APP="${HOME}/.local/share/celina/app"
-if [[ -d "$USER_APP/celina_pkg" ]]; then
-    export PYTHONPATH="$USER_APP${PYTHONPATH:+:$PYTHONPATH}"
-else
-    export PYTHONPATH="/usr/share/macubuntu/features/celina${PYTHONPATH:+:$PYTHONPATH}"
-fi
-exec "$VENV_PY" -m celina_pkg.proactive.daemon "$@"
-EOF
-
-cat > "$STAGE/usr/bin/celina-mcp-server" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-umask 077
-if [[ -z "${HOME:-}" || "${HOME:-}" == "/tmp" ]]; then
-    echo "❌ celina-mcp-server: HOME is unset or /tmp; refusing to run (P0-3)" >&2
-    exit 2
-fi
-VENV_PY="${HOME}/.local/share/celina/venv/bin/python3"
-[[ -x "$VENV_PY" ]] || VENV_PY="python3"
-USER_APP="${HOME}/.local/share/celina/app"
-if [[ -d "$USER_APP/celina_pkg" ]]; then
-    export PYTHONPATH="$USER_APP${PYTHONPATH:+:$PYTHONPATH}"
-else
-    export PYTHONPATH="/usr/share/macubuntu/features/celina${PYTHONPATH:+:$PYTHONPATH}"
-fi
-exec "$VENV_PY" -m celina_pkg.mcp_server "$@"
-EOF
-
-cat > "$STAGE/usr/bin/celina-memory-mcp" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-umask 077
-if [[ -z "${HOME:-}" || "${HOME:-}" == "/tmp" ]]; then
-    echo "❌ celina-memory-mcp: HOME is unset or /tmp; refusing to run (P0-3)" >&2
-    exit 2
-fi
-VENV_PY="${HOME}/.local/share/celina/venv/bin/python3"
-[[ -x "$VENV_PY" ]] || VENV_PY="python3"
-USER_APP="${HOME}/.local/share/celina/app"
-if [[ -d "$USER_APP/celina_pkg" ]]; then
-    export PYTHONPATH="$USER_APP${PYTHONPATH:+:$PYTHONPATH}"
-else
-    export PYTHONPATH="/usr/share/macubuntu/features/celina${PYTHONPATH:+:$PYTHONPATH}"
-fi
-exec "$VENV_PY" -m celina_pkg.memory_mcp_server "$@"
-EOF
+make_system_celina_wrapper celina-dbus celina_pkg.dbus_service
+make_system_celina_wrapper celina-autonomy celina_pkg.autonomy.engine
+make_system_celina_wrapper celina-proactive celina_pkg.proactive.daemon
+make_system_celina_wrapper celina-mcp-server celina_pkg.mcp_server
+make_system_celina_wrapper celina-memory-mcp celina_pkg.memory_mcp_server
 
 chmod 0755 \
     "$STAGE/usr/bin/macubuntu-install" \

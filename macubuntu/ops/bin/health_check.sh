@@ -83,13 +83,16 @@ hsection "2. feature-specific probes"
 while IFS= read -r f; do
   is_installed "$f" || continue
   chk="$(reg_get "$f" '.install_check // empty')"
+  policy="$(reg_get "$f" ' | if has("install_check_policy") then .install_check_policy else "required" end')"
+  case "$policy" in
+    required|deferred) ;;
+    *) faill "$f: invalid install_check_policy '$policy'"; continue ;;
+  esac
   [[ -z "$chk" ]] && continue
   if bash -c "$chk" >/dev/null 2>&1; then
     pass "$f: live probe"
-  elif [[ "$f" == "iphone-mirror" ]]; then
-    # /dev/video10 needs a reboot + MOK enrolment; that is a known, documented
-    # state, not a regression. Everything else about the feature still works.
-    warnl "$f: /dev/video10 not present (Secure Boot MOK not enrolled, or reboot pending)"
+  elif [[ "$policy" == "deferred" ]]; then
+    warnl "$f: deferred live probe failed (activation may need reboot or manual action)"
   else
     faill "$f: live probe failed"
   fi

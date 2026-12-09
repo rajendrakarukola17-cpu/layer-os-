@@ -5,8 +5,7 @@ After=graphical-session.target pipewire.service
 [Service]
 Type=simple
 UMask=0077
-Environment=PYTHONPATH=%h/.local/share/celina/app
-ExecStart=%h/.local/share/celina/venv/bin/python3 -m celina_pkg.os_events --daemon
+ExecStart=%h/.local/bin/celina-eventd --daemon
 Restart=on-failure
 RestartSec=5
 OOMScoreAdjust=-300

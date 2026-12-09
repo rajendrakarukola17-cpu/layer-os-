@@ -22,6 +22,17 @@ def _db(path, value):
     return conn
 
 
+def _legacy_receipt(migration, source, destination):
+    """Create a representative old receipt in fixtures, not via the disabled API."""
+    import json
+    assert migration.copy_sqlite_database(source, destination) == "copied"
+    info = destination.stat()
+    record = {"version": 1, "source": str(source.absolute()),
+              "destination": str(destination.absolute()), "device": info.st_dev,
+              "inode": info.st_ino, "source_state": migration._source_state(source)}
+    migration._receipt_path(destination).write_text(json.dumps(record), encoding="utf-8")
+
+
 def test_migrates_committed_wal_data_and_keeps_original(tmp_path):
     migration = _migration()
     src, dst = tmp_path / "legacy/source.db", tmp_path / "xdg/db/source.db"
@@ -98,25 +109,21 @@ def test_cutover_requires_explicit_confirmation_and_does_not_touch_files(tmp_pat
     assert hasattr(migration, "complete_cutover"), "explicit cutover API is missing"
     src, dst = tmp_path / "old.db", tmp_path / "new/db.db"
     _db(src, "value").close()
-    with pytest.raises(PermissionError, match="writers"):
+    with pytest.raises(PermissionError, match="disabled"):
         migration.complete_cutover(src, dst, writers_stopped=False)
     assert src.exists()
     assert not dst.parent.exists()
 
 
-def test_legacy_data_requires_explicit_cutover_and_completed_copy_is_idempotent(tmp_path):
+def test_legacy_data_cannot_be_cut_over_and_no_destination_created(tmp_path):
     migration = _migration()
-    assert hasattr(migration, "resolve_database_path"), "cutover gate is missing"
     src, dst = tmp_path / "old.db", tmp_path / "new/db.db"
     _db(src, "value").close()
     with pytest.raises(PermissionError, match="cutover"):
         migration.resolve_database_path(src, dst)
-    assert migration.complete_cutover(src, dst, writers_stopped=True) == "copied"
-    assert migration.complete_cutover(src, dst, writers_stopped=True) == "already-completed"
-    assert migration.resolve_database_path(src, dst) == dst
-    assert src.exists()
-    with sqlite3.connect(dst) as conn:
-        assert conn.execute("SELECT value FROM items").fetchone() == ("value",)
+    with pytest.raises(PermissionError, match="disabled"):
+        migration.complete_cutover(src, dst, writers_stopped=True)
+    assert src.exists() and not dst.parent.exists()
 
 
 def test_cutover_does_not_overwrite_or_accept_unmarked_destination(tmp_path):
@@ -127,7 +134,8 @@ def test_cutover_does_not_overwrite_or_accept_unmarked_destination(tmp_path):
     _db(dst, "different").close()
     with pytest.raises(PermissionError, match="cutover"):
         migration.resolve_database_path(src, dst)
-    assert migration.complete_cutover(src, dst, writers_stopped=True) == "destination-exists"
+    with pytest.raises(PermissionError, match="disabled"):
+        migration.complete_cutover(src, dst, writers_stopped=True)
     with sqlite3.connect(dst) as conn:
         assert conn.execute("SELECT value FROM items").fetchone() == ("different",)
 
@@ -137,7 +145,7 @@ def test_cutover_receipt_does_not_authorize_a_replaced_destination(tmp_path):
     assert hasattr(migration, "complete_cutover"), "explicit cutover API is missing"
     src, dst = tmp_path / "old.db", tmp_path / "new.db"
     _db(src, "old").close()
-    assert migration.complete_cutover(src, dst, writers_stopped=True) == "copied"
+    _legacy_receipt(migration, src, dst)
     replacement = tmp_path / "replacement.db"
     _db(replacement, "replacement").close()
     replacement.replace(dst)
@@ -149,29 +157,23 @@ def test_cutover_rejects_legacy_database_changed_after_copy(tmp_path):
     migration = _migration()
     src, dst = tmp_path / "old.db", tmp_path / "new.db"
     _db(src, "before").close()
-    assert migration.complete_cutover(src, dst, writers_stopped=True) == "copied"
+    _legacy_receipt(migration, src, dst)
     with sqlite3.connect(src) as old:
         old.execute("INSERT INTO items VALUES ('after')")
     with pytest.raises(PermissionError, match="cutover"):
         migration.resolve_database_path(src, dst)
 
 
-def test_cutover_does_not_record_source_changed_during_copy(tmp_path, monkeypatch):
+def test_cutover_does_not_invoke_copy_or_create_receipt(tmp_path, monkeypatch):
     migration = _migration()
     src, dst = tmp_path / "old.db", tmp_path / "new.db"
     _db(src, "before").close()
-    real_copy = migration.copy_sqlite_database
-
-    def copy_and_change(source, destination):
-        result = real_copy(source, destination)
-        with sqlite3.connect(source) as old:
-            old.execute("INSERT INTO items VALUES ('after')")
-        return result
-
-    monkeypatch.setattr(migration, "copy_sqlite_database", copy_and_change)
-    assert migration.complete_cutover(src, dst, writers_stopped=True) == "source-changed"
-    with pytest.raises(PermissionError, match="cutover"):
-        migration.resolve_database_path(src, dst)
+    def forbidden(*args, **kwargs):
+        raise AssertionError("disabled cutover must not copy")
+    monkeypatch.setattr(migration, "copy_sqlite_database", forbidden)
+    with pytest.raises(PermissionError, match="disabled"):
+        migration.complete_cutover(src, dst, writers_stopped=True)
+    assert not dst.exists() and not migration._receipt_path(dst).exists()
 
 
 @pytest.mark.parametrize("suffix", ["-wal", "-shm", "-journal", ".cutover.json"])
@@ -203,7 +205,7 @@ def test_gate_rejects_orphan_cutover_receipt_without_destination(tmp_path):
         migration.resolve_database_path(src, dst)
 
 
-def test_cutover_refuses_nonregular_source_wal_without_opening_it(tmp_path, monkeypatch):
+def test_raw_copy_refuses_nonregular_source_wal_without_opening_it(tmp_path, monkeypatch):
     from pathlib import Path
     import os
     migration = _migration()
@@ -217,7 +219,7 @@ def test_cutover_refuses_nonregular_source_wal_without_opening_it(tmp_path, monk
         return original(path, *args, **kwargs)
     monkeypatch.setattr(Path, "open", reject_fifo_open)
     with pytest.raises(ValueError, match="regular"):
-        migration.complete_cutover(src, dst, writers_stopped=True)
+        migration.copy_sqlite_database(src, dst)
     assert not dst.exists()
 
 
@@ -272,7 +274,7 @@ def test_nonregular_receipt_is_conflict_without_reading_it(tmp_path, monkeypatch
         assert path != receipt, "nonregular receipt must not be read"
         return original(path, *args, **kwargs)
     monkeypatch.setattr(Path, "read_text", checked)
-    assert migration.complete_cutover(src, dst, writers_stopped=True) == "destination-exists"
+    assert migration.copy_sqlite_database(src, dst) == "destination-exists"
     with pytest.raises(PermissionError, match="cutover"):
         migration.resolve_database_path(src, dst)
 
@@ -301,7 +303,7 @@ def test_gate_accepts_live_wal_for_already_completed_destination(tmp_path):
     migration = _migration()
     src, dst = tmp_path / "old.db", tmp_path / "new.db"
     _db(src, "old").close()
-    assert migration.complete_cutover(src, dst, writers_stopped=True) == "copied"
+    _legacy_receipt(migration, src, dst)
     conn = sqlite3.connect(dst)
     try:
         conn.execute("PRAGMA journal_mode=WAL")
@@ -310,6 +312,6 @@ def test_gate_accepts_live_wal_for_already_completed_destination(tmp_path):
         conn.commit()
         assert (tmp_path / "new.db-wal").exists()
         assert migration.resolve_database_path(src, dst) == dst
-        assert migration.complete_cutover(src, dst, writers_stopped=True) == "already-completed"
+        assert migration._receipt_matches(src, dst)
     finally:
         conn.close()

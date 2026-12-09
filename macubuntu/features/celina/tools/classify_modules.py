@@ -57,6 +57,12 @@ EXPERIMENTAL_PREFIXES = (
     # Artemis is a single module (artemis_bridge.py), not a package, so it is
     # listed explicitly rather than as a subtree.
     "celina_pkg.artemis_bridge",
+    # Release primitives are unintegrated prototypes, not installer readiness.
+    "celina_pkg.release_prepare",
+    "celina_pkg.release_switch",
+    "celina_pkg.release_launch",
+    # Pure fictional maintenance-ordering model, not a live coordinator.
+    "celina_pkg.maintenance_simulator",
 )
 
 # Daemon entry points: whatever these reach is, by definition, load-bearing.

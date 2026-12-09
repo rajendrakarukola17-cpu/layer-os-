@@ -744,12 +744,22 @@ def test_pass5_106_gear05_retry_reasoning_forwards_keep_alive_zero(
         def __init__(self, *args, **kwargs):
             seen_init_kwargs.append(dict(kwargs))
 
+        def start_ready(self, _path):
+            pass
+
+        def running(self):
+            return True
+
+        def served_model(self):
+            return fake_model.name
+
         def chat(self, messages, **kwargs):
             seen_chat_kwargs.append(dict(kwargs))
             return {"choices": [{"message": {"content": "reasoned answer"}}]}
 
         def unload(self):
             unload_calls.append(True)
+            return True
 
     monkeypatch.setattr(llama_server, "LlamaServer", _SpyLlamaServer)
 

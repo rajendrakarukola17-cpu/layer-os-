@@ -33,6 +33,17 @@ def _contents(path):
         return conn.execute("SELECT value FROM items ORDER BY rowid").fetchall()
 
 
+def _legacy_receipt(source, destination):
+    """Fixture representing a receipt created before cutover was disabled."""
+    from celina_pkg import db_migration
+    assert db_migration.copy_sqlite_database(source, destination) == "copied"
+    info = destination.stat()
+    record = {"version": 1, "source": str(source.absolute()),
+              "destination": str(destination.absolute()), "device": info.st_dev,
+              "inode": info.st_ino, "source_state": db_migration._source_state(source)}
+    db_migration._receipt_path(destination).write_text(json.dumps(record), encoding="utf-8")
+
+
 def test_plan_is_read_only_and_lists_explicit_sources(tmp_path):
     source, dest = tmp_path / "legacy", tmp_path / "xdg/db"
     _db(source / "context.db", "legacy").close()
@@ -46,16 +57,16 @@ def test_plan_is_read_only_and_lists_explicit_sources(tmp_path):
     assert _contents(source / "context.db") == [("legacy",)]
 
 
-def test_apply_requires_explicit_stopped_writers(tmp_path):
+def test_apply_is_disabled_without_writer_assertion(tmp_path):
     source, dest = tmp_path / "legacy", tmp_path / "xdg/db"
     _db(source / "context.db", "legacy").close()
     result = _run(tmp_path, [source], dest, "--apply")
     assert result.returncode != 0
-    assert "writers-stopped" in result.stderr
+    assert "disabled" in result.stderr.lower()
     assert not dest.exists()
 
 
-def test_apply_copies_wal_snapshot_preserves_source_and_is_idempotent(tmp_path):
+def test_plan_with_live_wal_is_advisory_and_apply_refused(tmp_path):
     source, dest = tmp_path / "legacy", tmp_path / "xdg/db"
     conn = _db(source / "context.db", "before")
     try:
@@ -64,14 +75,13 @@ def test_apply_copies_wal_snapshot_preserves_source_and_is_idempotent(tmp_path):
         conn.execute("INSERT INTO items VALUES ('wal')")
         conn.commit()
         assert (source / "context.db-wal").exists()
-        first = _run(tmp_path, [source], dest, "--apply", "--writers-stopped")
-        assert first.returncode == 0, first.stderr
-        assert json.loads(first.stdout)["entries"][0]["status"] == "copied"
-        assert _contents(dest / "context.db") == [("before",), ("wal",)]
+        plan = _run(tmp_path, [source], dest)
+        assert plan.returncode == 0, plan.stderr
+        assert json.loads(plan.stdout)["entries"][0]["status"] == "ready"
+        refused = _run(tmp_path, [source], dest, "--apply", "--writers-stopped")
+        assert refused.returncode != 0 and "disabled" in refused.stderr.lower()
         assert _contents(source / "context.db") == [("before",), ("wal",)]
-        second = _run(tmp_path, [source], dest, "--apply", "--writers-stopped")
-        assert second.returncode == 0, second.stderr
-        assert json.loads(second.stdout)["entries"][0]["status"] == "already-completed"
+        assert not dest.exists()
     finally:
         conn.close()
 
@@ -81,7 +91,7 @@ def test_duplicate_source_basenames_block_entire_batch(tmp_path):
     _db(old1 / "memory.db", "legacy one").close()
     _db(old1 / "context.db", "independent").close()
     _db(old2 / "memory.db", "legacy two").close()
-    result = _run(tmp_path, [old1, old2], dest, "--apply", "--writers-stopped")
+    result = _run(tmp_path, [old1, old2], dest)
     assert result.returncode != 0
     assert "duplicate-source-name" in json.dumps(json.loads(result.stdout))
     assert not dest.exists()
@@ -94,7 +104,7 @@ def test_existing_target_or_receipt_blocks_all_copies(tmp_path):
     _db(source / "one.db", "old one").close()
     _db(source / "two.db", "old two").close()
     _db(dest / "one.db", "different").close()
-    result = _run(tmp_path, [source], dest, "--apply", "--writers-stopped")
+    result = _run(tmp_path, [source], dest)
     assert result.returncode != 0
     assert "destination-exists" in json.dumps(json.loads(result.stdout))
     assert _contents(dest / "one.db") == [("different",)]
@@ -106,7 +116,7 @@ def test_orphan_wal_and_journal_block_before_any_copy(tmp_path):
     _db(source / "good.db", "good").close()
     (source / "lost.db-wal").write_bytes(b"unreviewed wal")
     (source / "good.db-journal").write_bytes(b"unreviewed journal")
-    result = _run(tmp_path, [source], dest, "--apply", "--writers-stopped")
+    result = _run(tmp_path, [source], dest)
     assert result.returncode != 0
     conflicts = json.dumps(json.loads(result.stdout))
     assert "orphan-sidecar" in conflicts and "rollback-journal" in conflicts
@@ -117,13 +127,13 @@ def test_symlink_source_or_destination_ancestor_is_rejected(tmp_path):
     source, dest = tmp_path / "old", tmp_path / "new/db"
     _db(source / "real.db", "value").close()
     (source / "link.db").symlink_to(source / "real.db")
-    result = _run(tmp_path, [source], dest, "--apply", "--writers-stopped")
+    result = _run(tmp_path, [source], dest)
     assert result.returncode != 0
     assert "symlink" in (result.stdout + result.stderr).lower()
     assert not dest.exists()
     (source / "link.db").unlink()
     (tmp_path / "alias").symlink_to(tmp_path, target_is_directory=True)
-    result = _run(tmp_path, [source], tmp_path / "alias/new/db", "--apply", "--writers-stopped")
+    result = _run(tmp_path, [source], tmp_path / "alias/new/db")
     assert result.returncode != 0
     assert "symlink" in (result.stdout + result.stderr).lower()
     assert not dest.exists()
@@ -142,49 +152,46 @@ def test_orphan_destination_sidecars_block_new_target(tmp_path):
     _db(source / "one.db", "old").close()
     dest.mkdir(parents=True)
     (dest / "one.db-wal").write_bytes(b"unreviewed target wal")
-    result = _run(tmp_path, [source], dest, "--apply", "--writers-stopped")
+    result = _run(tmp_path, [source], dest)
     assert result.returncode != 0
     assert "destination-sidecar" in json.dumps(json.loads(result.stdout))
     assert not (dest / "one.db").exists()
     assert (dest / "one.db-wal").read_bytes() == b"unreviewed target wal"
 
 
-def test_mid_batch_failure_reports_partial_and_unattempted(tmp_path):
+def test_plan_does_not_verify_sqlite_integrity_and_apply_is_disabled(tmp_path):
     source, dest = tmp_path / "old", tmp_path / "new/db"
     _db(source / "a.db", "first").close()
     (source / "b.db").write_bytes(b"not-sqlite")
     _db(source / "c.db", "third").close()
-    result = _run(tmp_path, [source], dest, "--apply", "--writers-stopped")
-    assert result.returncode != 0
-    data = json.loads(result.stdout)
-    statuses = {Path(entry["source"]).name: entry["status"] for entry in data["entries"]}
-    assert statuses == {"a.db": "copied", "b.db": "error", "c.db": "not-attempted"}
-    assert _contents(dest / "a.db") == [("first",)]
-    assert not (dest / "b.db").exists()
-    assert not (dest / "c.db").exists()
-    assert (source / "b.db").read_bytes() == b"not-sqlite"
+    plan = _run(tmp_path, [source], dest)
+    assert plan.returncode == 0
+    assert {e["status"] for e in json.loads(plan.stdout)["entries"]} == {"ready"}
+    refused = _run(tmp_path, [source], dest, "--apply", "--writers-stopped")
+    assert refused.returncode != 0 and "disabled" in refused.stderr.lower()
+    assert not dest.exists() and (source / "b.db").read_bytes() == b"not-sqlite"
 
 
 def test_stale_receipt_or_changed_legacy_is_a_conflict(tmp_path):
     source, dest = tmp_path / "old", tmp_path / "new/db"
     _db(source / "one.db", "old").close()
-    first = _run(tmp_path, [source], dest, "--apply", "--writers-stopped")
-    assert first.returncode == 0, first.stderr
+    _legacy_receipt(source / "one.db", dest / "one.db")
     with sqlite3.connect(source / "one.db") as conn:
         conn.execute("INSERT INTO items VALUES ('changed')")
-    result = _run(tmp_path, [source], dest, "--apply", "--writers-stopped")
+    result = _run(tmp_path, [source], dest)
     assert result.returncode != 0
     assert "destination-exists" in json.dumps(json.loads(result.stdout))
     assert _contents(dest / "one.db") == [("old",)]
     assert _contents(source / "one.db") == [("old",), ("changed",)]
 
 
-def test_apply_refuses_an_empty_inventory(tmp_path):
+def test_apply_refuses_even_an_empty_inventory(tmp_path):
     source, dest = tmp_path / "empty", tmp_path / "new/db"
     source.mkdir()
+    plan = _run(tmp_path, [source], dest)
+    assert plan.returncode == 0 and json.loads(plan.stdout)["entries"] == []
     result = _run(tmp_path, [source], dest, "--apply", "--writers-stopped")
-    assert result.returncode != 0
-    assert "no-databases" in json.dumps(json.loads(result.stdout))
+    assert result.returncode != 0 and "disabled" in result.stderr.lower()
     assert not dest.exists()
 
 
@@ -198,7 +205,7 @@ def test_nonregular_source_sidecar_blocks_read_only_plan(tmp_path):
     assert not dest.exists()
 
 
-def test_explicit_mapping_preserves_two_memory_databases_as_distinct_targets(tmp_path):
+def test_explicit_mapping_plans_two_memory_databases_as_distinct_targets(tmp_path):
     old1, old2, dest = tmp_path / "old1", tmp_path / "old2", tmp_path / "new/db"
     _db(old1 / "memory.db", "primary").close()
     _db(old2 / "memory.db", "gear zero").close()
@@ -212,22 +219,17 @@ def test_explicit_mapping_preserves_two_memory_databases_as_distinct_targets(tmp
     }
     assert not dest.exists()
     apply = _run(tmp_path, [old1, old2], dest, *flags, "--apply", "--writers-stopped")
-    assert apply.returncode == 0, apply.stderr + apply.stdout
-    assert _contents(dest / "memory.db") == [("primary",)]
-    assert _contents(dest / "gear0-memory.db") == [("gear zero",)]
+    assert apply.returncode != 0 and "disabled" in apply.stderr.lower()
+    assert not dest.exists()
     assert _contents(old1 / "memory.db") == [("primary",)]
     assert _contents(old2 / "memory.db") == [("gear zero",)]
-    retry = _run(tmp_path, [old1, old2], dest, *flags, "--apply", "--writers-stopped")
-    assert retry.returncode == 0, retry.stderr + retry.stdout
-    assert {e["status"] for e in json.loads(retry.stdout)["entries"]} == {"already-completed"}
 
 
 def test_explicit_mapping_cannot_collide_with_existing_source_target(tmp_path):
     source, dest = tmp_path / "old", tmp_path / "new"
     _db(source / "one.db", "one").close()
     _db(source / "two.db", "two").close()
-    result = _run(tmp_path, [source], dest, "--map-name", str(source / "one.db"), "two.db",
-                  "--apply", "--writers-stopped")
+    result = _run(tmp_path, [source], dest, "--map-name", str(source / "one.db"), "two.db")
     assert result.returncode != 0
     assert "duplicate-source-name" in result.stdout
     assert not dest.exists()
@@ -239,8 +241,7 @@ import pytest
 def test_explicit_mapping_rejects_unsafe_destination_names(tmp_path, target):
     source, dest = tmp_path / "old", tmp_path / "new"
     _db(source / "one.db", "one").close()
-    result = _run(tmp_path, [source], dest, "--map-name", str(source / "one.db"), target,
-                  "--apply", "--writers-stopped")
+    result = _run(tmp_path, [source], dest, "--map-name", str(source / "one.db"), target)
     assert result.returncode != 0
     assert not dest.exists()
 
@@ -251,6 +252,18 @@ def test_explicit_mapping_rejects_uninventoried_or_duplicate_source(tmp_path):
     for flags in (("--map-name", str(source / "missing.db"), "new.db"),
                   ("--map-name", str(source / "one.db"), "first.db",
                    "--map-name", str(source / "one.db"), "second.db")):
-        result = _run(tmp_path, [source], dest, *flags, "--apply", "--writers-stopped")
+        result = _run(tmp_path, [source], dest, *flags)
         assert result.returncode != 0
         assert not dest.exists()
+
+
+def test_plan_can_recognize_legacy_receipt_but_apply_stays_disabled(tmp_path):
+    source, dest = tmp_path / "old", tmp_path / "new"
+    _db(source / "one.db", "old").close()
+    _legacy_receipt(source / "one.db", dest / "one.db")
+    plan = _run(tmp_path, [source], dest)
+    assert plan.returncode == 0, plan.stderr
+    assert json.loads(plan.stdout)["entries"][0]["status"] == "already-completed"
+    refused = _run(tmp_path, [source], dest, "--apply", "--writers-stopped")
+    assert refused.returncode != 0 and "disabled" in refused.stderr.lower()
+    assert _contents(source / "one.db") == _contents(dest / "one.db") == [("old",)]

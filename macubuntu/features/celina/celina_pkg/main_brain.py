@@ -57,9 +57,7 @@ class MainBrain:
     # 9B at ~4.5 bit (Q4_K_M nominal 4.5) = 9e9 x 4.5 / 8 / 1e9 = 5.06
     # 9B at ~6.5 bit (Q6_K)                 = 9e9 x 6.5 / 8 / 1e9 = 7.31
     # 32B at ~4.5 bit                       = 32e9 x 4.5 / 8 / 1e9 = 18.0
-    # Rounded up (conservative for a *reclaim* estimate: understating freed
-    # memory is the safe direction, since overstating it is what would let
-    # dispatch load a specialist into memory that does not exist).
+    # Rounded estimates, not evidence of memory reclaimed by sleeping.
     # NOT a measurement: no model was loaded in this sandbox. Marked as such
     # in HANDOFF_AGENT4.md rather than presented as observed.
     MODEL_RAM_GB = {"8GB": 5.1, "16GB": 7.4, "32GB": 18.1}
@@ -342,10 +340,8 @@ class MainBrain:
         """Resident memory this tier occupies while loaded, in GB.
 
         Derived from parameter count and quantisation (see `MODEL_RAM_GB`);
-        a derived figure, not a measured one. Dispatch uses it to decide
-        whether sleeping this Main Brain would actually free enough room for a
-        specialist -- which is a different question from whether the specialist
-        fits in RAM, and the one that gets 8 GB machines into trouble.
+        a derived figure, not a measured one. It must not be treated as proof
+        of how much memory sleeping actually reclaims.
         """
         return self.MODEL_RAM_GB[self.tier]
 

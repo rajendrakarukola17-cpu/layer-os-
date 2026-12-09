@@ -252,8 +252,7 @@ class TestNew08RealFakeServer(unittest.TestCase):
             transport.unload()
 
     def test_dispatch_refreshes_tier_before_ram_decision(self) -> None:
-        """refresh_tier() runs at dispatch() entry, before the RAM comparison;
-        the stale tier's footprint must never be counted."""
+        """Refresh precedes sleep and measurement; no tier estimate is spent."""
         from celina_pkg import dispatch as dispatch_mod
 
         calls: list[str] = []
@@ -265,7 +264,7 @@ class TestNew08RealFakeServer(unittest.TestCase):
 
             def refresh_tier(self) -> bool:
                 calls.append("refresh_tier")
-                self.tier = "32GB"  # RAM grew: footprint 5.1 -> 18.1
+                self.tier = "32GB"  # tier changed before lifecycle decisions
                 return True
 
             def is_loaded(self) -> bool:
@@ -304,18 +303,20 @@ class TestNew08RealFakeServer(unittest.TestCase):
                 runner_calls.append("runner")
                 return dispatch_mod.Response(text="ok", resolved_at="L4.5")
 
+            def measure():
+                calls.append("measure")
+                return 20.1
+
             r = dispatch_mod.dispatch(
                 {"task_shape": "chat", "intent": "hi"},
                 brain,
-                available_ram_gb=2.0,  # 2 + stale 5.1 = 7.1 < 20 would refuse; 2 + 18.1 = 20.1 >= 20 loads
+                available_ram_gb=2.0,
                 runner=runner,
                 models_root=root,
                 candidates=[candidate],
-                measure_available_ram=None,  # force the footprint-estimate path
+                measure_available_ram=measure,
             )
-        # refresh ran first, and the footprint read was the NEW tier's
-        self.assertEqual(calls[0], "refresh_tier")
-        self.assertIn("footprint(32GB)", calls)
-        self.assertNotIn("footprint(8GB)", calls)
+        self.assertEqual(calls, ["refresh_tier", "sleep", "measure"])
+        self.assertEqual(brain.tier, "32GB")
         self.assertTrue(r.responded, r.actions)
         self.assertEqual(runner_calls, ["runner"])

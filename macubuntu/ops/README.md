@@ -1,15 +1,16 @@
 # `macubuntu/ops` — Install & Operations Layer
 
-Registry-driven, idempotent install / rollback / health-check layer for the
-optional features that sit around the Celina core. It is the executable half of
-the deploy plan: every command in **DEPLOY.md** is one of the scripts below.
+Registry-driven install / rollback / health-check layer for optional features
+around the Celina core. Markers help avoid repeating completed steps but do not
+make installation transactional or prove rollback is complete.
 
 > **This layer does not replace `macubuntu/install.sh`.**
 > `install.sh` remains the 18-stage system orchestrator (appearance, kernel,
 > ZRAM, security, stage 70 Celina, stage 99 verify). This layer owns *feature
 > enablement*: apt/flatpak/pip/unit work for the optional integrations, with
-> markers, dependency resolution and a reversible trail. Stage 70 and this layer
-> both call `features/celina/install.sh`, which is idempotent by design.
+> markers and dependency resolution. Stage 70 and this layer both call
+> `features/celina/install.sh`; neither path currently provides a transactional
+> app-and-venv upgrade or complete recovery.
 
 ---
 
@@ -109,13 +110,55 @@ health gate failed.
 
 ## Health check semantics
 
-* FAIL — a marker's binary is gone, a live probe fails, a unit a marker created
+* FAIL — a marker's binary is gone, a required live probe fails, a unit a marker created
   is missing, `celina_pkg` won't import, or **drift** (a binary is present but
   its feature has no marker: the machine and the registry disagree).
-* WARN — unit present but not enabled; `/dev/video10` absent (Secure Boot);
+* WARN — unit present but not enabled; a deferred live probe fails, including
+  `/dev/video10` absent (reboot or Secure Boot enrollment may be needed);
   stale apt version below the manifest floor.
+
+Registry `install_check` probes default to `install_check_policy: "required"`.
+A failed required check stops installation before a new success marker is
+written; existing markers are retained, but rechecked on non-dry-run installs,
+so a failed probe also stops the dependency chain. A registry can explicitly set
+`"deferred"` for a probe that may need later activation; failure then warns and
+may still produce a marker. This marker does **not** prove the feature is ready.
+Unknown policies fail. Dry-run does not execute probes. The core probe verifies
+expected files exist, not full runtime or model readiness. Post-install actions
+can already have changed the machine before a probe fails; this is not rollback
+or an atomic installation.
 * `--quiet` prints only failures and the summary (the install gate uses it);
   `--json` prints only the JSON object.
+
+The standalone Celina installer uses `flock` and keeps a stable
+`~/.local/share/celina/.install.lock` file to prevent concurrent cooperating
+installer invocations. Do not remove that file while installers may be running.
+Stage 70 reacquires the same lock for its optional voice pip step and skips that
+step with a warning if it cannot acquire it. Registry-driven ops pip steps also
+acquire this lock and fail if it is unavailable. The lock is not held continuously
+between the core install and later steps. It only coordinates participants that
+use the same `HOME`; custom venvs, older tools and direct pip can bypass it. The
+Stage 70 and ops pip paths now reject managed layouts, symlinked venvs and
+invalid venv metadata, check the interpreter's reported prefix under the lock,
+and run pip through that interpreter. They clear inherited `PIP_*`, Python path
+and venv overrides and ignore pip config files. Installs requiring custom pip
+indexes, credentials or mirrors may therefore fail. These checks do not
+authenticate the interpreter, eliminate filesystem races, stop services or
+provide rollback. Registry `pip` entries must be nonempty, single-line
+requirement operands, not options such as `--target`, `--index-url`, `-r` or
+`-e`; the selected plan is checked before feature actions and the helper checks
+again before running pip with `--` before the operands. Custom registries using
+pip option entries must be changed. This is not full PEP 508 validation or a
+trust boundary: local paths, URLs and code executed by pip remain possible, the
+registry can change after plan validation, and pip may log requirement details.
+Both later pip paths refuse an active or interrupted standalone-install record;
+they do not journal or roll back their own pip mutations. Neither later pip path
+guarantees that a failed install left the active venv unchanged. The explicit
+same-boot early recovery command is limited and requires independent writer
+and service review; see the main README. The standalone installer also offers
+`--inspect-interrupted-upgrade` for an advisory, read-only JSON report. A
+reported pre-exchange identity does not authorize automatic recovery from a
+publishing-phase record.
 
 ## Test seams
 

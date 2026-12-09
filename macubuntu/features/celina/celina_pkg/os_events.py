@@ -474,6 +474,20 @@ class AutoAppNapCoordinator:
         return self.napped_apps
 
 
+def _with_event_writer_lease(operation):
+    """Protect this event write only; other writers remain unenrolled."""
+    from functools import wraps
+
+    @wraps(operation)
+    def guarded(*args, **kwargs):
+        import celina_pkg.writer_gate as writer_gate
+
+        with writer_gate.writer_lease(config.BASE_DIR):
+            return operation(*args, **kwargs)
+
+    return guarded
+
+
 class OSEventMonitor:
     """Unified event daemon core (`celina-eventd.service`):
       - Hardware privacy dots (mic/cam/screen-share) & battery state
@@ -544,6 +558,7 @@ class OSEventMonitor:
             else:
                 self._dbus_failed_units.discard(clean)
 
+    @_with_event_writer_lease
     def maybe_refresh_spotlight(
         self, *, interval_sec: float = 900.0, now: float | None = None
     ) -> int:
@@ -576,6 +591,7 @@ class OSEventMonitor:
         finally:
             idx.close()
 
+    @_with_event_writer_lease
     def poll_once(self, *, now: datetime.datetime | None = None) -> dict[str, Any]:
         appearance = (
             self.theme_scheduler.apply_if_needed(now=now)
@@ -1123,6 +1139,21 @@ def main() -> None:
         help="Polling interval in seconds (default 15s for low CPU)",
     )
     args = parser.parse_args()
+    from contextlib import ExitStack
+
+    import celina_pkg.writer_gate as writer_gate
+
+    with ExitStack() as stack:
+        try:
+            stack.enter_context(writer_gate.writer_lease(config.BASE_DIR))
+        except (writer_gate.WriterGateBusy, OSError, ValueError) as exc:
+            print(f"[celina.os_events] writer gate unavailable: {exc}", file=sys.stderr)
+            raise SystemExit(1) from exc
+        _run_event_loop(args)
+
+
+def _run_event_loop(args: argparse.Namespace) -> None:
+    """Run within the main lease; per-operation leases also cover callbacks."""
     mon = OSEventMonitor()
     if not args.daemon:
         print(json.dumps(mon.poll_once(), indent=2))
@@ -1131,28 +1162,41 @@ def main() -> None:
     stop_flag = {"stop": False}
 
     def _cleanup(*_a: Any) -> None:
+        if stop_flag["stop"]:
+            return
         stop_flag["stop"] = True
-        mon.app_nap.thaw_all()
-        ios_ancs.stop_ios_bridge()
+        try:
+            mon.app_nap.thaw_all()
+        finally:
+            ios_ancs.stop_ios_bridge()
 
     atexit.register(_cleanup)
-    signal.signal(signal.SIGTERM, _cleanup)
-    signal.signal(signal.SIGINT, _cleanup)
-
-    # Start zero-polling D-Bus watchers (UDisks2 USB hotplug + Systemd user crash doctor)
-    _start_zero_poll_os_dbus_watchers(mon)
-
-    # Start event-driven iOS BLE ANCS bridge if an ANCS-enabled iPhone is paired & connected
     try:
-        ios_ancs.start_ios_bridge()
-    except Exception:
-        pass
+        signal.signal(signal.SIGTERM, _cleanup)
+        signal.signal(signal.SIGINT, _cleanup)
 
-    interval = max(2.0, float(args.interval))
-    while not stop_flag["stop"]:
-        mon.poll_once()
-        mon.maybe_refresh_spotlight()
-        time.sleep(interval)
+        # Start zero-polling D-Bus watchers (UDisks2 USB hotplug + Systemd user crash doctor)
+        _start_zero_poll_os_dbus_watchers(mon)
+
+        # Start event-driven iOS BLE ANCS bridge if an ANCS-enabled iPhone is paired & connected
+        try:
+            ios_ancs.start_ios_bridge()
+        except Exception:
+            pass
+
+        interval = max(2.0, float(args.interval))
+        while not stop_flag["stop"]:
+            mon.poll_once()
+            mon.maybe_refresh_spotlight()
+            time.sleep(interval)
+    finally:
+        # Cleanup normally occurs before the enclosing main lease is released.
+        # The detached watcher may outlive this loop; its poll is independently
+        # gated, but the rest of its and the BLE bridge's lifetime is unverified.
+        try:
+            _cleanup()
+        finally:
+            atexit.unregister(_cleanup)
 
 
 if __name__ == "__main__":

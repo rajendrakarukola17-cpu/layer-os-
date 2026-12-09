@@ -762,7 +762,7 @@ def test_everyday_web_open_curated_install_and_wayland_edge_glow(monkeypatch):
     assert "_applyMCPAction" in ext_js
     assert "Open Celina Chat (Text)" in ext_js and "Talk to Celina (Voice)" in ext_js
 
-    # 5. Standalone updates/apply-update.sh dry-run succeeds with zero mutations
+    # 5. Legacy update preview is disabled and performs no mutation
     import tempfile
 
     with tempfile.TemporaryDirectory() as td:
@@ -773,7 +773,7 @@ def test_everyday_web_open_curated_install_and_wayland_edge_glow(monkeypatch):
             env={"PATH": "/usr/bin:/bin", "HOME": td},
             timeout=15,
         )
-        assert r_upd.returncode == 0, r_upd.stderr
+        assert r_upd.returncode != 0 and "disabled" in r_upd.stderr.lower()
         assert list(Path(td).iterdir()) == []
 
 
@@ -1117,7 +1117,7 @@ def test_six_everyday_agents_and_multi_agent_trainer(tmp_path: Path, monkeypatch
     rag_lines = db.graph_rag_recursive("What connects to Rajendra?", max_depth=3, cloud_only=True)
     assert any("ClientAcme" in ln for ln in rag_lines)
 
-    # 5. Smarter 8 GB brain option (qwen2.5:3b) registered & apply-update.sh --upgrade-brain --dry-run clean
+    # 5. Smarter 8 GB brain option registered; legacy update preview is disabled
     assert any(m["tag"] == "qwen2.5:3b" for m in config.LOCAL_MODEL_CATALOG)
     r_upg = subprocess.run(
         ["bash", str(REPO_ROOT / "updates/apply-update.sh"), "--dry-run", "--upgrade-brain"],
@@ -1126,8 +1126,7 @@ def test_six_everyday_agents_and_multi_agent_trainer(tmp_path: Path, monkeypatch
         env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path / "clean_home")},
         timeout=15,
     )
-    assert r_upg.returncode == 0, r_upg.stderr
-    assert "qwen2.5:3b" in r_upg.stdout
+    assert r_upg.returncode != 0 and "disabled" in r_upg.stderr.lower()
     assert not (tmp_path / "clean_home").exists()
 
 
@@ -1302,7 +1301,7 @@ def test_update11_dedup_wiring_remember_tier_bg_api_and_cleanup(tmp_path: Path, 
     fb = tools._open_media_play("spotify", "lofi beats", approval_cb=lambda _t, _d: True)
     assert "open.spotify.com/search/lofi%20beats" in fb
 
-    # 5. apply-update.sh --dry-run --cleanup writes zero files
+    # 5. The legacy update cleanup preview is disabled and writes zero files
     r_cln = subprocess.run(
         ["bash", str(REPO_ROOT / "updates/apply-update.sh"), "--dry-run", "--cleanup"],
         capture_output=True,
@@ -1310,8 +1309,7 @@ def test_update11_dedup_wiring_remember_tier_bg_api_and_cleanup(tmp_path: Path, 
         env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path / "clean_home_u11")},
         timeout=15,
     )
-    assert r_cln.returncode == 0, r_cln.stderr
-    assert "cleanup superseded" in r_cln.stdout
+    assert r_cln.returncode != 0 and "disabled" in r_cln.stderr.lower()
     assert not (tmp_path / "clean_home_u11").exists()
 
 

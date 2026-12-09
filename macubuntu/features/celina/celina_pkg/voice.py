@@ -1570,17 +1570,19 @@ def listen_and_transcribe(
             pass
 
 
-def transcribe_with_emotion(audio_bytes: bytes) -> dict[str, Any]:
-    """Transcribe with affect, via the selected ASR backend (Gear 0.5).
+def transcribe_with_emotion(audio_bytes: bytes, *, allow_mock: bool = False) -> dict[str, Any]:
+    """Transcribe with affect using a real ASR backend by default.
 
-    Unlike the faster-whisper path this reports *how* the user spoke, not only
-    what they said: emotion plus audio events (laughter, applause, ...). That
-    is the input the empathy bridge needs. Recording the emotion in module
-    state is intentionally a side effect — `speak_text()` consumes it so every
-    reply inherits the user's affect without each call site passing it through.
+    Fixture transcripts are never treated as user speech in normal runtime.
+    ``allow_mock`` is an explicit test-only opt-in for exercising the emotion
+    interface without a real model. Callers that capture user audio must leave
+    it false so an unavailable backend raises and triggers the real fallback.
     """
     global _LAST_USER_EMOTION
-    backend = _voice_backends().get_asr_backend()
+    backends = _voice_backends()
+    backend = backends.get_asr_backend()
+    if not allow_mock and not backend.is_real():
+        raise backends.ModelNotAvailable("Real speech recognition backend is unavailable")
     result = backend.transcribe(audio_bytes)
     if not isinstance(result, dict):
         raise TypeError(f"ASR backend returned {type(result).__name__}, expected dict")

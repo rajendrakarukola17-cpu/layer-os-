@@ -859,8 +859,17 @@ def compose_message(
     if not ok:
         return err  # imported fn returns str at runtime; mypy --follow-imports=skip sees Any
 
-    if text and shutil.which("wl-copy"):
-        set_clipboard(text)
+    copied = False
+    if text:
+        # Do not turn a denied/unconfirmed clipboard operation into an
+        # alternative external launch containing the same message.
+        try:
+            copy_result = set_clipboard(text)
+        except Exception:
+            copy_result = None
+        if copy_result != "Copied text to clipboard.":
+            return "Message not composed: clipboard access denied or copy not confirmed."
+        copied = True
 
     if ch == "whatsapp":
         digits = re.sub(r"\D", "", recipient)
@@ -869,20 +878,41 @@ def compose_message(
             if digits
             else f"https://web.whatsapp.com/send?text={quote(text)}"
         )
-        launch_detached(["xdg-open", url])
-        return "Opened WhatsApp compose with your message ready (also copied to clipboard)."
-
-    if ch == "email":
+        label = "WhatsApp"
+    elif ch == "email":
         url = f"mailto:{quote(recipient)}?subject={quote(subject)}&body={quote(text)}"
-        launch_detached(["xdg-open", url])
-        return f"Opened email composer to '{recipient}' with your draft ready."
-
-    if ch == "telegram":
+        label = "email composer"
+    elif ch == "telegram":
         handle = recipient.lstrip("@").strip()
         url = f"https://t.me/{quote(handle)}" if handle else "https://web.telegram.org/"
-        launch_detached(["xdg-open", url])
-        return "Opened Telegram and copied your message to clipboard (press Ctrl+V to paste)."
+        label = "Telegram"
+    else:
+        if not copied:
+            return "Message not composed: no message text supplied."
+        if recipient:
+            # open_application has a string-only status contract, not a
+            # verified application/desktop acknowledgement.
+            try:
+                result = open_application(recipient)
+            except Exception:
+                result = None
+            if (
+                not isinstance(result, str)
+                or result.lower().startswith(("denied", "error", "failed"))
+                or "not found" in result.lower()
+            ):
+                return "Clipboard copy command succeeded, but the application could not be opened."
+            return "Clipboard copy command succeeded; application launch status is unverified."
+        return "Clipboard copy command succeeded (press Ctrl+V to paste and send)."
 
-    if recipient:
-        open_application(recipient)
-    return "Message copied to Wayland clipboard (press Ctrl+V to paste and send)."
+    try:
+        launched = launch_detached(["xdg-open", url]) is True
+    except Exception:
+        launched = False
+    if not launched:
+        partial = " Clipboard copy command succeeded." if copied else ""
+        return f"Could not request {label} launch.{partial}"
+    # A successful Popen is only a launch request, not proof of a displayed
+    # window, accepted URL, pasted message, or delivery.
+    suffix = " Clipboard copy command succeeded." if copied else ""
+    return f"Requested {label} launch; display and draft are unverified.{suffix}"

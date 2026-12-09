@@ -30,7 +30,9 @@ from __future__ import annotations
 import importlib.util
 import json
 import logging
+import os
 import re
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -39,7 +41,8 @@ from typing import Any, Callable
 logger = logging.getLogger(__name__)
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
-MODELS_DIR = _REPO_ROOT / "models"
+# Share Gear 0's explicit override; leave the existing default unchanged.
+MODELS_DIR = Path(os.environ.get("CELINA_MODELS_DIR", _REPO_ROOT / "models"))
 
 # Task shapes Gear 0.5 owns. Anything else belongs to a heavier gear.
 GEAR05_TASK_SHAPES = frozenset({"single_tool", "short_gen", "extract", "translate_short"})
@@ -60,7 +63,9 @@ WORKER_MODELS: dict[str, dict[str, Any]] = {
         "role": "general",
         "shapes": {"short_gen", "extract", "translate_short"},
         "ctx": 8192,
-        "keep_alive": 0,  # stays hot: this is the default short-task worker
+        # Forwarded to the server as a hint; Gear 0.5 still always terminates
+        # the owned per-request process after the answer (see _llama_generate).
+        "keep_alive": 0,
     },
     "botpsy-0.8b-q4_k_m.gguf": {
         "role": "tools",
@@ -111,6 +116,16 @@ class Response:
         return self.error is None and bool(self.text)
 
 
+class CleanupUnconfirmed(RuntimeError):
+    """The owned worker process could not be confirmed stopped.
+
+    Raised instead of returning an answer: a possibly-resident worker must
+    block any competing model load, so callers translate this into a
+    ``cleanup_uncertain`` / ``can_retry_main_brain=False`` failure and discard
+    any text produced before the failed cleanup.
+    """
+
+
 def _unavailable(reason: str, shape: str) -> Response:
     """The only permitted failure shape: empty text plus a machine reason."""
     logger.warning("gear05 unavailable (%s) for shape=%s", reason, shape)
@@ -120,6 +135,71 @@ def _unavailable(reason: str, shape: str) -> Response:
         error="model_unavailable",
         metadata={"reason": reason},
     )
+
+
+def _cleanup_blocked(
+    reason: str, shape: str, *, worker: str | None = None, model: str | None = None
+) -> Response:
+    """Failure shape for unconfirmed cleanup: no text, retry explicitly blocked."""
+    logger.warning("gear05 cleanup unconfirmed (%s) for shape=%s", reason, shape)
+    metadata: dict[str, Any] = {
+        "reason": reason,
+        "cleanup_uncertain": True,
+        "can_retry_main_brain": False,
+    }
+    if worker is not None:
+        metadata["worker"] = worker
+    if model is not None:
+        metadata["model"] = model
+    return Response(
+        text="",
+        resolved_at="L3_failed",
+        error="model_unavailable",
+        metadata=metadata,
+    )
+
+
+# Persistent (process-lifetime) cleanup latch: once cleanup for a model path
+# is unconfirmed, later requests for that model fail closed -- without
+# starting a server -- until an operator verifies the worker actually
+# stopped and calls clear_cleanup_latch(). A process restart also clears
+# it, which is safe only because a still-resident worker then fails the
+# next load() port check instead of being trusted.
+_CLEANUP_UNCERTAIN: set[str] = set()
+_CLEANUP_LATCH_LOCK = threading.Lock()
+
+
+def _latch_key(model_path: Path) -> str:
+    return str(model_path)
+
+
+def _is_latched(model_path: Path) -> bool:
+    with _CLEANUP_LATCH_LOCK:
+        return _latch_key(model_path) in _CLEANUP_UNCERTAIN
+
+
+def _latch_cleanup_uncertain(model_path: Path) -> None:
+    with _CLEANUP_LATCH_LOCK:
+        _CLEANUP_UNCERTAIN.add(_latch_key(model_path))
+
+
+def cleanup_uncertain_models() -> list[str]:
+    """Model paths whose worker cleanup is currently latched unconfirmed."""
+    with _CLEANUP_LATCH_LOCK:
+        return sorted(_CLEANUP_UNCERTAIN)
+
+
+def clear_cleanup_latch(model_path: Path | None = None) -> None:
+    """Clear the cleanup latch for one model path (or all models if None).
+
+    Operator action only: call this after verifying the worker process has
+    actually stopped. This never signals or kills any process itself.
+    """
+    with _CLEANUP_LATCH_LOCK:
+        if model_path is None:
+            _CLEANUP_UNCERTAIN.clear()
+        else:
+            _CLEANUP_UNCERTAIN.discard(_latch_key(model_path))
 
 
 # ---------------------------------------------------------------------------
@@ -286,15 +366,67 @@ def _pick_worker(shape: str, workers: dict[str, Path]) -> tuple[str, Path] | Non
 Generator = Callable[[str, str, dict[str, Any]], str]
 
 
-def _llama_generate(model_path: Path, prompt: str, options: dict[str, Any]) -> str:
-    """Default generator: one completion from the worker via llama-server.
+def _same_model_id(served: Any, model_path: Path) -> bool:
+    """Does the endpoint's served-model assertion name ``model_path``?"""
+    if not isinstance(served, str) or not served:
+        return False
+    try:
+        from .llama_server import _same_model
 
-    ``keep_alive`` is forwarded whenever the key is *present*, including ``0``.
-    ``0`` means "unload as soon as this request finishes" and is the entire
-    point of the on-demand reasoning worker; testing it with truthiness would
-    silently drop exactly the value that matters. llama-server takes it in the
-    request body, which is where ``chat(**kwargs)`` puts it.
+        return bool(_same_model(served, str(model_path)))
+    except Exception:  # a server double without llama_server helpers
+        served_name = served.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1].lower()
+        return served_name == model_path.name.lower()
+
+
+def _confirm_cleanup(server: Any, model_path: Path) -> str | None:
+    """Attempt to stop the owned server; return an error string unless confirmed.
+
+    Confirmed means ``unload()`` exists and returns exactly ``True``. Absent,
+    falsy/``None``, or raising cleanup is unconfirmed: the worker may still
+    be resident, and no later load may assume its memory is free.
     """
+    unload = getattr(server, "unload", None)
+    if not callable(unload):
+        return f"cleanup not confirmed for {model_path.name}: server has no unload()"
+    try:
+        result = unload()
+    except Exception as exc:
+        return f"cleanup not confirmed for {model_path.name}: unload raised {exc}"
+    if result is not True:
+        return f"cleanup not confirmed for {model_path.name}: unload returned {result!r}"
+    return None
+
+
+def _llama_generate(model_path: Path, prompt: str, options: dict[str, Any]) -> str:
+    """Default generator: one completion from an OWNED per-request llama-server.
+
+    Lifecycle (Phase 1 owned-per-request design): start this instance's own
+    server with ``start_ready()``, require ``running()``, require the served
+    model identity to match ``model_path``, chat once, then always
+    ``unload()`` and require it to confirm. A merely healthy endpoint on the
+    port is never trusted: it may be a different model, and this instance
+    does not own it, so it must neither receive prompts nor be signalled.
+    ``start_ready()`` refuses an occupied port instead of taking it over.
+
+    ``keep_alive`` is still forwarded whenever present (including ``0`` --
+    truthiness would drop exactly the value that matters), but it is only a
+    hint to the server; terminating the owned process is the enforcement,
+    for every residency option. Unconfirmed cleanup raises
+    :class:`CleanupUnconfirmed` and discards any answer.
+
+    Residual limit: identity is the endpoint's basename/path assertion and
+    the check-then-chat sequence cannot cryptographically bind replies to
+    the owned child. That race is documented in
+    ``PHASE1_GEAR05_LIFECYCLE_FINDINGS.md``; it is not claimed solved here.
+    """
+    if _is_latched(model_path):
+        raise CleanupUnconfirmed(
+            f"cleanup not confirmed for {model_path.name}: an earlier cleanup "
+            "for this model was not confirmed; refusing new work until an "
+            "operator verifies the worker stopped and clears the latch"
+        )
+
     from .llama_server import LlamaServer
 
     server = LlamaServer(
@@ -312,39 +444,49 @@ def _llama_generate(model_path: Path, prompt: str, options: dict[str, Any]) -> s
     if options.get("keep_alive") is not None:
         kwargs["keep_alive"] = int(options["keep_alive"])
 
+    reply_text = ""
+    failure: BaseException | None = None
     try:
-        # llama-server is a separate process; a cold worker must be started (or
-        # woken) before the request, otherwise chat() dies on ECONNREFUSED and
-        # the caller reports "worker failed" for what is really a lifecycle bug.
-        #
-        # Probed through getattr on purpose: LlamaServer exposes health()/wake(),
-        # but a double that only models chat() is still a valid server for the
-        # purposes of this function, and forcing every test double to grow
-        # lifecycle methods couples them to this implementation.
-        health = getattr(server, "health", None)
-        wake = getattr(server, "wake", None)
-        if callable(health) and not health():
-            if not (callable(wake) and wake()):
-                # RuntimeError, not voice_backends.ModelNotAvailable: the
-                # only handler for this is the blanket `except Exception` in
-                # execute_short(), so the type carries no meaning here. Borrowing
-                # voice_backends' exception would add a gear05 -> voice_backends
-                # dependency edge and drag both it and landlock_policy into the
-                # core reachability set, which is a lie: this worker is optional.
-                raise RuntimeError(f"llama-server for {model_path.name} never became reachable")
+        start_ready = getattr(server, "start_ready", None)
+        if not callable(start_ready):
+            raise RuntimeError(
+                "llama-server does not provide owned startup (start_ready); "
+                f"refusing to chat to an unverified endpoint for {model_path.name}"
+            )
+        start_ready(str(model_path))
+        running = getattr(server, "running", None)
+        if not callable(running):
+            raise RuntimeError(
+                "llama-server does not expose running(); "
+                f"cannot confirm the owned process for {model_path.name}"
+            )
+        if not running():
+            raise RuntimeError(
+                f"owned llama-server for {model_path.name} is not running after start"
+            )
+        served_model = getattr(server, "served_model", None)
+        if not callable(served_model):
+            raise RuntimeError(
+                "llama-server does not expose served_model(); "
+                f"cannot verify model identity for {model_path.name}"
+            )
+        served = served_model()
+        if not _same_model_id(served, model_path):
+            raise RuntimeError(
+                f"wrong or unknown model served for {model_path.name}: {served!r}"
+            )
         reply = server.chat(messages, **kwargs)
-        return str(reply.get("choices", [{}])[0].get("message", {}).get("content", ""))
-    finally:
-        # keep_alive=0 promises the ~1 GB is released when the answer is out.
-        # The request parameter asks llama-server to unload; terminating the
-        # process guarantees it even if the server ignored the parameter.
-        if options.get("keep_alive") is not None and int(options["keep_alive"]) == 0:
-            unload = getattr(server, "unload", None)
-            if callable(unload):
-                try:
-                    unload()
-                except Exception as exc:  # unloading is best-effort, never fatal
-                    logger.debug("could not unload %s: %s", model_path.name, exc)
+        reply_text = str(reply.get("choices", [{}])[0].get("message", {}).get("content", ""))
+    except BaseException as exc:  # cleanup must still be attempted below
+        failure = exc
+
+    cleanup_error = _confirm_cleanup(server, model_path)
+    if cleanup_error is not None:
+        _latch_cleanup_uncertain(model_path)
+        raise CleanupUnconfirmed(cleanup_error) from failure
+    if failure is not None:
+        raise failure
+    return reply_text
 
 
 def _generator_for(model_path: Path) -> Generator:
@@ -392,16 +534,34 @@ def execute_short(
         return _unavailable(f"no worker model on disk in {MODELS_DIR}", shape)
     role, model_path = picked
 
+    # 3b. A latched cleanup failure for this model blocks new work until an
+    # operator has verified the worker stopped (see clear_cleanup_latch).
+    if _is_latched(model_path):
+        return _cleanup_blocked(
+            f"cleanup not confirmed for {model_path.name}: earlier cleanup was "
+            "not confirmed; refusing new work until an operator verifies the "
+            "worker stopped",
+            shape,
+            worker=role,
+            model=model_path.name,
+        )
+
     # 4. Run it.
     clean_input = cleanup(user_input)
     prompt = _build_prompt(shape, clean_input)
+    spec = WORKER_MODELS.get(model_path.name, {})
     options = {
-        "ctx": WORKER_MODELS.get(model_path.name, {}).get("ctx", 4096),
+        "ctx": spec.get("ctx", 4096),
         "json_mode": shape == "single_tool",
+        # Forward the manifest residency hint (all current workers: 0). The
+        # owned process is terminated regardless; see _llama_generate.
+        "keep_alive": spec.get("keep_alive"),
     }
     run = generator or _generator_for(model_path)
     try:
         raw = run(prompt, shape, options)
+    except CleanupUnconfirmed as exc:
+        return _cleanup_blocked(str(exc), shape, worker=role, model=model_path.name)
     except Exception as exc:  # a dead worker is "unavailable", never a 500
         return _unavailable(f"worker {role} failed: {exc}", shape)
 
@@ -466,6 +626,15 @@ def retry_reasoning(user_input: str, context: str | None = None) -> Response:
         return _unavailable("no reasoning worker on disk", "retry_reasoning")
 
     model_path = workers["reasoning"]
+    if _is_latched(model_path):
+        return _cleanup_blocked(
+            f"cleanup not confirmed for {model_path.name}: earlier cleanup was "
+            "not confirmed; refusing new work until an operator verifies the "
+            "worker stopped",
+            "retry_reasoning",
+            worker="reasoning",
+            model=model_path.name,
+        )
     prompt = _build_prompt("short_gen", cleanup(user_input))
     if context:
         prompt = f"{prompt}\n\nContext: {cleanup(context)}"
@@ -475,6 +644,10 @@ def retry_reasoning(user_input: str, context: str | None = None) -> Response:
             model_path,
             prompt,
             {"ctx": WORKER_MODELS[model_path.name]["ctx"], "keep_alive": 0, "temperature": 0.1},
+        )
+    except CleanupUnconfirmed as exc:
+        return _cleanup_blocked(
+            str(exc), "retry_reasoning", worker="reasoning", model=model_path.name
         )
     except Exception as exc:
         return _unavailable(f"reasoning worker failed: {exc}", "retry_reasoning")
@@ -505,6 +678,7 @@ def backend_status() -> dict[str, str]:
 
 
 __all__ = [
+    "CleanupUnconfirmed",
     "CONFIDENCE_THRESHOLD",
     "ESCALATION_MARKER",
     "GEAR05_TASK_SHAPES",
@@ -514,6 +688,8 @@ __all__ = [
     "available_workers",
     "backend_status",
     "cleanup",
+    "cleanup_uncertain_models",
+    "clear_cleanup_latch",
     "execute_short",
     "parse_json_mode",
     "retry_reasoning",

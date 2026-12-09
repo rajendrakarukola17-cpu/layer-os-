@@ -338,10 +338,13 @@ def test_insufficient_ram_after_sleep_restores_the_main_brain(models, tmp_path):
     assert "wake" in brain.calls, "slept the Main Brain and never woke it"
 
 
-def test_enough_ram_after_sleep_does_proceed(models):
-    """6 GB free + 5.1 GB reclaimed = 11.1 GB, which fits the 8 GB specialist."""
+def test_enough_measured_ram_after_sleep_does_proceed(models):
+    """A supplied post-sleep measurement can admit the specialist."""
     brain = FakeBrain(loaded=True, footprint=5.1)
-    result = _run(brain, root=models, available_ram_gb=6.0, runner=lambda s, b: "ok")
+    result = _run(
+        brain, root=models, available_ram_gb=6.0,
+        measure_available_ram=lambda: 11.1, runner=lambda s, b: "ok",
+    )
     assert result.responded or result.reason in {
         dispatch.REASON_OK,
         dispatch.REASON_SPECIALIST_FAILED,

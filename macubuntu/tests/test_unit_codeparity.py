@@ -112,8 +112,15 @@ def _module_source(module: str) -> str:
 def test_flags_passed_to_celina_modules_are_accepted(unit: Path):
     """A flag the module never parses is a silent no-op (the F-08 bug)."""
     text = unit.read_text(encoding="utf-8")
+    mapping = dict(re.findall(
+        r"^make_wrapper\s+([a-z0-9-]+)\s+(celina_pkg[\w.]*)",
+        INSTALLER.read_text(encoding="utf-8"), re.MULTILINE,
+    ))
     for line in _exec_start_lines(text):
         mods = re.findall(r"-m\s+(celina_pkg[\w.]*)", line)
+        if not mods:
+            names = re.findall(r"\.local/bin/([a-z0-9-]+)", line)
+            mods = [mapping[name] for name in names if name in mapping]
         if not mods:
             continue
         source = _module_source(mods[0])
@@ -129,7 +136,8 @@ def test_flags_passed_to_celina_modules_are_accepted(unit: Path):
 def test_voice_unit_targets_a_real_daemon_entry_point():
     text = (UNIT_DIR / "celina-voice.service").read_text(encoding="utf-8")
     assert "--worker" in text, "celina-voice must run the persistent STT worker"
-    assert "celina_pkg.voice" in text
+    assert "ExecStart=%h/.local/bin/celina-voice --worker" in text
+    assert "make_wrapper celina-voice celina_pkg.voice" in INSTALLER.read_text()
     assert "--voice-daemon" not in text, "island_ui never implemented --voice-daemon"
 
 

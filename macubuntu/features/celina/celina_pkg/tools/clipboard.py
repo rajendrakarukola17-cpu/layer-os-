@@ -53,10 +53,13 @@ def set_clipboard(text: str) -> str:
     if not shutil.which("wl-copy"):
         return "Error: wl-clipboard (wl-copy) is not installed."
     try:
-        subprocess.run(["wl-copy"], input=text, text=True, timeout=3, check=False)  # noqa: S607  # wl-copy validated via shutil.which before execution
-        return "Copied text to clipboard."
-    except Exception as exc:
-        return f"Error copying to clipboard: {exc}"
+        result = subprocess.run(["wl-copy"], input=text, text=True, timeout=3, check=False)  # noqa: S607  # wl-copy validated via shutil.which before execution
+    except Exception:
+        # Do not echo exception text: it may contain the supplied clipboard data.
+        return "Error copying to clipboard."
+    if getattr(result, "returncode", None) != 0:
+        return "Error copying to clipboard: wl-copy did not succeed."
+    return "Copied text to clipboard."
 
 
 def set_timer(seconds: int, message: str = "Timer finished!") -> str:

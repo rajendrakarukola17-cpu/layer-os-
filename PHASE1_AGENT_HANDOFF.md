@@ -1,0 +1,245 @@
+# Phase 1 agent handoff — what is done, what is not, and where to continue
+
+**Purpose:** a single, current status file so the next agent (or a future
+session) can see exactly how far Phase 1 has been completed, what evidence
+exists, and what remains — without having to reconstruct it from the long
+historical logs. **Update this file after every increment** (add a row to
+the update log at the bottom and adjust the backlog), and keep
+`../Work_Notes/PHASE_1_PROGRESS.md` as the detailed chronological record.
+
+**Overall verdict (unchanged): NOT PRODUCTION-READY / NO-GO.** No release
+candidate exists (candidate SHA unassigned, owners unassigned). Fixture
+passes below are *not* full CI, Linux, VM or hardware validation.
+
+## Read these first (in order)
+
+1. This file.
+2. `../OPENCODE_RAYANOS_HANDOFF.md` (workspace root) — operating boundaries.
+3. `AGENTS.md` — productionization rule (never claim production-ready without evidence).
+4. `PRODUCTION_READINESS.md` — the 16 gates; **no gate is PASS**.
+5. `docs/RAYANOS_MASTER_IMPLEMENTATION_PLAN.md` — workstreams A–I.
+6. `../Work_Notes/PHASE_1_PROGRESS.md` — newest entries first; detailed evidence.
+7. `macubuntu/features/celina/docs/PHASE1_GEAR05_LIFECYCLE_FINDINGS.md` — Gear 0.5 design/limits.
+
+Treat older README/status/CI claims as historical until re-verified on the
+current tree. If anything below conflicts with the actual tree, trust the
+tree and update this file.
+
+## Working-tree identity (recheck before acting — it is dirty)
+
+- Project: `RayanOS/` (in this workspace download:
+  `C:\Users\USER\Downloads\workspace-01a259ba-d310-7824-9b6a-22760d5464eb\RayanOS`;
+  originally `/home/user/RayanOS`).
+- Branch: **`main`** (user instruction: always commit Phase 1 changes
+  directly to `main` files; no separate branches for this work). Base for
+  the long-uncommitted Phase 1 tree was
+  `cbcac8341e8e0b751087ee135ec37735e6c4942b` (local `main`, `origin/main`
+  and the former `local/phase1-foundation` all pointed there).
+- Per explicit user approval ("commit all ... applied to main files"),
+  the accumulated Phase 1 working tree (97 modified + 84 untracked at
+  commit time) was committed directly onto **local `main`**. It was
+  **not pushed** to `origin/main` — pushing still requires explicit
+  approval. Record the new HEAD SHA in the update log below after
+  committing; until then this file's commit-time text is intentionally
+  SHA-free. Never reset/clean/overwrite uncommitted work without approval.
+- Protected files (do not edit without explicit approval + pin update):
+  `approval.py`, `config.py`, `connectors/base.py`, `evidence.py`,
+  `landlock_policy.py`, `net_policy.py` under
+  `macubuntu/features/celina/celina_pkg/` (pins in
+  `macubuntu/selfimprove/protected_hashes.json`; check with
+  `python3 macubuntu/tools/update_protected_hashes.py --root macubuntu --check`).
+  The whole `celina_pkg/tools/` directory is also L7-sensitive.
+- Preserve `../Previous_Work/` and its backup untouched.
+
+## What has been completed (cumulative Phase 1, newest last)
+
+Earlier increments (before this handoff file existed) are detailed in
+`../Work_Notes/PHASE_1_PROGRESS.md`. In summary they delivered, all with
+Linux disposable-copy fixture evidence recorded there: strict model-sleep
+observation; conservative dispatch RAM accounting; reconstructed dispatch
+RAM input validation; same-turn cleanup-routing (`can_retry_main_brain`);
+Gear 0 reranker lexical fallback; bounded L0 integer fast path; authorized
+executable-mode restoration; config dry-run permission fix (protected,
+user-approved); legacy updater and DB cutover apply disabled fail-closed;
+installer venv-copy/journal/config-preservation/app-publish hardening;
+messaging/clipboard truthfulness fix (user-approved, sensitive paths).
+
+### Increment A — Gear 0.5 owned lifecycle (this series of sessions)
+
+Files: `macubuntu/features/celina/celina_pkg/gear05.py`,
+`.../router.py` (`_model_retry_blocked` only),
+`macubuntu/tests/test_phase1_gear05_lifecycle.py` (new), doubles updated in
+`test_gear05_short.py`, `test_gear05_json_mode.py`, acceptance spy.
+
+- `_llama_generate` now starts an **owned** per-request server
+  (`start_ready()`), requires `running()` and a matching served-model
+  identity, chats once, then always `unload()`s and requires exactly
+  `True`. Absent/false/raising cleanup raises `CleanupUnconfirmed`,
+  discards the answer, and yields empty text with
+  `cleanup_uncertain=True`, `can_retry_main_brain=False`.
+- `execute_short` forwards the manifest worker `keep_alive` (was never
+  passed, so nothing unloaded). Warm reuse of a pre-existing endpoint and
+  `keep_alive>0`-keeps-process were **intentionally removed**; servers
+  reporting no model identity are refused by Gear 0.5.
+- **Persistent cleanup latch:** an unconfirmed cleanup latches that model
+  path for the process lifetime; later `execute_short`/`retry_reasoning`/
+  `_llama_generate` calls fail closed without starting a server until an
+  operator verifies the worker stopped and calls
+  `gear05.clear_cleanup_latch(path)` (never kills anything itself).
+  Inspect with `gear05.cleanup_uncertain_models()`.
+- Evidence: RED 19 failed/2 passed → GREEN. See verification section.
+
+### Increment B — Gear 0 embed fallback
+
+Files: `macubuntu/features/celina/celina_pkg/gear0.py`,
+`macubuntu/tests/test_phase1_gear0_embed_fallback.py` (new),
+assertion updated in `test_phase1_gear0_rerank_fallback.py`.
+
+- `embed()` no longer opens the Bekko ONNX session or builds token IDs
+  from randomized `hash()`; always the deterministic sha256 fallback.
+  `backend_status()["embed"]` is always `"fallback"` (session not opened).
+- **No stored vector was migrated/deleted.** Pre-change ONNX-era L1 rows
+  remain unversioned and incomparable; a reviewed rebuild/rollback plan is
+  still required before any storage/schema change (handoff rule).
+- Evidence: RED 4 failed → GREEN (incl. cross-`PYTHONHASHSEED` determinism).
+
+### Increment D — Latch operator visibility
+
+`router.gear05_status()` now surfaces `cleanup_latched` (bool) and
+`cleanup_uncertain_models` (list) alongside existing keys — diagnostics
+only, never clears/signals anything. RED first (1 failed), then GREEN.
+Operator recovery remains manual: verify the worker process stopped,
+then call `gear05.clear_cleanup_latch(path)` in the owning process
+(documented in `PHASE1_GEAR05_LIFECYCLE_FINDINGS.md`); there is no
+UI/CLI for this yet.
+
+### Increment E — Gear 0 vector rebuild plan (document only)
+
+Created `macubuntu/features/celina/docs/PHASE1_GEAR0_VECTOR_REBUILD_PLAN.md`:
+recommended quarantine + fresh versioned table (`embedder_id`), with
+prerequisites (admission-coordinated window, disposable rehearsal,
+operator-approved backup), rollback, downgrade hazards, and verification
+requirements. **Proposal only — not approved, no storage changed.**
+
+### Increment F — Production feature matrix v1 (document only)
+
+Created `docs/PRODUCTION_FEATURE_MATRIX.md`: initial traced inventory
+(ops registry defaults, Gear 0/0.5, dispatch, cognition conflict, voice,
+broker fail-closed, LocalSend/AirPlay/mirroring defaults, installer,
+Tier B research, n8n unit, blocked model manifest) with per-row entry
+points, defaults, degraded behavior, and evidence still needed. All
+runtime availability remains NOT VERIFIED; v1 is not a comprehensive
+audit of every installer stage/desktop tweak.
+
+### Increment C — Release source-copy race (prototype only)
+
+File: `macubuntu/features/celina/celina_pkg/release_prepare.py` (**still
+unintegrated/default-off prototype — do not use on a real installation**).
+
+- `_copy_directory_contents` captures the visible entry list before
+  copying and re-lists after; any added/removed visible entry raises
+  `ValueError("Source directory changed during copying")` before READY.
+  This catches the reproduced fixture (`test_new_source_entry_during_copy_prevents_ready`
+  in `test_phase1_release_source_safety.py`), where metadata alone missed
+  the new entry. Entries added *after* the final re-listing are still not
+  detected — this narrows, not closes, the race; it is not an atomic snapshot.
+- **Verification pending on Linux:** this code uses `dir_fd`/`O_NOFOLLOW`
+  and `/proc/self/fd`, so it cannot run on Windows (collection fails there).
+  Only `py_compile` was verified in the Windows sessions. First job on
+  Linux: run `test_phase1_release_source_safety.py` +
+  `test_phase1_release_prepare.py` and record results here.
+
+## Verification evidence (exact scope of each claim)
+
+All runs below used fake servers/objects only — no real model, server,
+network service, hardware, installer execution, live data, or commit.
+
+| Run | Environment | Result | Log |
+|---|---|---|---|
+| Gear 0.5 + embed RED | Windows, Py 3.12.10, pytest 9.0.3 | gear05 19F/2P; embed 4F | (session output; see progress) |
+| Combined relevant suite (increments A+B) | Windows host, same | **326 passed, 1 skipped**, 3 warnings | `../Work_Notes/phase1-gear05-gear0-win-green.log` |
+| Combined suite after latch (A+B+latch) | Windows host, same | **331 passed, 1 skipped**, 3 warnings | `../Work_Notes/phase1-gear05-latch-win-green.log` |
+| Combined suite after latch visibility (D) | Windows host, same | **332 passed, 1 skipped**, 3 warnings | `../Work_Notes/phase1-status-visibility-win-green.log` |
+| Release source safety (increment C) | Windows | collection error (Linux-only APIs); `py_compile` OK | — pending Linux run |
+
+The 1 skip is an opt-in real-model test. The combined suite is:
+lifecycle, gear05 short/json/tool/synthesis, gear0 embed + rerank fallback,
+cleanup routing, dispatch RAM validation/observation, model sleep
+observation, meta-orchestrator, dispatch RAM (full file list is in the log
+header command in `PHASE_1_PROGRESS.md`).
+
+**Windows quirk:** protected `config.py` imports POSIX-only
+`fcntl`/`pwd`/`os.getuid`, so standalone Linux-targeted test files fail to
+import on Windows. The embed-fallback test installs a loud test-only shim
+(raises if `flock` is ever exercised; inert on Linux) — running that file
+first in a combined invocation lets `router`/`gear0` import on Windows.
+Standalone on Windows, `test_phase1_gear05_lifecycle.py` = 19 passed +
+2 skipped (escalation cases); with the shim carrier they pass.
+
+**Proper Linux verification (do this next):** disposable copy/home,
+`HOME`/XDG redirected (see `macubuntu/tests/conftest.py`), e.g.
+`python3 -m pytest macubuntu/tests/test_phase1_release_source_safety.py macubuntu/tests/test_phase1_release_prepare.py macubuntu/tests/test_phase1_gear05_lifecycle.py macubuntu/tests/test_phase1_gear0_embed_fallback.py -o addopts='' -p no:cacheprovider -q`
+with CI deps from `macubuntu/tools/requirements-ci.txt`, then the broader
+selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
+(socket-dependent cases etc.) honestly; never merge counts across runs.
+
+## What is NOT done — remaining Phase 1 backlog (priority order)
+
+1. **Linux verification of increments A–C** (above), then broader selected
+   regression on Linux. *Blocker: needs a Linux host/CI — none used yet for
+   these increments.* Also still missing everywhere in Phase 1: exact-candidate
+   full CI, VM/hardware checks, signed artifacts (G10–G12, G14, G16).
+2. **Gear 0.5 residuals:** endpoint-to-child binding is only a
+   basename/path assertion (needs a mechanism the pinned server actually
+   supports); latch is now visible in `gear05_status()` but recovery is
+   still manual (`clear_cleanup_latch()` call, no UI/CLI); other
+   `_run_inner` micro/smolLM paths untouched; real pinned-server
+   load/sleep/wake/crash evidence missing (G01, G08).
+3. **Gear 0 stored-vector compatibility (G13):** design + approve a
+   versioned rebuild/rollback for unversioned L1 vectors (mixed ONNX-era
+   and fallback rows) *before* any storage change. Tokenizer verification
+   against a real Bekko artifact is still outstanding.
+4. **Release/admission (Workstream C, G02–G03):** increment C narrows the
+   source race in an unintegrated prototype only. Still open: complete
+   writer/child/service inventory, durable admission + crash recovery,
+   recoverable installer transaction across app+venv+units+services+data.
+   Prototypes/models exist (`writer_gate.py`, `maintenance_simulator.py`,
+   admission design docs) — none is integrated enforcement.
+5. **Data recovery (Workstream D, G04–G05):** apply paths intentionally
+   remain disabled/fail-closed. Ownership map, authenticated backups,
+   tested restores/migrations on disposable datasets still required.
+6. **Security/supply chain (Workstream E, G06–G07):** keep broker/approval
+   fail-closed; `models/pins.proposed.json` (32 BLOCKED, null hashes) still
+   needs trusted provenance before any download/use. Independent review
+   outstanding.
+7. **Feature/Connect/performance (later workstreams):** read-only
+   inventory/planning only; do not enable by default or expand first-release
+   scope without owner decisions (owners still unassigned).
+
+## Rules for the next agent
+
+- Small, safety-first, test-first increments; reproduce before fixing;
+  rerun focused + broader tests; record failures/exclusions, not just passes.
+- Ask the user before: protected/sensitive-file edits, pin/hash changes,
+  installs, network, real models/data, migration/deletion, hardware/VM
+  tests, commits/pushes/merges/deployment. Prior approvals do not carry over.
+- Never present mocks/fixtures as real inference, voice, service or
+  recovery behavior; never invent hashes, licenses, benchmarks or results.
+- Update this file, `PHASE_1_PROGRESS.md`, the relevant findings/design
+  doc, and `PRODUCTION_READINESS.md` after each increment. A gate moves
+  only with evidence on one exact candidate SHA + sign-off.
+
+## Update log
+
+| Date | Agent session | Completed | Evidence |
+|---|---|---|---|
+| 2026-12-09 | (this series) | Increments A+B (Gear 0.5 owned lifecycle, Gear 0 embed fallback) | 326 passed, 1 skipped (Windows fixtures) |
+| 2026-12-09 | (this series) | Increment C (release copy re-list check) + Gear 0.5 persistent latch; this handoff file created | 331 passed, 1 skipped (Windows fixtures); release fix compile-only, Linux run pending |
+| 2026-12-09 | (this series) | Increment D (latch in `gear05_status`), E (vector rebuild plan doc), F (feature matrix v1) | 332 passed, 1 skipped (Windows fixtures); E/F are documents, no storage/default changes |
+| 2026-12-09 | (this series) | User directed: commit all Phase 1 changes directly to local `main` (no separate branches, no push). Entire dirty tree committed onto `main` | See git log on `main` for the commit SHA; verify with `git status` (clean) + focused tests |
+
+Working-tree SHA-256 at last update (not a candidate): `gear05.py`
+`b7caf76d934631139db43900662db32c190e520ad7bb09a0016da4d45f1edcb1`,
+`release_prepare.py`
+`3c58a8b9e6196b2dc3b5dbc695248ea223646fef5283372f4e88be495ffb479b`;
+protected pins verified 6/6 at that time.

@@ -1,4 +1,54 @@
-# Handoff — Current Branch `arena/8702795e-rayanos` (from `f8c724b` / `0f676a1`, docs-only from `0f676a1`)
+# Current workspace note and productionization rule
+
+**Start with [`../PHASE1_AGENT_HANDOFF.md`](../PHASE1_AGENT_HANDOFF.md)** — it
+records exactly what Phase 1 work is done (including the Gear 0.5 owned
+lifecycle + cleanup latch, Gear 0 embed fallback, and release-copy re-list
+check), the evidence scope of each run, and the prioritized remaining
+backlog. Update it after every increment.
+
+**Active local project:** `/home/user/RayanOS`, branch `local/phase1-foundation`,
+base HEAD `cbcac8341e8e0b751087ee135ec37735e6c4942b`, with substantial
+uncommitted changes. The base SHA does not identify the working tree or a
+release candidate. The older branch, SHAs, CI claims and actions below are
+historical handoff material, not current verification. Read
+[PRODUCTION_READINESS.md](../PRODUCTION_READINESS.md), the
+[Phase 1 feature-productionization backlog](PHASE1_FEATURE_PRODUCTIONIZATION_BACKLOG.md),
+[master implementation plan](RAYANOS_MASTER_IMPLEMENTATION_PLAN.md),
+[Rayan Connect backlog](PHASE1_RAYAN_CONNECT_BACKLOG.md), and
+[root agent instructions](../AGENTS.md) for current guardrails. Production
+remains NO-GO; the Phase 1 safety foundation is incomplete.
+
+## Current messaging/clipboard mitigation
+
+`tools/` is L7-sensitive. After the initial protected-path oversight and
+reversal, the user explicitly approved the scoped compose/clipboard fix and it
+was applied. Selected offline tests passed 112 focused and 302 broader, not
+real integration or full CI. Nonempty compose now requires a successful copy
+command; zero exit does not prove clipboard state, and detached launch does not
+prove draft or delivery. The broker remains fail-closed. See
+[progress](../../Work_Notes/PHASE_1_PROGRESS.md) for the incident, hashes,
+fixture failure and evidence. Approval does not extend to other sensitive edits.
+
+## RayanOS productionization rule
+
+Do not enable, promote or describe a feature as production-ready merely because
+code, a registry entry, a model manifest or documentation exists. Before
+promotion: (1) trace the actual runtime entry and authoritative configuration;
+(2) verify the intended production path without mocks or placeholders;
+(3) verify dependencies, hardware, RAM, security and permissions; (4) test
+success, failure, missing dependencies and recovery; (5) review clean-install
+defaults; (6) provide reproducible evidence on the exact candidate commit and
+artifacts; (7) update the feature matrix when established, release readiness and
+user-facing status; and (8) preserve safe rollback and disable paths. Mocks can
+support tests but must not be presented as real speech or inference. Missing
+evidence means **NOT VERIFIED**; never invent results or compatibility. Keep
+experimental/Tier B features isolated from default installation unless an
+explicit promotion review approves a change. Optional production-grade features
+may remain default-off.
+
+---
+
+# Historical handoff — Branch `arena/8702795e-rayanos` (from `f8c724b` / `0f676a1`, docs-only from `0f676a1`)
 
 **Branch:** `arena/8702795e-rayanos` (branched from `f8c724bd8ba4e95b35bdd34e0e4510a340938ed1` on `main`, now from `0f676a1` `0f676a11c3a46d270902efabf9c9bd748ce17604`)
 **Base SHA pushed from:** `0f676a1` (merge PR #144 `8c5ec53` onto `538d060` → `0f676a1`; history `f358166` → `20c35f4` → `dc96d52` → `11e7d0f` → `4d5db36` → `3efc0a7` → `49a6175` → `538d060` → `0f676a1`)

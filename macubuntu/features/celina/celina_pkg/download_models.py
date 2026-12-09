@@ -1,13 +1,12 @@
-"""Download + verify the Gear 0 decision-layer models into repo-root models/.
+"""Download selected models to the configured or layout-derived directory.
 
 Usage: python -m celina_pkg.download_models [--models-dir PATH]
 
-Each file is fetched from its upstream Hugging Face URL, then verified:
-file size must be > 0 and the SHA-256 is computed and recorded in
-models/SHA256SUMS.gear0. When a manifest entry carries a pinned sha256,
-a mismatch aborts (fail-closed). If a URL is dead, the nearest available
-variant should be substituted in MANIFEST and the substitution logged in
-HANDOFF_AGENT2.md (see "Substituted model URLs").
+The CLI path overrides CELINA_MODELS_DIR, which overrides the layout-derived
+models/ default. Downloads require nonempty, format-checked files and record
+SHA-256 values in SHA256SUMS.gear0. Pinned digests are checked; unpinned
+entries require explicit opt-in and their recorded hash does not authenticate
+their origin. Model URLs and runtime compatibility require separate review.
 """
 
 from __future__ import annotations
@@ -664,7 +663,10 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Download + verify Gear 0 models.")
     ap.add_argument(
         "--models-dir",
-        default=str(Path(__file__).resolve().parents[4] / "models"),
+        default=os.environ.get(
+            "CELINA_MODELS_DIR", str(Path(__file__).resolve().parents[4] / "models")
+        ),
+        help="Model directory; overrides CELINA_MODELS_DIR and the layout-derived default.",
     )
     ap.add_argument(
         "--all",

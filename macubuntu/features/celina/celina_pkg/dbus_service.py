@@ -379,6 +379,28 @@ class CelinaDBusBackend:
         return json.dumps({"ok": True, **mcp_loader.get_mcp_loader().status()}, sort_keys=True)
 
 
+def _with_daemon_writer_lease(daemon):
+    """Enroll only the D-Bus loop; other writers can still bypass this gate."""
+    from functools import wraps
+
+    @wraps(daemon)
+    def guarded(*args, **kwargs):
+        from contextlib import ExitStack
+
+        import celina_pkg.writer_gate as writer_gate
+
+        with ExitStack() as stack:
+            try:
+                stack.enter_context(writer_gate.writer_lease(config.BASE_DIR))
+            except (writer_gate.WriterGateBusy, OSError, ValueError) as exc:
+                print(f"[celina.dbus] writer gate unavailable: {exc}", file=sys.stderr)
+                return 1
+            return daemon(*args, **kwargs)
+
+    return guarded
+
+
+@_with_daemon_writer_lease
 def run_dbus_daemon(role: str = "control") -> int:
     """Hosts org.macubuntu.Celina & org.macubuntu.Celina.Autonomy on session D-Bus.
 

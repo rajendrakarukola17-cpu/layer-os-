@@ -248,6 +248,7 @@ class _FakeServer:
         self.unloaded = False
         self.health_calls = 0
         self.wake_calls = 0
+        self.start_calls = 0
         self._healthy = True
         _FakeServer.instances.append(self)
 
@@ -260,12 +261,26 @@ class _FakeServer:
         self._healthy = True
         return True
 
+    # Owned-per-request lifecycle surface (Phase 1): Gear 0.5 must start its
+    # own server, verify the served model, and confirm unload() -> True.
+    def start_ready(self, _path):
+        self.start_calls += 1
+        self._healthy = True
+
+    def running(self):
+        return self._healthy
+
+    def served_model(self):
+        model_path = str(self.init_kwargs.get("model_path", ""))
+        return model_path.replace("\\", "/").rsplit("/", 1)[-1] or None
+
     def chat(self, messages, **kwargs):
         self.chat_calls.append(kwargs)
         return {"choices": [{"message": {"content": "the answer"}}]}
 
     def unload(self):
         self.unloaded = True
+        return True
 
 
 @pytest.fixture()
@@ -315,9 +330,14 @@ class TestKeepAliveForwarding:
         gear05._llama_generate(reasoning_model, "p", {"keep_alive": 0})
         assert _FakeServer.instances[-1].unloaded is True
 
-    def test_keep_alive_positive_does_not_unload(self, reasoning_model):
+    def test_keep_alive_positive_still_unloads_owned_process(self, reasoning_model):
+        """Owned-per-request: the process is always terminated after the answer.
+
+        keep_alive remains a forwarded hint to the server; it no longer
+        determines whether Gear 0.5 cleans up its own process.
+        """
         gear05._llama_generate(reasoning_model, "p", {"keep_alive": 60})
-        assert _FakeServer.instances[-1].unloaded is False
+        assert _FakeServer.instances[-1].unloaded is True
 
     def test_retry_reasoning_reports_what_it_did(self, reasoning_model):
         resp = gear05.retry_reasoning("why")
@@ -327,14 +347,15 @@ class TestKeepAliveForwarding:
 
 
 class TestServerReadiness:
-    def test_healthy_server_is_not_woken(self, reasoning_model):
-        """No point starting a process that is already answering."""
+    def test_owned_server_is_started_not_trusted_via_health(self, reasoning_model):
+        """A healthy endpoint is not proof of ownership or identity."""
         gear05._llama_generate(reasoning_model, "p", {"keep_alive": 0})
         server = _FakeServer.instances[-1]
-        assert server.health_calls >= 1, "health() was never probed"
-        assert server.wake_calls == 0
+        assert server.start_calls == 1, "owned server was never started"
+        assert server.wake_calls == 0, "wake() of an unverified endpoint must not be used"
+        assert server.unloaded is True
 
-    def test_cold_server_is_woken_before_chat(self, reasoning_model, monkeypatch):
+    def test_cold_server_is_started_before_chat(self, reasoning_model, monkeypatch):
         class ColdServer(_FakeServer):
             def __init__(self, **kwargs):
                 super().__init__(**kwargs)
@@ -343,16 +364,14 @@ class TestServerReadiness:
         monkeypatch.setattr("celina_pkg.llama_server.LlamaServer", ColdServer)
         gear05._llama_generate(reasoning_model, "p", {"keep_alive": 0})
         server = ColdServer.instances[-1]
-        assert server.wake_calls >= 1, "an unhealthy server was never woken"
+        assert server.start_calls >= 1, "a cold server was never started"
+        assert server.chat_calls, "chat() never ran after start"
 
     def test_unreachable_server_fails_closed(self, reasoning_model, monkeypatch):
-        """No server -> honest model_unavailable, never a fabricated answer."""
+        """No owned server -> honest model_unavailable, never a fabricated answer."""
         class DeadServer(_FakeServer):
-            def health(self):
-                return False
-
-            def wake(self):
-                return False
+            def start_ready(self, _path):
+                raise RuntimeError("llama-server never became reachable")
 
         monkeypatch.setattr("celina_pkg.llama_server.LlamaServer", DeadServer)
         resp = gear05.retry_reasoning("why")

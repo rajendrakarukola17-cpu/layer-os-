@@ -1,14 +1,19 @@
 # `macubuntu` Updates & Patches (`updates/`)
 
-All updates are **100% cumulative** and synced directly into the main `macubuntu/` workspace. Only the latest cumulative bundle (`latest-update.tar.gz`) is shipped.
+> **Legacy standalone bundle disabled.** `tools/build-update-patch.sh` no
+> longer builds a `latest-update.tar.gz`, and `updates/apply-update.sh` refuses
+> apply, cleanup, rollback, model upgrade and dry-run operations. This is an
+> intentional compatibility break pending a coordinated, reviewed upgrade
+> and recovery mechanism; there is no replacement in this document.
+> Previously downloaded or extracted bundles contain their own older scripts
+> and are **not** disabled by updating this source tree. Do not run them or
+> rely on their old cleanup, rollback, checksum or success messages. Preserve
+> any existing archives and data for review rather than deleting them. The
+> historical entries below describe older behavior, not current instructions.
 
-### How to install the latest update (`latest-update.tar.gz`)
-
-```bash
-rm -rf ~/macubuntu-patch && mkdir -p ~/macubuntu-patch
-tar -xzf ~/Downloads/latest-update.tar.gz -C ~/macubuntu-patch --strip-components=1
-cd ~/macubuntu-patch && chmod +x apply-update.sh && ./apply-update.sh --cleanup
-```
+The separate signed `.mubundle` tooling is not modified by this change; this
+does not establish that its installation or rollback is safe or complete. See
+the current root README for upgrade limitations.
 
 ## Update 19 (`update-19.tar.gz`) — Gear 0 Hardening: Zero-Token Reflex Expansion + Rust Token Speed
 

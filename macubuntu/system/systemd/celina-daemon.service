@@ -6,10 +6,9 @@ PartOf=graphical-session.target
 
 [Service]
 Type=simple
-ExecStart=%h/.local/share/celina/venv/bin/python3 -m celina_pkg.dbus_service --daemon
+ExecStart=%h/.local/bin/celina-dbus --daemon
 Restart=on-failure
 RestartSec=3
-Environment=PYTHONPATH=%h/.local/share/celina/app:/usr/share/macubuntu/features/celina
 
 # Kernel-enforced unprivileged hardening verified live on Ubuntu 26.04 --user systemd
 NoNewPrivileges=true

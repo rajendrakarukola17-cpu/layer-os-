@@ -4,10 +4,10 @@
   "package": "celina_pkg",
   "root": "features/celina/celina_pkg",
   "counts": {
-    "total": 287,
-    "core": 37,
+    "total": 292,
+    "core": 38,
     "optional": 136,
-    "experimental": 114
+    "experimental": 118
   },
   "core_roots": [
     "celina_pkg.dbus_service",
@@ -22,12 +22,16 @@
     "celina_pkg.planner",
     "celina_pkg.learning",
     "celina_pkg.plugins",
-    "celina_pkg.artemis_bridge"
+    "celina_pkg.artemis_bridge",
+    "celina_pkg.release_prepare",
+    "celina_pkg.release_switch",
+    "celina_pkg.release_launch",
+    "celina_pkg.maintenance_simulator"
   ],
   "modules": {
     "celina_pkg": {
       "class": "core",
-      "inbound": 103
+      "inbound": 105
     },
     "celina_pkg.__main__": {
       "class": "optional",
@@ -521,6 +525,10 @@
       "class": "optional",
       "inbound": 2
     },
+    "celina_pkg.maintenance_simulator": {
+      "class": "experimental",
+      "inbound": 0
+    },
     "celina_pkg.mcp": {
       "class": "optional",
       "inbound": 0
@@ -715,6 +723,18 @@
     },
     "celina_pkg.registry": {
       "class": "optional",
+      "inbound": 0
+    },
+    "celina_pkg.release_launch": {
+      "class": "experimental",
+      "inbound": 0
+    },
+    "celina_pkg.release_prepare": {
+      "class": "experimental",
+      "inbound": 0
+    },
+    "celina_pkg.release_switch": {
+      "class": "experimental",
       "inbound": 0
     },
     "celina_pkg.request_telemetry": {
@@ -1168,6 +1188,10 @@
     "celina_pkg.world_model": {
       "class": "core",
       "inbound": 3
+    },
+    "celina_pkg.writer_gate": {
+      "class": "core",
+      "inbound": 2
     },
     "celina_pkg.writing_tools": {
       "class": "optional",

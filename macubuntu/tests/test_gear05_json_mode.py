@@ -28,6 +28,18 @@ class TestLlamaPayload:
             def __init__(self, **_kw):
                 pass
 
+            def start_ready(self, _path):
+                pass
+
+            def running(self):
+                return True
+
+            def served_model(self):
+                return "x.gguf"
+
+            def unload(self):
+                return True
+
             def chat(self, messages, **kwargs):
                 sent["messages"] = messages
                 sent["kwargs"] = kwargs
@@ -45,6 +57,18 @@ class TestLlamaPayload:
             def __init__(self, **_kw):
                 pass
 
+            def start_ready(self, _path):
+                pass
+
+            def running(self):
+                return True
+
+            def served_model(self):
+                return "x.gguf"
+
+            def unload(self):
+                return True
+
             def chat(self, messages, **kwargs):
                 sent["kwargs"] = kwargs
                 return {"choices": [{"message": {"content": "ok"}}]}
@@ -59,6 +83,18 @@ class TestLlamaPayload:
         class FakeServer:
             def __init__(self, **_kw):
                 pass
+
+            def start_ready(self, _path):
+                pass
+
+            def running(self):
+                return True
+
+            def served_model(self):
+                return "x.gguf"
+
+            def unload(self):
+                return True
 
             def chat(self, messages, **kwargs):
                 sent["kwargs"] = kwargs

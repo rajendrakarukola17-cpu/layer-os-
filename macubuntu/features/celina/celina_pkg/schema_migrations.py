@@ -27,8 +27,9 @@ Downgrade is refused, not attempted
 If a database reports a version newer than this build knows, a newer Celina
 wrote it. This module raises instead of guessing: continuing would either drop
 a column the new code needs or write rows in a shape the new code cannot read.
-The recovery path is a checkpoint restore (``gear0_storage.restore_checkpoint``),
-which is tested separately.
+The legacy ``gear0_storage.restore_checkpoint`` API is disabled because it
+cannot coordinate writers or safely restore all stores. Use a compatible Celina
+version or a separately reviewed stopped-writer recovery from verified backups.
 
 Usage
 -----
@@ -51,7 +52,8 @@ class SchemaTooNewError(RuntimeError):
         super().__init__(
             f"'{db_name}' is at schema version {found}, but this build only knows up to "
             f"{latest}. Refusing to open it: a newer Celina wrote this database. "
-            f"Restore a checkpoint from before that upgrade, or upgrade Celina."
+            f"Use a compatible Celina version or arrange a reviewed offline recovery; "
+            f"the legacy checkpoint restore API is disabled."
         )
         self.db_name = db_name
         self.found = found

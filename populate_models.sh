@@ -21,6 +21,6 @@ if [[ $# -eq 0 ]]; then
 else
   python3 -m celina_pkg.download_models "$@"
 fi
-echo "Models populated in models/. Restart Celina."
-echo "Backends activate automatically on next start where real model files exist;"
-echo "check 'python3 -m celina_pkg.control doctor' for real vs fallback status."
+echo "Model downloader finished; the destination may be set by --models-dir or CELINA_MODELS_DIR."
+echo "Model presence alone does not prove provenance or runtime readiness."
+echo "Check model integrity and runtime compatibility before relying on a backend."

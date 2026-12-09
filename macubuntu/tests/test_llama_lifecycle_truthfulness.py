@@ -691,8 +691,8 @@ class TestRamArithmeticUsesOnlyFreedMemory:
         )
         assert result.reason == dispatch.REASON_INSUFFICIENT_RAM, result.reason
 
-    def test_successful_sleep_does_count_the_brain_as_freed(self, tmp_path):
-        """The fix must not disable the reclaim it is protecting."""
+    def test_successful_sleep_with_sufficient_measured_ram_can_dispatch(self, tmp_path):
+        """A sleep confirmation plus a sufficient observation can admit dispatch."""
         from celina_pkg import dispatch
 
         class GoodSleepBrain:
@@ -722,11 +722,12 @@ class TestRamArithmeticUsesOnlyFreedMemory:
             available_ram_gb=3.0,
             models_root=self._models(tmp_path),
             candidates=[self._candidate()],
+            measure_available_ram=lambda: 8.1,
             runner=lambda spec, briefing: "done",
         )
 
         assert "load(specialist)" in result.actions, (
-            f"3.0 GB + 5.1 GB freed = 8.1 GB should fit a 6 GB specialist; actions={result.actions}"
+            f"measured 8.1 GB should fit a 6 GB specialist; actions={result.actions}"
         )
 
 
@@ -1059,8 +1060,7 @@ class TestUnknownIsNotConfirmed:
         result = server.sleep()
 
         assert result is False, (
-            "sleep() reported success while /props could not confirm the state; "
-            "dispatch counts ram_footprint_gb on the strength of this bool"
+            "sleep() reported success while /props could not confirm the state"
         )
         assert server._sleeping is False
         assert server.state == "ready"

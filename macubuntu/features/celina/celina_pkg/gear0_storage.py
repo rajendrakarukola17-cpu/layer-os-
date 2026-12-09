@@ -1,26 +1,30 @@
 """Celina AI (Celly) - Gear 0 Common Storage (Update 19)
 
 Shared storage backend for Ollama and Edge0-35B-A3B.
-Switching between backends causes ZERO data loss — all models, contexts,
-checkpoints, and conversation history live in one unified directory tree.
+The checkpoint functions cover a defined list of files, not every Celina data
+store; they are not a coordinated cross-database backup or safe live restore.
 
 Layout:
   ~/.celina/storage/
     backends/ollama/    -> Ollama-specific models, contexts, checkpoints
     backends/edge0/     -> Edge0-35B-A3B-specific models, contexts, checkpoints
     shared/             -> Cross-backend shared data (conversations, facts, goals)
-    migration/          -> Atomic migration scripts for backend switches
-    checkpoints/        -> Pre-switch snapshots for instant rollback
+    migration/          -> Backend-switch migration resources
+    checkpoints/        -> Selected-file snapshots (not a complete backup)
 """
 
 from __future__ import annotations
 
 import fcntl
 import json
+import logging
 import os
+import re
 import shutil
 import sqlite3
+import tempfile
 import time
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -53,15 +57,15 @@ def _acquire_storage_lock():
     which could corrupt databases or create inconsistent state.
     """
     STORAGE_ROOT.mkdir(parents=True, exist_ok=True)
-    lock_fd = open(_STORAGE_LOCK_FILE, "w")
+    # This is an advisory lock for cooperating initializers, not a lock on
+    # database writers or a service-stop mechanism. Keep the handle open until
+    # initialization ends, and do not continue if flock itself fails.
+    lock_fd = open(_STORAGE_LOCK_FILE, "a")
     try:
-        fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except (BlockingIOError, OSError):
-        # Another process holds the lock — wait briefly then proceed
-        try:
-            fcntl.flock(lock_fd, fcntl.LOCK_EX)
-        except OSError:
-            pass
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+    except BaseException:
+        lock_fd.close()
+        raise
     return lock_fd
 
 
@@ -102,27 +106,53 @@ def _shared_conn() -> sqlite3.Connection:
 
 
 def get_backend_state() -> dict[str, Any]:
-    """Read current backend state (active backend, last switch, etc.)."""
+    """Read state, returning defaults only when the file is absent.
+
+    Invalid data or a read error must not silently masquerade as a valid
+    default. Callers can inspect/preserve the existing file before recovery.
+    """
     try:
-        if BACKEND_STATE_FILE.exists():
-            return json.loads(BACKEND_STATE_FILE.read_text())
-    except Exception:
-        pass
-    return {
-        "active_backend": "ollama",
-        "last_switch": None,
-        "switch_count": 0,
-        "data_preserved": True,
-    }
+        text = BACKEND_STATE_FILE.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {
+            "active_backend": "ollama",
+            "last_switch": None,
+            "switch_count": 0,
+            "data_preserved": True,
+        }
+    state = json.loads(text)
+    if not isinstance(state, dict):
+        raise ValueError("backend state must be a JSON object")
+    return state
 
 
 def set_backend_state(state: dict[str, Any]) -> None:
-    """Persist backend state."""
+    """Replace backend state atomically per file; propagate write failures.
+
+    The temporary file is private and on the same filesystem. This does not
+    coordinate state updates across all writers or guarantee power-loss recovery.
+    """
+    if not isinstance(state, dict):
+        raise ValueError("backend state must be a JSON object")
+    payload = json.dumps(state, indent=2)
+    SHARED_DIR.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(
+        prefix=f".{BACKEND_STATE_FILE.name}.", suffix=".tmp", dir=BACKEND_STATE_FILE.parent
+    )
+    temp_path = Path(name)
     try:
-        SHARED_DIR.mkdir(parents=True, exist_ok=True)
-        BACKEND_STATE_FILE.write_text(json.dumps(state, indent=2))
-    except Exception:
-        pass
+        handle = os.fdopen(fd, "w", encoding="utf-8")
+        fd = -1  # The file object owns the descriptor after fdopen succeeds.
+        with handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp_path, BACKEND_STATE_FILE)
+    except BaseException:
+        if fd >= 0:
+            os.close(fd)
+        temp_path.unlink(missing_ok=True)
+        raise
 
 
 def initialize_storage() -> None:
@@ -131,10 +161,10 @@ def initialize_storage() -> None:
     Uses an exclusive file lock to prevent startup races when multiple processes
     initialize storage simultaneously.
     """
-    _acquire_storage_lock()
-    ensure_storage_layout()
-    if not BACKEND_STATE_FILE.exists():
-        set_backend_state(get_backend_state())
+    with _acquire_storage_lock():
+        ensure_storage_layout()
+        if not BACKEND_STATE_FILE.exists():
+            set_backend_state(get_backend_state())
 
 
 def record_backend_switch(
@@ -154,11 +184,11 @@ def record_backend_switch(
 
 
 # ---------------------------------------------------------------------------
-# Atomic checkpoint (pre-switch snapshot for instant rollback)
+# Limited checkpoint: per-database snapshots plus selected files
 # ---------------------------------------------------------------------------
 
-# All data files that must be checkpointed/restored for zero data loss.
-# Covers both the shared storage root and legacy ~/.celina/ root.
+# Explicit shared-root file list; this does not cover every data owner or the
+# separate legacy roots. Snapshots are not coordinated across writers/files.
 _CHECKPOINT_DB_FILES = [
     (SHARED_DIR / "celina_shared.db", "celina_shared.db"),
     (SHARED_DIR / "habits.db", "habits.db"),
@@ -182,66 +212,74 @@ _CHECKPOINT_LOG_FILES = [
     (SHARED_DIR / "gear0_misses.log", "gear0_misses.log"),
 ]
 
+# Limit busy/retry loops; filesystem stalls or a stuck OS cannot be bounded here.
+_CHECKPOINT_BACKUP_TIMEOUT_SEC = 10.0
+
 
 def _snapshot_db(src: Path, dst: Path) -> None:
     """Create a consistent snapshot of a live SQLite database using the
     sqlite3.backup() API. This avoids corrupt snapshots from copying a
     live WAL-mode database file directly.
     """
-    if not src.exists():
-        return
-    src_conn = sqlite3.connect(str(src))
-    dst_conn = sqlite3.connect(str(dst))
-    try:
-        src_conn.backup(dst_conn)
-    finally:
-        dst_conn.close()
-        src_conn.close()
+    # Open read-only so a source deleted after enumeration cannot silently be
+    # recreated as an empty database. Path.as_uri quotes spaces and special chars.
+    # SQLite can retry indefinitely when another connection holds an exclusive
+    # lock. A progress callback bounds those ordinary busy/retry cycles.
+    deadline = time.monotonic() + _CHECKPOINT_BACKUP_TIMEOUT_SEC
 
+    def progress(_status: int, _remaining: int, _total: int) -> None:
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"SQLite checkpoint timed out for {src.name}")
 
-def _restore_db(src: Path, dst: Path) -> None:
-    """Restore a database from a checkpoint backup."""
-    if not src.exists():
-        return
-    shutil.copy2(str(src), str(dst))
+    with closing(
+        sqlite3.connect(src.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.05)
+    ) as src_conn:
+        with closing(sqlite3.connect(str(dst), timeout=0.05)) as dst_conn:
+            src_conn.backup(dst_conn, pages=128, progress=progress, sleep=0.05)
 
 
 def create_checkpoint(label: str = "pre_switch") -> str:
-    """Create a full snapshot of all Celina data before a backend switch.
-    Returns the checkpoint directory path.
+    """Snapshot selected files and return the new checkpoint directory.
 
-    Uses sqlite3.backup() for live databases to produce consistent snapshots,
-    never shutil.copy2 on a live WAL-mode DB (which can corrupt the copy).
+    SQLite backup produces a consistent snapshot per database, not a single
+    point-in-time snapshot across files. Missing sources are omitted. A manifest
+    is published only after all selected copies succeed; an interrupted process
+    can leave an unlisted, incomplete directory requiring manual cleanup.
     """
+    if not isinstance(label, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", label):
+        raise ValueError(
+            "checkpoint label must be 1-64 ASCII letters, digits, underscores or hyphens"
+        )
     ensure_storage_layout()
     ts = int(time.time())
-    cp_dir = CHECKPOINTS_DIR / f"{label}_{ts}"
-    cp_dir.mkdir(parents=True, exist_ok=True)
+    cp_dir = Path(tempfile.mkdtemp(prefix=f"{label}_{ts}_", dir=CHECKPOINTS_DIR))
+    try:
+        copied: list[str] = []
+        for src_path, name in _CHECKPOINT_DB_FILES:
+            if src_path.exists():
+                _snapshot_db(src_path, cp_dir / name)
+                copied.append(name)
 
-    copied: list[str] = []
+        for src_path, name in _CHECKPOINT_JSON_FILES + _CHECKPOINT_LOG_FILES:
+            if src_path.exists():
+                shutil.copy2(str(src_path), str(cp_dir / name))
+                copied.append(name)
 
-    # Snapshot all databases with sqlite3.backup() (consistent, non-corrupting)
-    for src_path, name in _CHECKPOINT_DB_FILES:
-        if src_path.exists():
-            _snapshot_db(src_path, cp_dir / name)
-            copied.append(name)
-
-    # Copy JSON and log files
-    for src_path, name in _CHECKPOINT_JSON_FILES + _CHECKPOINT_LOG_FILES:
-        if src_path.exists():
-            shutil.copy2(str(src_path), str(cp_dir / name))
-            copied.append(name)
-
-    # Write checkpoint manifest
-    manifest = {
-        "label": label,
-        "timestamp": ts,
-        "iso_ts": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts)),
-        "files": copied,
-        "storage_root": str(STORAGE_ROOT),
-    }
-    (cp_dir / "manifest.json").write_text(json.dumps(manifest, indent=2))
-
+        manifest = {
+            "label": label,
+            "timestamp": ts,
+            "iso_ts": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts)),
+            "files": copied,
+            "storage_root": str(STORAGE_ROOT),
+        }
+        manifest_tmp = cp_dir / ".manifest.tmp"
+        manifest_tmp.write_text(json.dumps(manifest, indent=2))
+        os.replace(manifest_tmp, cp_dir / "manifest.json")
+    except BaseException:
+        # On ordinary failures, discard this newly created directory only.
+        # If cleanup itself fails, the directory has no published manifest.
+        shutil.rmtree(cp_dir, ignore_errors=True)
+        raise
     return str(cp_dir)
 
 
@@ -263,39 +301,21 @@ def list_checkpoints() -> list[dict[str, Any]]:
 
 
 def restore_checkpoint(cp_path: str) -> bool:
-    """Restore all Celina data from a checkpoint. Returns True on success.
+    """Fail closed until a coordinated, independently reviewed restore exists.
 
-    Restores databases, JSON files, and log files from the checkpoint.
-    Missing files in the checkpoint are skipped (partial restore is safe).
+    The former implementation overwrote live SQLite databases without stopping
+    writers, handling sidecars, validating snapshots, or rolling back partial
+    multi-file restores. It also skipped missing files and returned success.
+    This API now returns False without reading or changing the checkpoint or
+    destinations. It is an intentional compatibility break for safety; there
+    is no flag to bypass it. Checkpoint creation remains available, but its
+    selected files do not constitute a complete Celina backup.
     """
-    try:
-        cp = Path(cp_path)
-        if not cp.exists():
-            return False
-
-        manifest_file = cp / "manifest.json"
-        if manifest_file.exists():
-            try:
-                json.loads(manifest_file.read_text())
-            except Exception:
-                pass
-
-        # Restore databases
-        for src_path, name in _CHECKPOINT_DB_FILES:
-            db_bak = cp / name
-            if db_bak.exists():
-                _restore_db(db_bak, src_path.parent / name)
-
-        # Restore JSON and log files
-        all_file_specs = _CHECKPOINT_JSON_FILES + _CHECKPOINT_LOG_FILES
-        for src_path, name in all_file_specs:
-            bak = cp / name
-            if bak.exists():
-                shutil.copy2(str(bak), str(src_path))
-
-        return True
-    except Exception:
-        return False
+    logging.getLogger(__name__).error(
+        "Checkpoint restore is disabled: writer coordination, snapshot validation, "
+        "and safe recovery are not implemented. No files were changed."
+    )
+    return False
 
 
 # Backend-agnostic data access (never lost on switch)

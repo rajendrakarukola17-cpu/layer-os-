@@ -22,8 +22,10 @@ def test_tools_live_only_in_canonical_package():
 def test_web_watch_service_targets_source_module_path():
     service = (ROOT / "system/systemd/celina-web-watch@.service").read_text()
     expected = "/home/%i/.local/share/celina/app/celina_pkg/tools/web_watch.py"
-    assert "ExecStart=/home/%i/.local/share/celina/venv/bin/python3 -m celina_pkg.tools.web_watch --run-once" in service
-    assert "Environment=PYTHONPATH=/home/%i/.local/share/celina/app" in service
+    assert "ExecStart=/home/%i/.local/bin/celina-web-watch --run-once" in service
+    installer = (ROOT / "features/celina/install.sh").read_text()
+    assert "make_wrapper celina-web-watch celina_pkg.tools.web_watch" in installer
+    assert "Environment=PYTHONPATH=" not in service
     assert f"Documentation=file://{expected}" in service
 
 
@@ -40,7 +42,10 @@ def test_user_unit_loads_installed_package_without_checkout(tmp_path, unit, modu
     shutil.copytree(PKG, app / "celina_pkg", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copytree(ROOT / "features/celina/celina_hardware", app / "celina_hardware")
     unit_text = (ROOT / "system/systemd" / unit).read_text()
-    assert "Environment=PYTHONPATH=%h/.local/share/celina/app" in unit_text
+    if unit == "celina-approval-broker.service":
+        assert "Environment=PYTHONPATH=%h/.local/share/celina/app" in unit_text
+    else:
+        assert "ExecStart=%h/.local/bin/celina-voice --worker" in unit_text
     env = {**os.environ, "HOME": str(tmp_path), "PYTHONPATH": str(app)}
     result = subprocess.run(
         [sys.executable, "-P", "-c", f"import {module}"],

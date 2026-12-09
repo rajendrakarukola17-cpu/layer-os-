@@ -7,7 +7,7 @@
 
 ## Why this file exists
 
-`celina_pkg` is 287 modules. Nothing said which of them the
+`celina_pkg` is 292 modules. Nothing said which of them the
 daemon actually needs. Without that, an experimental subsystem can become a
 hard dependency of startup and no test notices.
 
@@ -15,15 +15,15 @@ hard dependency of startup and no test notices.
 
 | Class | Count | Meaning |
 | --- | --- | --- |
-| core | 37 | reachable from a daemon entry point without
+| core | 38 | reachable from a daemon entry point without
  passing through an experimental module |
 | optional | 136 | only reachable from a feature entry point;
  safe to be absent |
-| experimental | 114 | default-off subsystem |
+| experimental | 118 | default-off subsystem |
 
 Daemon entry points: `celina_pkg.dbus_service`, `celina_pkg.router`, `celina_pkg.cli_bridge`.
 
-Experimental subtrees: `celina_pkg.selfimprove`, `celina_pkg.autonomy`, `celina_pkg.neural`, `celina_pkg.proactive`, `celina_pkg.planner`, `celina_pkg.learning`, `celina_pkg.plugins`, `celina_pkg.artemis_bridge`, plus `gear0_*`.
+Experimental subtrees: `celina_pkg.selfimprove`, `celina_pkg.autonomy`, `celina_pkg.neural`, `celina_pkg.proactive`, `celina_pkg.planner`, `celina_pkg.learning`, `celina_pkg.plugins`, `celina_pkg.artemis_bridge`, `celina_pkg.release_prepare`, `celina_pkg.release_switch`, `celina_pkg.release_launch`, `celina_pkg.maintenance_simulator`, plus `gear0_*`.
 
 ## Boundary invariant
 
@@ -37,7 +37,7 @@ Ordered by inbound imports (how much of the package depends on them).
 
 | Module | Inbound |
 | --- | --- |
-| `celina_pkg` | 103 |
+| `celina_pkg` | 105 |
 | `celina_pkg.sqlite_utils` | 11 |
 | `celina_pkg.approval` | 9 |
 | `celina_pkg.connectors.base` | 7 |
@@ -51,6 +51,7 @@ Ordered by inbound imports (how much of the package depends on them).
 | `celina_pkg.memory` | 2 |
 | `celina_pkg.router` | 2 |
 | `celina_pkg.router_receipts` | 2 |
+| `celina_pkg.writer_gate` | 2 |
 | `celina_pkg.causal_debate` | 1 |
 | `celina_pkg.config` | 1 |
 | `celina_pkg.connectors` | 1 |
@@ -118,6 +119,7 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.gear0_voice`
 - `celina_pkg.learning`
 - `celina_pkg.learning.self_improve`
+- `celina_pkg.maintenance_simulator`
 - `celina_pkg.neural`
 - `celina_pkg.neural.npu_worker`
 - `celina_pkg.planner`
@@ -136,6 +138,9 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.proactive`
 - `celina_pkg.proactive.daemon`
 - `celina_pkg.proactive.neural_preloader`
+- `celina_pkg.release_launch`
+- `celina_pkg.release_prepare`
+- `celina_pkg.release_switch`
 - `celina_pkg.selfimprove`
 - `celina_pkg.selfimprove.budget`
 - `celina_pkg.selfimprove.contracts`

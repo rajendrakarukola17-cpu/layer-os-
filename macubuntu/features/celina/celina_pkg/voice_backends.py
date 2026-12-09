@@ -47,7 +47,9 @@ logger = logging.getLogger(__name__)
 # Repo root is four levels up from celina_pkg/voice_backends.py:
 #   <repo>/macubuntu/features/celina/celina_pkg/voice_backends.py
 _REPO_ROOT = Path(__file__).resolve().parents[4]
-MODELS_DIR = _REPO_ROOT / "models"
+# Match Gear 0's explicit model-directory override; retain the historical
+# source/installed-layout default until a reviewed cutover is available.
+MODELS_DIR = Path(os.environ.get("CELINA_MODELS_DIR", _REPO_ROOT / "models"))
 FIXTURES_DIR = _REPO_ROOT / "macubuntu" / "tests" / "fixtures"
 OPS_BIN_DIR = _REPO_ROOT / "macubuntu" / "ops" / "bin"
 

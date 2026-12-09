@@ -58,6 +58,9 @@ change, register it then, with a fixture.
 ## Downgrade
 
 Not supported, by design. A database newer than the running build raises
-`SchemaTooNewError` naming both versions. Recovery is
-`gear0_storage.restore_checkpoint()`, which already exists and is tested
-separately.
+`SchemaTooNewError` naming both versions. The former
+`gear0_storage.restore_checkpoint()` implementation was unsafe for active
+SQLite writers, sidecars and partial multi-file restores, so it is now disabled
+and returns `False`. Use a compatible Celina version, or arrange a separately
+reviewed, stopped-writer recovery from verified backups. The Gear 0 checkpoints
+cover only selected files and are not a complete backup of Celina.
