@@ -333,6 +333,7 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
 | 2026-12-09 | (this series) | Sandbox restore rehearsal (`restore_snapshot_to_sandbox`): verified signed snapshot copied to separate sandbox (existing-destination refusal), restored copy re-validated, live store byte-identical; in-place restore still disabled | Linux storage cluster **251 passed** |
 | 2026-12-09 | (this series) | Signed multi-store snapshot sets: per-store manifests + declared cross-store probe references, build-time inconsistency refusal, verify-time link re-checks (valid-signature drift detected), tampered member/wrong-key failures | Linux storage cluster **255 passed** |
 | 2026-12-09 | (this series) | Gate-bound snapshot capture (`capture_snapshot_set`): live snapshots + set signing only inside `maintenance_exclusion`; pausing-holder subprocess proves cooperating writers refused during capture; wrong-state/wrong-controller refused before any snapshot | Linux storage cluster **258 passed**; Windows manifest tests 13 passed/4 skipped (POSIX-only gate tests) |
+| 2026-12-09 | (this series) | Sandbox set-restore rehearsal (`restore_snapshot_set_to_sandbox`): verified set copied to separate sandbox (all-or-nothing destination pre-check), restored copies re-validated + links re-checked, originals untouched; validly-signed drift refused before any copy | Linux storage cluster **262 passed** |
 
 Working-tree SHA-256 at last update (not a candidate): `gear05.py`
 `9bcdd7745a977c828d9657d225f2a51aa31fc75f7341dc20bb7d4cfcd5da8c62`,

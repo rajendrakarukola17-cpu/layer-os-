@@ -348,6 +348,65 @@ def test_writer_refused_during_gate_capture(tmp_path):
             holder.wait(timeout=10)
 
 
+@pytest.mark.skipif(os.name != "posix", reason="admission gate requires fcntl")
+def test_restore_set_to_sandbox_reverifies_links(tmp_path):
+    gate = _excluded_gate(tmp_path / "gate")
+    key = _key_file(tmp_path)
+    live = {"tasks.db": _live_db(tmp_path, "tasks.db", ["t1", "t2"]),
+            "traces.db": _live_db(tmp_path, "traces.db", ["t1", "t2"])}
+    snap_dir = tmp_path / "captured"
+    manifest = bv.capture_snapshot_set(
+        gate, "maint-1", live, snap_dir, key, set_name="rehearsal",
+        links=[("traces.db", "tasks.db")])
+    sandbox = tmp_path / "sandbox"
+    result = bv.restore_snapshot_set_to_sandbox(manifest, key, sandbox)
+    assert result["ok"] is True
+    assert result["stores"]["tasks.db"]["probe_rows"] == 2
+    # Restored copies form a consistent set again when re-signed/re-verified.
+    rebuilt = bv.build_snapshot_set(
+        {"tasks.db": sandbox / "tasks.db", "traces.db": sandbox / "traces.db"},
+        key, set_name="restored", links=[("traces.db", "tasks.db")])
+    assert bv.verify_snapshot_set(rebuilt, key)["ok"] is True
+    # Originals untouched by the restore.
+    assert bv.verify_snapshot_set(manifest, key)["ok"] is True
+
+
+def test_restore_set_refuses_tampered_member(tmp_path):
+    key, _tasks, traces, manifest = _consistent_set(tmp_path)
+    data = bytearray(traces.read_bytes())
+    data[len(data) // 2] ^= 0xFF
+    traces.write_bytes(bytes(data))
+    sandbox = tmp_path / "sandbox"
+    with pytest.raises(bv.BackupValidationError):
+        bv.restore_snapshot_set_to_sandbox(manifest, key, sandbox)
+    assert not (sandbox / "traces.db").exists()
+    assert not (sandbox / "tasks.db").exists()
+
+
+def test_restore_set_refuses_existing_destination_without_partial_copy(tmp_path):
+    key, _tasks, _traces, manifest = _consistent_set(tmp_path)
+    sandbox = tmp_path / "sandbox"
+    sandbox.mkdir()
+    (sandbox / "traces.db").write_bytes(b"occupied")
+    with pytest.raises(bv.BackupValidationError):
+        bv.restore_snapshot_set_to_sandbox(manifest, key, sandbox)
+    assert (sandbox / "traces.db").read_bytes() == b"occupied"
+    assert not (sandbox / "tasks.db").exists()  # pre-checked all-or-nothing
+
+
+def test_restore_set_detects_validly_signed_drift(tmp_path):
+    key, _tasks, _traces, manifest = _consistent_set(tmp_path)
+    drifted = _store_snapshot(tmp_path, "traces.db", ["t1", "t2", "t9"])
+    forged = json.loads(json.dumps(manifest))
+    forged["members"]["traces.db"] = bv.build_signed_manifest(
+        drifted, key, store_name="traces.db")
+    body = {k: v for k, v in forged.items() if k != "signature"}
+    forged["signature"] = bv._signature(key.read_bytes(), body)
+    with pytest.raises(bv.BackupValidationError, match="cross-store"):
+        bv.restore_snapshot_set_to_sandbox(forged, key, tmp_path / "sandbox")
+    assert not (tmp_path / "sandbox" / "tasks.db").exists()
+
+
 def test_missing_and_weak_key_files_refused(tmp_path):
     snapshot = _snapshot(tmp_path)
     with pytest.raises(bv.BackupValidationError):

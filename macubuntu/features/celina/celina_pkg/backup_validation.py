@@ -33,6 +33,10 @@ to-store), refusing inconsistent sets at build time;
 every link against current snapshot files — catching a validly-signed
 but referentially drifted combination (e.g. traces snapshotted after
 newer tasks than the tasks snapshot contains).
+``restore_snapshot_set_to_sandbox`` rehearses restoring a verified
+set into a separate sandbox (all-or-nothing destination pre-check,
+per-file re-validation, links re-checked on restored copies); it
+never writes to originals or live stores.
 ``capture_snapshot_set`` ties capture to the admission gate: live
 databases are snapshotted and signed only inside
 ``maintenance_exclusion`` (real install+writer flocks held), so
@@ -428,11 +432,73 @@ def capture_snapshot_set(gate, controller_id: str, live_databases: dict[str, Pat
                                   links=links, probe_table=probe_table)
 
 
+def restore_snapshot_set_to_sandbox(set_manifest: dict, key_path: Path, dest_dir: Path, *,
+                                    probe_table: str | None = None) -> dict:
+    """Restore a verified snapshot *set* into a separate sandbox directory.
+
+    The whole set is verified first (set signature, every member, and
+    cross-store links against the original snapshot files); any
+    failure refuses before anything is copied. All destination files
+    (``dest_dir/<store>``) are pre-checked absent before the first
+    copy, each copy is re-validated (hash/integrity/probe rows against
+    its member manifest), and links are re-checked across the
+    *restored* copies. Originals and live stores are never modified.
+    This is a rehearsal/audit copy only — no in-place restore.
+    """
+    verdict = verify_snapshot_set(set_manifest, key_path, probe_table=probe_table)
+    if not verdict["ok"]:
+        raise BackupValidationError(
+            f"snapshot set verification failed: {verdict['errors']}")
+    members = set_manifest["members"]
+    dest_dir = Path(dest_dir)
+    dests: dict[str, Path] = {}
+    for store in members:
+        if Path(store).name != store or not (
+                store.endswith(".db") or store.endswith(".sqlite3")):
+            raise BackupValidationError(f"unsafe store name in set manifest: {store!r}")
+        dest = dest_dir / store
+        if dest.exists() or dest.is_symlink():
+            raise BackupValidationError(f"sandbox destination already exists: {dest}")
+        dests[store] = dest
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    restored: dict[str, dict] = {}
+    for store, member in sorted(members.items()):
+        src = Path(member["snapshot_path"])
+        data = src.read_bytes()
+        if hashlib.sha256(data).hexdigest() != member["sha256"]:
+            raise BackupValidationError(f"snapshot changed during restore: {store}")
+        dest = dests[store]
+        fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        probe = probe_table or member.get("probe_table") or "probe"
+        report = validate_snapshot(dest, expected_sha256=member["sha256"], probe_table=probe)
+        if not report["ok"] or report["probe_rows"] != member.get("probe_rows"):
+            raise BackupValidationError(f"restored copy failed validation for {store}: {report}")
+        restored[store] = {
+            "dest_path": str(dest),
+            "sha256": report["sha256"],
+            "probe_rows": report["probe_rows"],
+        }
+    links = set_manifest.get("links") or []
+    if isinstance(links, list) and links:
+        usable = [(f, t) for f, t in links
+                  if isinstance(f, str) and isinstance(t, str) and f in dests and t in dests]
+        probe = probe_table or "probe"
+        errors = _check_links(dests, usable, probe)
+        if errors:
+            raise BackupValidationError(f"restored set inconsistent: {errors[0]}")
+    return {"ok": True, "dest_dir": str(dest_dir), "stores": restored}
+
+
 __all__ = [
     "BackupValidationError",
     "build_signed_manifest",
     "build_snapshot_set",
     "capture_snapshot_set",
+    "restore_snapshot_set_to_sandbox",
     "restore_snapshot_to_sandbox",
     "snapshot_database",
     "validate_snapshot",
