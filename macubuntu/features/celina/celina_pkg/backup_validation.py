@@ -6,11 +6,15 @@ same pattern as ``gear0_storage._snapshot_db``) and returns the
 snapshot's SHA-256. ``validate_snapshot`` re-checks a snapshot's hash,
 ``PRAGMA integrity_check`` result, and probe-table row count.
 
-This module deliberately has no restore path: applying a validated
-snapshot back over a live store requires the separate, still-disabled
-restore protocol (see docs/PHASE1_STORAGE_OWNERSHIP.md). Corrupt or
-mismatched snapshots fail closed (``ok=False``); nothing here writes
-to any source database.
+This module deliberately has no in-place restore path: applying a
+validated snapshot back over a live store requires the separate,
+still-disabled restore protocol (see
+docs/PHASE1_STORAGE_OWNERSHIP.md). The one restore-shaped operation
+here, ``restore_snapshot_to_sandbox``, copies a *verified* snapshot
+into a separate caller-chosen sandbox directory (refusing existing
+destinations) so restorability can be rehearsed without ever writing
+to a live store. Corrupt or mismatched snapshots fail closed
+(``ok=False``); nothing here writes to any source database.
 
 Signed manifests bind identity to that evidence: ``build_signed_manifest``
 requires a currently-valid snapshot and HMAC-signs its store/hash/
@@ -214,9 +218,58 @@ def verify_signed_manifest(manifest: dict, key_path: Path, *,
     return result
 
 
+def restore_snapshot_to_sandbox(manifest: dict, key_path: Path, dest_dir: Path, *,
+                                probe_table: str | None = None) -> dict:
+    """Restore a verified snapshot into a separate sandbox directory.
+
+    Verification (signature + snapshot hash/integrity/probe) runs
+    first and fails closed. The destination file must not exist, is
+    created exclusively, and is re-validated after copying (hash,
+    integrity, probe rows must match the manifest). The source
+    snapshot and any live store are never modified. This is a
+    rehearsal/audit copy only — it is not an in-place restore.
+    """
+    verdict = verify_signed_manifest(manifest, key_path, probe_table=probe_table)
+    if not verdict["ok"]:
+        raise BackupValidationError(
+            f"manifest verification failed: {verdict['errors']}")
+    snapshot_path = Path(manifest["snapshot_path"])
+    dest_name = snapshot_path.name
+    if dest_name in ("", ".", "..") or not (
+            dest_name.endswith(".db") or dest_name.endswith(".sqlite3")):
+        raise BackupValidationError(f"unsafe snapshot filename in manifest: {dest_name!r}")
+    dest_dir = Path(dest_dir)
+    dest = dest_dir / dest_name
+    if dest.exists() or dest.is_symlink():
+        raise BackupValidationError(f"sandbox destination already exists: {dest}")
+    if dest.resolve() == snapshot_path.resolve():
+        raise BackupValidationError("sandbox destination must differ from the snapshot")
+    data = snapshot_path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != manifest["sha256"]:
+        raise BackupValidationError("snapshot changed during verification")
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as stream:
+        stream.write(data)
+        stream.flush()
+        os.fsync(stream.fileno())
+    probe = probe_table or manifest.get("probe_table") or "probe"
+    report = validate_snapshot(dest, expected_sha256=manifest["sha256"], probe_table=probe)
+    if not report["ok"] or report["probe_rows"] != manifest.get("probe_rows"):
+        raise BackupValidationError(f"restored copy failed validation: {report}")
+    return {
+        "ok": True,
+        "dest_path": str(dest),
+        "sha256": report["sha256"],
+        "integrity": report["integrity"],
+        "probe_rows": report["probe_rows"],
+    }
+
+
 __all__ = [
     "BackupValidationError",
     "build_signed_manifest",
+    "restore_snapshot_to_sandbox",
     "snapshot_database",
     "validate_snapshot",
     "verify_signed_manifest",

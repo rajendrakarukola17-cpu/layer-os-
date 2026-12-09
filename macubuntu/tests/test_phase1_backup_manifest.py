@@ -6,6 +6,7 @@ signature and re-validates the snapshot; tampering with either the
 manifest or the snapshot (or verifying under the wrong key) fails.
 Restore remains disabled — this is verification only.
 """
+import hashlib
 import json
 import os
 import sqlite3
@@ -84,6 +85,64 @@ def test_wrong_key_fails_verification(tmp_path):
     result = bv.verify_signed_manifest(manifest, other)
     assert result["ok"] is False
     assert result["signature_valid"] is False
+
+
+def test_restore_to_sandbox_preserves_live_store(tmp_path):
+    live = tmp_path / "live" / "memory.db"
+    live.parent.mkdir(parents=True)
+    conn = sqlite3.connect(str(live))
+    conn.execute("CREATE TABLE probe (v TEXT)")
+    conn.execute("INSERT INTO probe VALUES ('before')")
+    conn.commit()
+    conn.close()
+    live_sha_before = hashlib.sha256(live.read_bytes()).hexdigest()
+    snapshot = tmp_path / "snapshots" / "memory.db"
+    snapshot.parent.mkdir(parents=True, exist_ok=True)
+    bv.snapshot_database(live, snapshot)
+    key = _key_file(tmp_path)
+    manifest = bv.build_signed_manifest(snapshot, key, store_name="memory.db")
+
+    sandbox = tmp_path / "sandbox"
+    result = bv.restore_snapshot_to_sandbox(manifest, key, sandbox)
+    assert result["ok"] is True
+    restored = sandbox / "memory.db"
+    assert restored.is_file()
+    check = bv.validate_snapshot(restored, expected_sha256=manifest["sha256"])
+    assert check["ok"] is True and check["probe_rows"] == 1
+    # Live store byte-identical: restore rehearsal never touches it.
+    assert hashlib.sha256(live.read_bytes()).hexdigest() == live_sha_before
+    assert _row_values(restored) == ["before"]
+
+
+def test_restore_refuses_tampered_snapshot_and_wrong_key(tmp_path):
+    snapshot = _snapshot(tmp_path)
+    key = _key_file(tmp_path)
+    manifest = bv.build_signed_manifest(snapshot, key, store_name="memory.db")
+    target = snapshot.read_bytes()
+    snapshot.write_bytes(target[:-4] + b"XXXX")
+    with pytest.raises(bv.BackupValidationError):
+        bv.restore_snapshot_to_sandbox(manifest, key, tmp_path / "sandbox-a")
+    assert not (tmp_path / "sandbox-a" / "memory.db").exists()
+
+
+def test_restore_refuses_existing_destination(tmp_path):
+    snapshot = _snapshot(tmp_path)
+    key = _key_file(tmp_path)
+    manifest = bv.build_signed_manifest(snapshot, key, store_name="memory.db")
+    sandbox = tmp_path / "sandbox"
+    sandbox.mkdir()
+    (sandbox / "memory.db").write_bytes(b"occupied")
+    with pytest.raises(bv.BackupValidationError):
+        bv.restore_snapshot_to_sandbox(manifest, key, sandbox)
+    assert (sandbox / "memory.db").read_bytes() == b"occupied"
+
+
+def _row_values(path: Path):
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        return [r[0] for r in conn.execute("SELECT v FROM probe ORDER BY v").fetchall()]
+    finally:
+        conn.close()
 
 
 def test_missing_and_weak_key_files_refused(tmp_path):

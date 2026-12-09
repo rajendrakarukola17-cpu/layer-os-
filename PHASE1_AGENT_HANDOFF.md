@@ -268,10 +268,12 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
    exists (`backup_validation.py`: hash+integrity+probe verification,
    corruption detected, no restore path), and snapshots can be bound
    to identity with HMAC-signed manifests (caller-held key file, hashes
-   only persisted; tamper/wrong-key verification fails closed). Still
-   required: production key custody/delivery, tested restores/
-   migrations on disposable datasets, WAL/SHM + cross-file consistency
-   protocol.
+   only persisted; tamper/wrong-key verification fails closed), and a
+   sandbox-only restore rehearsal exists (verified snapshot → separate
+   sandbox, live store byte-untouched; in-place restore still disabled).
+   Still required: production key custody/delivery, in-place restore/
+   migration protocol + disposable-dataset rehearsals of it, WAL/SHM +
+   cross-file consistency protocol.
 6. **Security/supply chain (Workstream E, G06–G07):** keep broker/approval
    fail-closed; `models/pins.proposed.json` (32 BLOCKED, null hashes) still
    needs trusted provenance before any download/use. Independent review
@@ -324,6 +326,7 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
 | 2026-12-09 | (this series) | Storage ownership inventory completed + machine-checked guard (every DB opener named with root/override; every `.db` literal in storage/export modules inventoried; checkpoint fixed list enumerated; `gear0_iot` live path flagged untraced) | Guards 7 passed (Windows); Linux storage cluster **160 passed** (`phase1-linux-storage.log`) |
 | 2026-12-09 | (this series) | Backup-validation harness (`backup_validation.py`): WAL-safe snapshots for every inventoried store, hash+integrity+probe verification, byte-corruption/truncation detection, existing-destination/symlink-source refusal; restore still disabled | Linux backup-validation tests pass per-store (47) within storage cluster **241 passed** (`phase1-linux-storage.log`) |
 | 2026-12-09 | (this series) | HMAC-signed snapshot manifests: caller-held key file (16–1024 bytes, POSIX mode-checked, never stored with snapshot), tampered snapshot/manifest/wrong-key all fail verification, separate-process verify | Linux storage cluster **248 passed** (incl. manifest tests + POSIX world-readable-key refusal) |
+| 2026-12-09 | (this series) | Sandbox restore rehearsal (`restore_snapshot_to_sandbox`): verified signed snapshot copied to separate sandbox (existing-destination refusal), restored copy re-validated, live store byte-identical; in-place restore still disabled | Linux storage cluster **251 passed** |
 
 Working-tree SHA-256 at last update (not a candidate): `gear05.py`
 `9bcdd7745a977c828d9657d225f2a51aa31fc75f7341dc20bb7d4cfcd5da8c62`,
