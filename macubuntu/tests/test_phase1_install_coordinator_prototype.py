@@ -779,6 +779,140 @@ def test_controller_killed_during_acquisition_releases_everything(prepare_fixtur
             holder.wait(timeout=10)
 
 
+KILL_PUBLISHER = """
+import os
+from pathlib import Path
+from celina_pkg import install_coordinator as coord
+from celina_pkg.admission_gate_xproc import SharedAdmissionGate
+root = Path(os.environ["TX_ROOT"])
+gate = SharedAdmissionGate(root, boot_id="boot-test")
+def hook(point):
+    if point == os.environ["CRASH_POINT"]:
+        os._exit(3)
+coord.publish(root, "new", txid=os.environ["TX_ID"], boot_id="boot-test",
+              gate=gate, controller_id="maint-1",
+              units_source=Path(os.environ["UNITS_SOURCE"]),
+              units_dir=Path(os.environ["UNITS_DIR"]),
+              data_dir=Path(os.environ["DATA_DIR"]),
+              data_databases=["memory.db"], crash_hook=hook)
+"""
+
+SLEEPER_READY = """
+import os, time
+from pathlib import Path
+Path(os.environ["READY_FILE"]).write_text("ready")
+while True:
+    time.sleep(0.05)
+"""
+
+
+def test_kill_matrix_participant_killed_during_drain(prepare_fixture, tmp_path):
+    from celina_pkg import admission_gate_xproc as ax
+
+    root, source, python, _log = prepare_fixture
+    _prepare(root, source, python, "old")
+    release_switch.activate(root, "old")
+    _prepare(root, source, python, "new")
+    gate = ax.SharedAdmissionGate(root, boot_id=BOOT)
+    gate.claim_controller("maint-1")
+    gate.register_participant("celina-eventd")
+    env = {**os.environ,
+           "PYTHONPATH": str(Path(coord.__file__).resolve().parents[1]),
+           "GATE_ROOT": str(root), "BOOT_ID": BOOT,
+           "READY_FILE": str(tmp_path / "participant-ready"),
+           "RELEASE_FILE": str(tmp_path / "participant-release"),
+           "DONE_FILE": str(tmp_path / "participant-done")}
+    participant = subprocess.Popen([sys.executable, "-c", PARTICIPANT_HOLDER], env=env,
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        _wait_for_file(tmp_path / "participant-ready")
+        gate.begin_close("maint-1")
+        assert gate.acquire_exclusion("maint-1") is False
+        participant.kill()
+        participant.wait(timeout=15)
+        # Leaked token keeps exclusion denied until controller prunes it.
+        assert gate.acquire_exclusion("maint-1") is False
+        assert gate.prune_stale("maint-1") == 1
+        assert gate.acquire_exclusion("maint-1") is True
+        journal = coord.publish(root, "new", txid="tx-kill-drain", boot_id=BOOT,
+                                gate=gate, controller_id="maint-1")
+        assert journal["phase"] == "committed"
+        assert _current_name(root) == "new"
+    finally:
+        if participant.poll() is None:
+            participant.kill()
+            participant.wait(timeout=10)
+
+
+def test_kill_matrix_publisher_killed_inside_gate(prepare_fixture, tmp_path):
+    from celina_pkg import admission_gate_xproc as ax
+
+    root, source, python, _log = prepare_fixture
+    _prepare(root, source, python, "old")
+    release_switch.activate(root, "old")
+    _prepare(root, source, python, "new")
+    staged, live = _units_fixture(tmp_path)
+    data_dir = tmp_path / "data"
+    _make_db(data_dir / "memory.db")
+    gate = _excluded_gate(root)
+    env = {**os.environ,
+           "PYTHONPATH": str(Path(coord.__file__).resolve().parents[1]),
+           "TX_ROOT": str(root), "CRASH_POINT": "after_units", "TX_ID": "tx-kill-pub",
+           "UNITS_SOURCE": str(staged), "UNITS_DIR": str(live), "DATA_DIR": str(data_dir)}
+    child = subprocess.run([sys.executable, "-c", KILL_PUBLISHER], env=env,
+                           capture_output=True, text=True, timeout=60)
+    assert child.returncode == 3, child.stdout + child.stderr
+    # Locks died with the publisher; gate still EXCLUSION, journal classified.
+    assert gate.refresh() == ax.EXCLUSION
+    status = coord.recover(root, "new", boot_id=BOOT)
+    assert status["status"] == "aborted-units-applied"
+    journal = coord.rollback(root, "new", boot_id=BOOT, gate=gate, controller_id="maint-1")
+    assert journal["phase"] == "rolled_back"
+    assert (live / "celina-voice.service").read_text() == "[Service]\nExecStart=v1\n"
+    assert not (live / "celina-eventd.service").exists()
+    assert _current_name(root) == "old"
+    gate.complete_maintenance("maint-1")
+    gate.verify_and_reopen("maint-1", verified=True)
+    assert gate.state == ax.OPEN
+
+
+def test_kill_matrix_consumer_killed_before_consume(tmp_path):
+    from celina_pkg import admission_gate_xproc as ax
+
+    root = tmp_path / "gate"
+    gate = ax.SharedAdmissionGate(root, boot_id=BOOT)
+    gate.claim_controller("maint-1")
+    gate.begin_close("maint-1")
+    assert gate.acquire_exclusion("maint-1") is True
+    gate.complete_maintenance("maint-1")
+    token = gate.issue_restart_token("maint-1", "celina-eventd", ttl_s=120)
+    env = {**os.environ,
+           "PYTHONPATH": str(Path(coord.__file__).resolve().parents[1]),
+           "GATE_ROOT": str(root), "BOOT_ID": BOOT,
+           "READY_FILE": str(tmp_path / "sleeper-ready")}
+    sleeper = subprocess.Popen([sys.executable, "-c", SLEEPER_READY], env=env,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        _wait_for_file(tmp_path / "sleeper-ready")
+        sleeper.kill()
+        sleeper.wait(timeout=15)
+        # Killed before consuming: token still outstanding, reopen blocked.
+        with pytest.raises(ax.AdmissionError, match="outstanding"):
+            gate.verify_and_reopen("maint-1", verified=True)
+        consumed = subprocess.run(
+            [sys.executable, "-c", RESTART_CONSUMER],
+            env={**env, "RESTART_SERVICE": "celina-eventd", "RESTART_TOKEN": token,
+                 "CONSUMED_FILE": str(tmp_path / "consumed")},
+            capture_output=True, text=True, timeout=20)
+        assert consumed.returncode == 0, consumed.stdout + consumed.stderr
+        gate.verify_and_reopen("maint-1", verified=True)
+        assert gate.state == ax.OPEN
+    finally:
+        if sleeper.poll() is None:
+            sleeper.kill()
+            sleeper.wait(timeout=10)
+
+
 def test_publish_refuses_incomplete_generation(prepare_fixture):
     root, source, python, _log = prepare_fixture
     with pytest.raises(Exception):

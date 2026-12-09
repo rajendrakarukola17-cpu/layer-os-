@@ -309,6 +309,7 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
 | 2026-12-09 | (this series) | Full-protocol rehearsal (fixtures/subprocesses only): admission drain → gate-serialized publish with units+data → restart-token consumption by restarted process → revoke abandoned token → verified reopen → admissions resume | Linux coordinator **23 passed**; release cluster **117 passed** |
 | 2026-12-09 | (this series) | Crash-matrix sweep: real subprocess killed at every publish hook point (data-snapshot/journal/publishing/units/pointer/before-commit) with units+data enabled; recovery classification and rollback/retry/commit actions asserted per point | Linux coordinator **29 passed**; release cluster **123 passed** (`phase1-linux-coord.log`) |
 | 2026-12-09 | (this series) | Controller-death during maintenance/acquisition (SIGKILL subprocesses): OS flock release, live-pid takeover refusal, fail-closed `recover_controller` → REVIEW → reopen, fresh gate-serialized publish succeeds | Linux coordinator **31 passed**; release cluster **125 passed** (`phase1-linux-coord.log`) |
+| 2026-12-09 | (this series) | Whole-protocol kill-matrix: participant killed during drain (prune then publish), publisher killed inside gate at `after_units` (rollback + reopen), restart consumer killed before consume (token outstanding blocks reopen) | Linux coordinator **34 passed**; release cluster **128 passed** |
 
 Working-tree SHA-256 at last update (not a candidate): `gear05.py`
 `9bcdd7745a977c828d9657d225f2a51aa31fc75f7341dc20bb7d4cfcd5da8c62`,

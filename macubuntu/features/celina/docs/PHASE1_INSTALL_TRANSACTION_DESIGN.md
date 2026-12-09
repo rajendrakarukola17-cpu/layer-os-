@@ -131,6 +131,19 @@ works again. This is a protocol rehearsal only: no real service is
 stopped/restarted, no production path is wired, and VM/power-loss
 validation remains required.
 
+## Kill-matrix (prototype, 2026-12-09)
+
+Real subprocesses are SIGKILLed at each rehearsal stage and the
+reachable state must fail closed with a defined recovery:
+participant killed during drain (leaked token keeps exclusion denied
+until controller `prune_stale`, then publish proceeds); publisher
+killed inside the gate at `after_units` (locks die with it, gate stays
+EXCLUSION, journal classifies `aborted-units-applied`, rollback under
+the gate restores units, verified reopen works); restart consumer
+killed *before* consuming (token stays outstanding, reopen blocked,
+real consumer then succeeds). All covered in
+`test_phase1_install_coordinator_prototype.py` kill-matrix tests.
+
 ## Explicit non-goals / limits
 
 - Services, timers as *schedules*, model downloads, and **data
