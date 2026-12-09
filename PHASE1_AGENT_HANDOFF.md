@@ -264,9 +264,12 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
    section + `test_phase1_storage_inventory.py`: every DB opener named
    with root/override, every `.db` literal in the storage/export modules
    inventoried, checkpoint fixed list enumerated; `gear0_iot.py` live
-   path explicitly untraced). Still required: authenticated backups,
-   tested restores/migrations on disposable datasets, WAL/SHM +
-   cross-file consistency protocol.
+   path explicitly untraced), and a WAL-safe snapshot+validation
+   harness exists (`backup_validation.py`: hash+integrity+probe
+   verification, corruption detected, no restore path). Still
+   required: authenticated backups bound to identity, tested
+   restores/migrations on disposable datasets, WAL/SHM + cross-file
+   consistency protocol.
 6. **Security/supply chain (Workstream E, G06–G07):** keep broker/approval
    fail-closed; `models/pins.proposed.json` (32 BLOCKED, null hashes) still
    needs trusted provenance before any download/use. Independent review
@@ -317,6 +320,7 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
 | 2026-12-09 | (this series) | Controller-death during maintenance/acquisition (SIGKILL subprocesses): OS flock release, live-pid takeover refusal, fail-closed `recover_controller` → REVIEW → reopen, fresh gate-serialized publish succeeds | Linux coordinator **31 passed**; release cluster **125 passed** (`phase1-linux-coord.log`) |
 | 2026-12-09 | (this series) | Whole-protocol kill-matrix: participant killed during drain (prune then publish), publisher killed inside gate at `after_units` (rollback + reopen), restart consumer killed before consume (token outstanding blocks reopen) | Linux coordinator **34 passed**; release cluster **128 passed** |
 | 2026-12-09 | (this series) | Storage ownership inventory completed + machine-checked guard (every DB opener named with root/override; every `.db` literal in storage/export modules inventoried; checkpoint fixed list enumerated; `gear0_iot` live path flagged untraced) | Guards 7 passed (Windows); Linux storage cluster **160 passed** (`phase1-linux-storage.log`) |
+| 2026-12-09 | (this series) | Backup-validation harness (`backup_validation.py`): WAL-safe snapshots for every inventoried store, hash+integrity+probe verification, byte-corruption/truncation detection, existing-destination/symlink-source refusal; restore still disabled | Linux backup-validation tests pass per-store (47) within storage cluster **241 passed** (`phase1-linux-storage.log`) |
 
 Working-tree SHA-256 at last update (not a candidate): `gear05.py`
 `9bcdd7745a977c828d9657d225f2a51aa31fc75f7341dc20bb7d4cfcd5da8c62`,

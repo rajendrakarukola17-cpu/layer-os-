@@ -103,7 +103,9 @@ Plugins and subpackages: `plugins/data_oracle.py`, `plugins/habit_engine.py`,
 Already covered above: `state_ops.py`, `gear0_storage.py`, `db_migration.py`.
 Transaction snapshots: `install_coordinator.py` opens caller-listed
 databases read-only for WAL-safe snapshot copies under
-`transactions/<txid>.data-snapshot/` (evidence only, never restored).
+`transactions/<txid>.data-snapshot/` (evidence only, never restored);
+`backup_validation.py` likewise only reads caller-supplied databases
+to snapshot/validate them (no restore path).
 Each opener may use a different root/override (`config` paths,
 `CELINA_STORAGE_DIR`, explicit `db_path` arguments); a barrier must enroll
 per effective root, not per module name.
