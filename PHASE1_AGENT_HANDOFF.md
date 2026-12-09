@@ -241,10 +241,10 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
    death; subprocess tests pass on Linux). Still open: production wiring
    incl. pre-import enrollment (protected `config.py` change needs
    approval), durable controller ownership/crash recovery beyond the
-   label record, selective-restart authorization, atomicity of the
-   state-check→lock-acquire step and root reconciliation for the
-   prototyped install→writer lock ordering (ordering/unwind/re-entry
-   semantics implemented + tested; atomicity still absent),
+   label record, selective-restart authorization, root reconciliation
+   and launcher shared-lock interaction for the prototyped
+   install→writer lock ordering (ordering/unwind/re-entry and
+   check+acquire atomicity implemented + tested),
    recoverable installer transaction across app+venv+units+services+data.
    Prototypes/models exist (`writer_gate.py`, `maintenance_simulator.py`,
    admission design docs) — none is integrated enforcement.
@@ -289,6 +289,7 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
 | 2026-12-09 | (this series) | Cross-process admission prototype V2 (`admission_gate_xproc.py`): flock-guarded shared record/participants/active tokens, atomic admit across processes, resumable CLOSING (no auto-REVIEW on join), controller-only `prune_stale` for killed holders; readiness G03/G10/G14 evidence refreshed | Linux real-subprocess tests: xproc 3 + V1 10 + inventory 5 = **18 passed** (`phase1-linux-xproc.log`); Windows skips xproc (fcntl) |
 | 2026-12-09 | (this series) | Xproc controller-crash hardening: pid-tracked ownership, dead-controller OPEN takeover via claim, mid-close death recovery to REVIEW via `recover_controller` (live pid blocks both), `refresh()` for cross-process state mirror | Linux xproc+V1+inventory **20 passed**; admission cluster regression **165 passed** (`phase1-linux-xproc2.log`, `phase1-linux-admission2.log`) |
 | 2026-12-09 | (this series) | Xproc lock ordering: `maintenance_exclusion()` holds real install→writer flocks (nonblocking, reverse unwind, no re-entry), inventory doc updated for the new lease participant | Linux xproc+V1+inventory **25 passed**; admission cluster regression **165 passed** (`phase1-linux-xproc2.log`) |
+| 2026-12-09 | (this series) | Xproc acquisition atomicity: admission flock held across state-check + install/writer acquisition (released before maintenance body); fault-injection subprocess test proves concurrent `enter_review` cannot interleave into the gap | Linux xproc+V1+inventory **27 passed**; admission cluster regression **165 passed**; hygiene scan clean (180 files) |
 
 Working-tree SHA-256 at last update (not a candidate): `gear05.py`
 `9bcdd7745a977c828d9657d225f2a51aa31fc75f7341dc20bb7d4cfcd5da8c62`,

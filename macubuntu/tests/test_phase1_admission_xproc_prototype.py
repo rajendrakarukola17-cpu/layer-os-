@@ -281,6 +281,153 @@ def test_maintenance_exclusion_is_not_reentrant(tmp_path):
     assert _install_lock_free(root)
 
 
+LOCK_HOLDER = """
+import fcntl, os, time
+from pathlib import Path
+root = Path(os.environ["GATE_ROOT"])
+fd = os.open(root / ".admission.lock", os.O_RDWR | os.O_CREAT, 0o600)
+fcntl.flock(fd, fcntl.LOCK_EX)
+Path(os.environ["READY_FILE"]).write_text("locked")
+while not Path(os.environ["RELEASE_FILE"]).exists():
+    time.sleep(0.05)
+import os as _os
+_os.close(fd)
+"""
+
+MAINT_HOLDER = """
+import os, time
+from pathlib import Path
+from celina_pkg.admission_gate_xproc import SharedAdmissionGate
+root = Path(os.environ["GATE_ROOT"])
+gate = SharedAdmissionGate(root, boot_id=os.environ["BOOT_ID"])
+with gate.maintenance_exclusion("maint-1"):
+    Path(os.environ["ACQUIRED_FILE"]).write_text("acquired")
+    while not Path(os.environ["RELEASE2_FILE"]).exists():
+        time.sleep(0.05)
+Path(os.environ["DONE_FILE"]).write_text("done")
+"""
+
+
+def test_maintenance_acquisition_is_serialized_by_admission_lock(tmp_path):
+    """While another process holds the admission lock, maintenance
+    acquisition must block *before* touching install/writer locks —
+    the state check and lock acquisition are one serialized step."""
+    root, gate = _excluded_gate(tmp_path)
+    env = {
+        **_env(root),
+        "READY_FILE": str(tmp_path / "lock-ready"),
+        "RELEASE_FILE": str(tmp_path / "lock-release"),
+        "ACQUIRED_FILE": str(tmp_path / "acquired"),
+        "RELEASE2_FILE": str(tmp_path / "release2"),
+        "DONE_FILE": str(tmp_path / "maint-done"),
+    }
+    holder = subprocess.Popen([PY, "-c", LOCK_HOLDER], env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True)
+    maint = None
+    try:
+        _wait_for(tmp_path / "lock-ready")
+        maint = subprocess.Popen([PY, "-c", MAINT_HOLDER], env=env, stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, text=True)
+        time.sleep(1.0)  # maint must be blocked on the admission lock by now
+        assert not (tmp_path / "acquired").exists()
+        assert _install_lock_free(root)  # nothing taken yet
+        assert _writer_lease_free(root)
+        (tmp_path / "lock-release").write_text("go")
+        _wait_for(tmp_path / "acquired")
+        assert not _install_lock_free(root)
+        assert not _writer_lease_free(root)
+        (tmp_path / "release2").write_text("go")
+        _wait_for(tmp_path / "maint-done")
+        maint.wait(timeout=15)
+        assert _install_lock_free(root)
+    finally:
+        for proc in (maint, holder):
+            if proc is not None and proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=10)
+
+
+MAINT_PAUSED_IN_GAP = """
+import os, time
+from contextlib import contextmanager
+from pathlib import Path
+from celina_pkg import admission_gate_xproc as axmod
+from celina_pkg import release_switch
+
+real_install_lock = release_switch._install_lock
+
+@contextmanager
+def pausing_install_lock(root):
+    Path(os.environ["INGAP_FILE"]).write_text("in-gap")
+    while not Path(os.environ["GO_FILE"]).exists():
+        time.sleep(0.02)
+    with real_install_lock(root):
+        yield
+
+release_switch._install_lock = pausing_install_lock
+root = Path(os.environ["GATE_ROOT"])
+gate = axmod.SharedAdmissionGate(root, boot_id=os.environ["BOOT_ID"])
+with gate.maintenance_exclusion("maint-1"):
+    Path(os.environ["ACQUIRED_FILE"]).write_text("acquired")
+    while not Path(os.environ["RELEASE2_FILE"]).exists():
+        time.sleep(0.02)
+Path(os.environ["DONE_FILE"]).write_text("done")
+"""
+
+CHANGER = """
+import os
+from pathlib import Path
+from celina_pkg.admission_gate_xproc import SharedAdmissionGate
+root = Path(os.environ["GATE_ROOT"])
+gate = SharedAdmissionGate(root, boot_id=os.environ["BOOT_ID"])
+gate.enter_review("maint-1")
+Path(os.environ["CHANGED_FILE"]).write_text("review")
+"""
+
+
+def test_maintenance_acquire_is_atomic_against_state_change(tmp_path):
+    """Pause maintenance inside the check->acquire gap (fault injection):
+    a concurrent enter_review from another process must not complete
+    until acquisition finishes — the state check and lock acquisition
+    are serialized under the admission lock."""
+    root, gate = _excluded_gate(tmp_path)
+    env = {
+        **_env(root),
+        "INGAP_FILE": str(tmp_path / "ingap"),
+        "GO_FILE": str(tmp_path / "go"),
+        "ACQUIRED_FILE": str(tmp_path / "acquired"),
+        "RELEASE2_FILE": str(tmp_path / "release2"),
+        "DONE_FILE": str(tmp_path / "maint-done"),
+        "CHANGED_FILE": str(tmp_path / "changed"),
+    }
+    maint = subprocess.Popen([PY, "-c", MAINT_PAUSED_IN_GAP], env=env,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    changer = None
+    try:
+        _wait_for(tmp_path / "ingap")
+        changer = subprocess.Popen([PY, "-c", CHANGER], env=env, stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, text=True)
+        time.sleep(1.0)
+        # In the gap: changer must still be blocked, nothing acquired yet.
+        assert changer.poll() is None, "state change interleaved into the acquisition gap"
+        assert not (tmp_path / "changed").exists()
+        assert not (tmp_path / "acquired").exists()
+        assert _install_lock_free(root)
+        (tmp_path / "go").write_text("go")
+        _wait_for(tmp_path / "acquired")
+        assert not _install_lock_free(root)
+        (tmp_path / "release2").write_text("go")
+        _wait_for(tmp_path / "maint-done")
+        maint.wait(timeout=15)
+        changer.wait(timeout=15)
+        assert (tmp_path / "changed").exists()
+    finally:
+        for proc in (changer, maint):
+            if proc is not None and proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=10)
+
+
 def test_restart_resumes_closing_and_completes_lifecycle(tmp_path):
     root = tmp_path / "gate"
     gate = ax.SharedAdmissionGate(root, boot_id="boot-test")

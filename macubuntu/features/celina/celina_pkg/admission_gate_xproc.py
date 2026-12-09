@@ -46,7 +46,7 @@ import json
 import os
 import secrets
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Iterator
 
@@ -346,37 +346,48 @@ class SharedAdmissionGate:
     def maintenance_exclusion(self, controller_id: str) -> Iterator[None]:
         """Hold real install + writer locks under the admission exclusion.
 
-        Lock ordering (the only supported order): the short-lived
-        admission record lock is used only to check state and is always
-        released first; then the install lock
-        (``release_switch._install_lock``, nonblocking) is taken, then
-        the writer maintenance lease (exclusive, nonblocking). On exit
-        they release in reverse order. Busy install lock raises
-        ``OSError`` before the writer lease is touched; busy writer
-        lease raises ``WriterGateBusy`` and unwinds the install lock.
-        Re-entry is not supported: nested acquisition raises ``OSError``
-        from the nonblocking install flock and leaves the outer hold
-        intact. The gate remains in EXCLUSION state after the context;
-        reopening is the separate ``verify_and_reopen`` step.
+        Lock ordering (the only supported order): the admission flock
+        is held across the state check *and* both lock acquisitions, so
+        no other process can change gate state in between; it is then
+        released before the maintenance body runs (admissions are
+        denied by state, not by blocking on the flock, and the real
+        flocks are what protect the work). Order: admission (check +
+        acquire only) → install (``release_switch._install_lock``,
+        nonblocking) → writer maintenance lease (exclusive,
+        nonblocking); on exit they release in reverse order. Busy
+        install lock raises ``OSError`` before the writer lease is
+        touched; busy writer lease raises ``WriterGateBusy`` and
+        unwinds the install lock. Re-entry is not supported: nested
+        acquisition raises ``OSError`` from the nonblocking install
+        flock and leaves the outer hold intact. The gate remains in
+        EXCLUSION state after the context; reopening is the separate
+        ``verify_and_reopen`` step. Concurrent controller calls from
+        this same process remain caller error.
 
-        Prototype limits: the state check and lock acquisition are not
-        one atomic cross-process step (a second controller process
-        could interleave transitions), and concurrent controller calls
-        from this same process are caller error. Production wiring must
-        also reconcile roots: install/writer locks here use this gate's
-        root, which must be the same root the installer and writer
-        participants actually use.
+        Production wiring must also reconcile roots: install/writer
+        locks here use this gate's root, which must be the same root
+        the installer and writer participants actually use.
         """
-        with self._locked():
-            payload = self._load_record_locked()
-            self._require_controller(payload, controller_id)
-            if payload["state"] != EXCLUSION:
-                raise AdmissionError(
-                    f"maintenance exclusion requires EXCLUSION state, got {payload['state']}"
-                )
-        with release_switch._install_lock(self._root):
-            with writer_gate.maintenance_lease(self._root):
-                yield
+        stack = ExitStack()
+        acquired = False
+        try:
+            with self._locked():
+                payload = self._load_record_locked()
+                self._require_controller(payload, controller_id)
+                if payload["state"] != EXCLUSION:
+                    raise AdmissionError(
+                        f"maintenance exclusion requires EXCLUSION state, got {payload['state']}"
+                    )
+                stack.enter_context(release_switch._install_lock(self._root))
+                stack.enter_context(writer_gate.maintenance_lease(self._root))
+                acquired = True
+        finally:
+            if not acquired:
+                stack.close()
+        try:
+            yield
+        finally:
+            stack.close()
 
     def complete_maintenance(self, controller_id: str) -> None:
         with self._locked():

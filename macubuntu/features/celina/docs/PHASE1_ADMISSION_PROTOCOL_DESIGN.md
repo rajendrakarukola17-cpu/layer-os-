@@ -50,7 +50,15 @@ gate root, so production wiring must reconcile them with the
 installer's actual root. The state check and lock acquisition are not
 one atomic cross-process step; making them atomic (or proving the
 window safe under single-controller claim) is required before any
-production use.
+production use. **Update (2026-12-09):** atomicity is now implemented
+in the prototype — the admission flock is held across check +
+install/writer acquisition and released before the maintenance body
+runs — proven by fault injection (a maintenance process paused
+inside acquisition blocks a concurrent `enter_review` from another
+process until acquisition completes). Remaining before production
+use: root reconciliation with the real installer root, launcher
+shared-lock interaction during controlled restart, and wiring
+approval.
 The inventory it would need to enroll is in
 `PHASE1_ADMISSION_ENROLLMENT_CRASH.md` (machine-checked by
 `test_phase1_writer_inventory.py`).
