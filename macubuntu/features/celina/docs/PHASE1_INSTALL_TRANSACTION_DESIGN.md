@@ -59,6 +59,22 @@ install lock serializes only the flip itself); serializing the whole
 publish under admission is wiring work, as is root reconciliation
 (gate root == installer root, already enforceable in the xproc gate).
 
+## Gate serialization (prototype, 2026-12-09)
+
+`publish`/`rollback`/`commit_verify` accept `gate=` + `controller_id=`
+(a `SharedAdmissionGate` rooted at the publish root; mismatch is refused
+before any journal write). With a gate, every journal transition and the
+pointer flip run inside `maintenance_exclusion` — the flip via
+`release_switch._activate_locked` because the install lock is already
+held — so journal writes are serialized under the real install+writer
+flocks and a second publisher fails fast (`OSError` on the nonblocking
+install flock) instead of interleaving journals, leaving no journal
+behind. `recover` stays read-only and ungated so crash classification
+works from any process. Remaining: units/services/data/schema remain
+outside the transaction, legacy-layout migration is separate, and the
+gate must be enrolled by the real installer/controller (production
+wiring approval) before this serialization means anything in production.
+
 ## Explicit non-goals / limits
 
 - Units, services, timers, model downloads, and **data** are not part of

@@ -16,10 +16,15 @@ Journal records live in ``<root>/transactions/<txid>.json``
 generation. After commit there is no rollback here (forward-fix only).
 
 Explicit limitations (do not mistake this for a transactional installer):
-- Single-controller assumption: journal transitions are not flock-
-  serialized. ``activate`` serializes the pointer flip itself, but a
-  concurrent second publisher/recoverer can interleave journal writes.
-  Production wiring must serialize publish/recover under admission.
+- Without a gate, a single-controller assumption applies: journal
+  transitions are not flock-serialized (``activate`` serializes only
+  the flip). With ``gate=`` + ``controller_id`` (a
+  ``SharedAdmissionGate`` rooted at the same directory), publish /
+  rollback / commit_verify run inside ``maintenance_exclusion`` —
+  journal writes and the flip (via ``_activate_locked``) are serialized
+  under the real install+writer flocks, and a second publisher fails
+  fast instead of interleaving journals. ``recover`` stays read-only
+  and ungated by design (classification must work after a crash).
 - Directory fsync is best-effort; power-loss durability of the journal
   or pointer beyond what ``release_switch`` already guarantees is not
   claimed. Pointer-vs-journal ordering races on power loss can leave
@@ -41,6 +46,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from contextlib import nullcontext
 import re
 import tempfile
 import time
@@ -155,89 +161,138 @@ def _hook(crash_hook, point: str) -> None:
         crash_hook(point)
 
 
-def publish(root: Path, name: str, *, txid: str, boot_id: str, crash_hook=None) -> dict:
+def _gate_context(root: Path, gate, controller_id):
+    """Admission-gate serialization context for journal transitions.
+
+    Without a gate this is a nullcontext and the caller accepts the
+    documented single-controller assumption. With a gate, the whole
+    publish/rollback/commit runs inside ``maintenance_exclusion``
+    (admission check + install/writer flocks held), so a second
+    publisher fails fast on the nonblocking install flock instead of
+    interleaving journals. The gate root must resolve to the publish
+    root (root reconciliation), else InstallTxError before any write.
+    """
+    if gate is None:
+        if controller_id is not None:
+            raise InstallTxError("controller_id requires a gate")
+        return nullcontext()
+    if controller_id is None:
+        raise InstallTxError("gate requires controller_id")
+    gate_root = getattr(gate, "root", None)
+    if gate_root is None or Path(gate_root).resolve() != root.resolve():
+        raise InstallTxError("gate root does not match publish root; refusing")
+    return gate.maintenance_exclusion(controller_id)
+
+
+def publish(root: Path, name: str, *, txid: str, boot_id: str, crash_hook=None,
+            gate=None, controller_id: str | None = None) -> dict:
     """Journal and publish one prepared generation, then commit it.
 
     Crash points (``crash_hook`` receives os-style point names):
     ``after_journal``, ``after_journal_publishing``, ``after_pointer``,
     ``before_commit``. Any hook exception propagates, leaving the
     journal at the last completed phase for ``recover`` to classify.
+
+    With ``gate`` (a SharedAdmissionGate) + ``controller_id``, every
+    journal transition and the pointer flip run inside
+    ``maintenance_exclusion``; the flip uses
+    ``release_switch._activate_locked`` because the install lock is
+    already held. Without a gate, ``activate`` takes that lock itself
+    and journal transitions rely on the single-controller assumption.
     """
     root = release_switch._check_root(root)
     if not (isinstance(txid, str) and _TXID.fullmatch(txid)):
         raise InstallTxError(f"invalid transaction id: {txid!r}")
-    if (root / "transactions" / f"{txid}.json").exists():
-        raise InstallTxError(f"transaction {txid!r} already exists")
-    candidate = release_switch._release(root, name)  # validates READY layout
-    previous = _current_name(root)
-    if previous == name:
-        raise InstallTxError(f"generation {name!r} is already current")
-    record = {
-        "txid": txid,
-        "generation": candidate.name,
-        "previous": previous,
-        "phase": "prepared",
-        "boot_id": boot_id,
-        "created_at": time.time(),
-    }
-    _write_journal(root, record)
-    _hook(crash_hook, "after_journal")
-    record["phase"] = "publishing"
-    _write_journal(root, record)
-    _hook(crash_hook, "after_journal_publishing")
-    release_switch.activate(root, name)
-    _hook(crash_hook, "after_pointer")
-    if _current_name(root) != name:
-        raise InstallTxError("pointer did not move to the published generation")
-    release_switch._release(root, name)  # re-validate before commit
-    _hook(crash_hook, "before_commit")
-    record["phase"] = "committed"
-    return _write_journal(root, record)
+    with _gate_context(root, gate, controller_id):
+        if (root / "transactions" / f"{txid}.json").exists():
+            raise InstallTxError(f"transaction {txid!r} already exists")
+        candidate = release_switch._release(root, name)  # validates READY layout
+        previous = _current_name(root)
+        if previous == name:
+            raise InstallTxError(f"generation {name!r} is already current")
+        record = {
+            "txid": txid,
+            "generation": candidate.name,
+            "previous": previous,
+            "phase": "prepared",
+            "boot_id": boot_id,
+            "created_at": time.time(),
+        }
+        _write_journal(root, record)
+        _hook(crash_hook, "after_journal")
+        record["phase"] = "publishing"
+        _write_journal(root, record)
+        _hook(crash_hook, "after_journal_publishing")
+        if gate is not None:
+            release_switch._activate_locked(root, name)
+        else:
+            release_switch.activate(root, name)
+        _hook(crash_hook, "after_pointer")
+        if _current_name(root) != name:
+            raise InstallTxError("pointer did not move to the published generation")
+        release_switch._release(root, name)  # re-validate before commit
+        _hook(crash_hook, "before_commit")
+        record["phase"] = "committed"
+        return _write_journal(root, record)
 
 
-def commit_verify(root: Path, name: str, *, boot_id: str) -> dict:
+def commit_verify(root: Path, name: str, *, boot_id: str,
+                  gate=None, controller_id: str | None = None) -> dict:
     """Mark a flipped-but-unverified publish committed after validation."""
     root = release_switch._check_root(root)
-    journal = _latest_journal(root, name)
-    if journal is None:
-        raise InstallTxError(f"no transaction journal for generation {name!r}")
-    if journal["boot_id"] != boot_id:
-        raise InstallTxError("transaction journal is from a different boot; refusing")
-    if journal["phase"] != "publishing":
-        raise InstallTxError(f"cannot commit-verify from phase {journal['phase']}")
-    if _current_name(root) != name:
-        raise InstallTxError("pointer is not at the published generation")
-    release_switch._release(root, name)
-    journal["phase"] = "committed"
-    return _write_journal(root, journal)
+    with _gate_context(root, gate, controller_id):
+        journal = _latest_journal(root, name)
+        if journal is None:
+            raise InstallTxError(f"no transaction journal for generation {name!r}")
+        if journal["boot_id"] != boot_id:
+            raise InstallTxError("transaction journal is from a different boot; refusing")
+        if journal["phase"] != "publishing":
+            raise InstallTxError(f"cannot commit-verify from phase {journal['phase']}")
+        if _current_name(root) != name:
+            raise InstallTxError("pointer is not at the published generation")
+        release_switch._release(root, name)
+        journal["phase"] = "committed"
+        return _write_journal(root, journal)
 
 
-def rollback(root: Path, name: str, *, boot_id: str) -> dict:
+def rollback(root: Path, name: str, *, boot_id: str,
+             gate=None, controller_id: str | None = None) -> dict:
     """Flip the pointer back, only while the transaction is uncommitted."""
     root = release_switch._check_root(root)
-    journal = _latest_journal(root, name)
-    if journal is None:
-        raise InstallTxError(f"no transaction journal for generation {name!r}")
-    if journal["boot_id"] != boot_id:
-        raise InstallTxError("transaction journal is from a different boot; refusing")
-    if journal["phase"] != "publishing":
-        raise InstallTxError(
-            f"rollback is only allowed before commit (phase={journal['phase']}); "
-            "after commit use forward-fix, not pointer rollback")
-    if _current_name(root) != name:
-        raise InstallTxError("pointer is not at the published generation; nothing to roll back")
-    previous = journal["previous"]
-    if previous is None:
-        with release_switch._install_lock(root):
-            link = root / "current"
-            if not link.is_symlink() or os.readlink(link) != f"releases/{name}":
-                raise InstallTxError("current pointer does not name the published generation")
-            link.unlink()
-            _sync_dir(root)
-    else:
-        release_switch.activate(root, previous)
-    journal["phase"] = "rolled_back"
-    return _write_journal(root, journal)
+    with _gate_context(root, gate, controller_id):
+        journal = _latest_journal(root, name)
+        if journal is None:
+            raise InstallTxError(f"no transaction journal for generation {name!r}")
+        if journal["boot_id"] != boot_id:
+            raise InstallTxError("transaction journal is from a different boot; refusing")
+        if journal["phase"] != "publishing":
+            raise InstallTxError(
+                f"rollback is only allowed before commit (phase={journal['phase']}); "
+                "after commit use forward-fix, not pointer rollback")
+        if _current_name(root) != name:
+            raise InstallTxError("pointer is not at the published generation; nothing to roll back")
+        previous = journal["previous"]
+        if previous is None:
+            if gate is not None:
+                # Install lock already held by maintenance_exclusion.
+                link = root / "current"
+                if not link.is_symlink() or os.readlink(link) != f"releases/{name}":
+                    raise InstallTxError("current pointer does not name the published generation")
+                link.unlink()
+                _sync_dir(root)
+            else:
+                with release_switch._install_lock(root):
+                    link = root / "current"
+                    if not link.is_symlink() or os.readlink(link) != f"releases/{name}":
+                        raise InstallTxError("current pointer does not name the published generation")
+                    link.unlink()
+                    _sync_dir(root)
+        elif gate is not None:
+            release_switch._activate_locked(root, previous)
+        else:
+            release_switch.activate(root, previous)
+        journal["phase"] = "rolled_back"
+        return _write_journal(root, journal)
 
 
 def recover(root: Path, name: str, *, boot_id: str) -> dict:

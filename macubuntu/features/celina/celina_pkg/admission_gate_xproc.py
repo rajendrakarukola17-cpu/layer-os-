@@ -126,6 +126,11 @@ def _pid_alive(pid: object) -> bool:
 class SharedAdmissionGate:
     """Flock-guarded admission state machine shared across processes."""
 
+    @property
+    def root(self) -> Path:
+        """The gate root directory (also the install/writer lock root)."""
+        return self._root
+
     def __init__(
         self,
         root: Path,

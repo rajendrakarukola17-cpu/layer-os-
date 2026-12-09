@@ -159,37 +159,49 @@ def activate(root: Path, name: str) -> ActivationResult:
     _check_id(name)
     root = _check_root(root)
     with _install_lock(root):
-        # The old installer publishes directly into these paths. Creating a
-        # pointer beside them does not migrate their consumers, and must not
-        # look like a successful upgrade. An eventual migration needs its own
-        # stopped-service and crash-recovery protocol.
-        for legacy in (root / "app", root / "venv"):
-            if os.path.lexists(legacy):
-                raise ReleaseLayoutError(f"Refusing implicit legacy layout adoption: {legacy}")
-        candidate = _release(root, name)
-        previous = _read_current(root)
-        if previous is not None and previous.name == name:
-            return ActivationResult(previous=previous, current=candidate)
-        flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
-        root_fd = os.open(root, flags)
-        temporary = f".current.{secrets.token_hex(16)}.tmp"
-        created = False
-        try:
-            os.symlink(f"releases/{name}", temporary, dir_fd=root_fd)
-            created = True
-            _sync_directory(root_fd)
-            _replace_current(root_fd, temporary)
-            try:
-                _sync_directory(root_fd)
-            except OSError as exc:
-                raise SwitchDurabilityUncertain(
-                    "Current pointer was replaced but directory sync failed; inspect current before retry"
-                ) from exc
-        finally:
-            if created:
-                try:
-                    os.unlink(temporary, dir_fd=root_fd)
-                except FileNotFoundError:
-                    pass
-            os.close(root_fd)
+        return _activate_locked(root, name)
+
+
+def _activate_locked(root: Path, name: str) -> ActivationResult:
+    """activate() body; caller must hold ``_install_lock(root)``.
+
+    ``root`` must already have passed ``_check_root``. Splitting this
+    out lets a caller that already holds the install lock for a wider
+    transaction (e.g. admission maintenance exclusion) flip the
+    pointer without re-acquiring it — flock on a second descriptor
+    would conflict even within one process.
+    """
+    # The old installer publishes directly into these paths. Creating a
+    # pointer beside them does not migrate their consumers, and must not
+    # look like a successful upgrade. An eventual migration needs its own
+    # stopped-service and crash-recovery protocol.
+    for legacy in (root / "app", root / "venv"):
+        if os.path.lexists(legacy):
+            raise ReleaseLayoutError(f"Refusing implicit legacy layout adoption: {legacy}")
+    candidate = _release(root, name)
+    previous = _read_current(root)
+    if previous is not None and previous.name == name:
         return ActivationResult(previous=previous, current=candidate)
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    root_fd = os.open(root, flags)
+    temporary = f".current.{secrets.token_hex(16)}.tmp"
+    created = False
+    try:
+        os.symlink(f"releases/{name}", temporary, dir_fd=root_fd)
+        created = True
+        _sync_directory(root_fd)
+        _replace_current(root_fd, temporary)
+        try:
+            _sync_directory(root_fd)
+        except OSError as exc:
+            raise SwitchDurabilityUncertain(
+                "Current pointer was replaced but directory sync failed; inspect current before retry"
+            ) from exc
+    finally:
+        if created:
+            try:
+                os.unlink(temporary, dir_fd=root_fd)
+            except FileNotFoundError:
+                pass
+        os.close(root_fd)
+    return ActivationResult(previous=previous, current=candidate)

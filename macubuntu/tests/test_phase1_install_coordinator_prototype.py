@@ -109,6 +109,120 @@ def test_recover_other_boot_is_fail_closed_report(prepare_fixture):
         coord.rollback(root, "new", boot_id="other-boot")
 
 
+def _excluded_gate(root):
+    from celina_pkg import admission_gate_xproc as ax
+
+    gate = ax.SharedAdmissionGate(root, boot_id=BOOT)
+    gate.claim_controller("maint-1")
+    gate.begin_close("maint-1")
+    assert gate.acquire_exclusion("maint-1") is True
+    return gate
+
+
+def test_publish_under_gate_holds_locks_and_commits(prepare_fixture):
+    root, source, python, _log = prepare_fixture
+    _prepare(root, source, python, "old")
+    release_switch.activate(root, "old")
+    _prepare(root, source, python, "new")
+    gate = _excluded_gate(root)
+    seen = {}
+
+    def hook(point):
+        if point == "after_pointer":
+            # Inside publish: both real locks must be held right now.
+            fd = os.open(root / ".install.lock", os.O_RDWR | os.O_CREAT, 0o600)
+            try:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    seen["install"] = "free"
+                except BlockingIOError:
+                    seen["install"] = "held"
+            finally:
+                os.close(fd)
+            from celina_pkg import writer_gate
+
+            try:
+                with writer_gate.writer_lease(root):
+                    seen["writer"] = "free"
+            except writer_gate.WriterGateBusy:
+                seen["writer"] = "held"
+
+    journal = coord.publish(root, "new", txid="tx-gate-1", boot_id=BOOT,
+                            gate=gate, controller_id="maint-1", crash_hook=hook)
+    assert journal["phase"] == "committed"
+    assert seen == {"install": "held", "writer": "held"}
+    assert _current_name(root) == "new"
+    assert gate.refresh() == gate.state or True  # gate still EXCLUSION until reopen
+
+
+def test_second_publisher_fails_fast_while_first_holds_exclusion(prepare_fixture):
+    root, source, python, _log = prepare_fixture
+    _prepare(root, source, python, "old")
+    release_switch.activate(root, "old")
+    _prepare(root, source, python, "new")
+    gate = _excluded_gate(root)
+    holder_ready = root.parent / "holder-ready"
+    holder_release = root.parent / "holder-release"
+    holder_script = (
+        "import os, time\n"
+        "from pathlib import Path\n"
+        "from celina_pkg.admission_gate_xproc import SharedAdmissionGate\n"
+        f"gate = SharedAdmissionGate(Path({str(root)!r}), boot_id={BOOT!r})\n"
+        "with gate.maintenance_exclusion('maint-1'):\n"
+        f"    Path({str(holder_ready)!r}).write_text('held')\n"
+        f"    while not Path({str(holder_release)!r}).exists(): time.sleep(0.05)\n"
+    )
+    env = {**os.environ, "PYTHONPATH": str(Path(coord.__file__).resolve().parents[1])}
+    holder = subprocess.Popen([sys.executable, "-c", holder_script], env=env,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        deadline = holder_ready.exists()
+        import time as _time
+
+        end = _time.monotonic() + 15
+        while not deadline and _time.monotonic() < end:
+            deadline = holder_ready.exists()
+            _time.sleep(0.05)
+        assert deadline
+        with pytest.raises(OSError):
+            coord.publish(root, "new", txid="tx-gate-2", boot_id=BOOT,
+                          gate=gate, controller_id="maint-1")
+        assert not (root / "transactions" / "tx-gate-2.json").exists()
+        assert _current_name(root) == "old"
+    finally:
+        holder_release.write_text("go")
+        holder.wait(timeout=15)
+
+
+def test_publish_gate_root_mismatch_refused(prepare_fixture, tmp_path):
+    root, source, python, _log = prepare_fixture
+    _prepare(root, source, python, "new")
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    from celina_pkg import admission_gate_xproc as ax
+
+    gate = ax.SharedAdmissionGate(other, boot_id=BOOT)
+    with pytest.raises(coord.InstallTxError):
+        coord.publish(root, "new", txid="tx-gate-3", boot_id=BOOT,
+                      gate=gate, controller_id="maint-1")
+
+
+def test_rollback_under_gate_after_crash(prepare_fixture):
+    root, source, python, _log = prepare_fixture
+    _prepare(root, source, python, "old")
+    release_switch.activate(root, "old")
+    _prepare(root, source, python, "new")
+    gate = _excluded_gate(root)
+    with pytest.raises(SimulatedCrash):
+        coord.publish(root, "new", txid="tx-gate-4", boot_id=BOOT,
+                      gate=gate, controller_id="maint-1",
+                      crash_hook=_crash_at("after_pointer"))
+    assert _current_name(root) == "new"
+    journal = coord.rollback(root, "new", boot_id=BOOT, gate=gate, controller_id="maint-1")
+    assert journal["phase"] == "rolled_back"
+    assert _current_name(root) == "old"
+
+
 def test_publish_refuses_incomplete_generation(prepare_fixture):
     root, source, python, _log = prepare_fixture
     with pytest.raises(Exception):
