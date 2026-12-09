@@ -366,6 +366,8 @@ def _latest_journal(root: Path, generation: str) -> dict | None:
         return None
     candidates = []
     for path in sorted(tx_dir.glob("*.json")):
+        if path.name.endswith(".retire.json"):
+            continue  # retirement journals share the transactions directory
         journal = _read_journal(path)
         if journal["generation"] == generation:
             candidates.append(journal)
@@ -407,10 +409,9 @@ def _gate_context(root: Path, gate, controller_id):
     return gate.maintenance_exclusion(controller_id)
 
 
-def publish(root: Path, name: str, *, txid: str, boot_id: str, crash_hook=None,
-            gate=None, controller_id: str | None = None,
-            units_source: Path | None = None, units_dir: Path | None = None,
-            data_dir: Path | None = None, data_databases: list[str] | None = None) -> dict:
+def _publish_inner(root: Path, name: str, *, txid: str, boot_id: str, crash_hook=None,
+                   activate_locked: bool, units_source=None, units_dir=None,
+                   data_dir=None, data_databases=None) -> dict:
     """Journal and publish one prepared generation, then commit it.
 
     Crash points (``crash_hook`` receives os-style point names):
@@ -434,77 +435,94 @@ def publish(root: Path, name: str, *, txid: str, boot_id: str, crash_hook=None,
     applied flag is journaled before the ``after_units`` point.
     Rollback restores the backups. Symlinked live units are refused.
     """
+    if (root / "transactions" / f"{txid}.json").exists():
+        raise InstallTxError(f"transaction {txid!r} already exists")
+    candidate = release_switch._release(root, name)  # validates READY layout
+    previous = _current_name(root)
+    if previous == name:
+        raise InstallTxError(f"generation {name!r} is already current")
+    if units_source is not None and units_dir is None:
+        raise InstallTxError("units_dir is required with units_source")
+    staged_files = (
+        _validated_staged_units(Path(units_source)) if units_source is not None else []
+    )
+    units_meta = (
+        _snapshot_live_units(root, txid, Path(units_dir), staged_files)
+        if staged_files else []
+    )
+    if data_databases is not None and data_dir is None:
+        raise InstallTxError("data_dir is required with data_databases")
+    if data_dir is not None and not data_databases:
+        raise InstallTxError("data_databases is required with data_dir")
+    data_meta = (
+        _snapshot_data(root, txid, Path(data_dir), list(data_databases))
+        if data_databases else []
+    )
+    if data_meta:
+        _hook(crash_hook, "after_data_snapshot")
+    record = {
+        "txid": txid,
+        "generation": candidate.name,
+        "previous": previous,
+        "phase": "prepared",
+        "boot_id": boot_id,
+        "created_at": time.time(),
+        "units": units_meta,
+        "units_applied": False,
+        "units_restored": False,
+        "units_dir": str(Path(units_dir)) if staged_files else None,
+        "data": data_meta,
+        "data_dir": str(Path(data_dir)) if data_meta else None,
+    }
+    _write_journal(root, record)
+    _hook(crash_hook, "after_journal")
+    record["phase"] = "publishing"
+    _write_journal(root, record)
+    _hook(crash_hook, "after_journal_publishing")
+    if staged_files:
+        _apply_units(Path(units_dir),
+                     {p.name: p for p in staged_files}, units_meta)
+        record["units_applied"] = True
+        _write_journal(root, record)
+        _hook(crash_hook, "after_units")
+    if activate_locked:
+        release_switch._activate_locked(root, name)
+    else:
+        release_switch.activate(root, name)
+    _hook(crash_hook, "after_pointer")
+    if _current_name(root) != name:
+        raise InstallTxError("pointer did not move to the published generation")
+    release_switch._release(root, name)  # re-validate before commit
+    if staged_files and not _live_units_match(Path(units_dir), units_meta):
+        raise InstallTxError("live units do not match staged units")
+    if data_meta:
+        snap_state = _verify_data_snapshot(root, txid, data_meta)
+        if snap_state != "snapshotted":
+            raise InstallTxError(f"data snapshot verification failed: {snap_state}")
+    _hook(crash_hook, "before_commit")
+    record["phase"] = "committed"
+    return _write_journal(root, record)
+
+
+def publish(root: Path, name: str, *, txid: str, boot_id: str, crash_hook=None,
+            gate=None, controller_id: str | None = None,
+            units_source: Path | None = None, units_dir: Path | None = None,
+            data_dir: Path | None = None, data_databases: list[str] | None = None) -> dict:
+    """Journal and publish one prepared generation, then commit it.
+
+    Thin wrapper over ``_publish_inner``: validates root/txid, then runs
+    the whole journaled publish inside the gate context when a gate is
+    given (see ``_publish_inner`` for crash points and limits).
+    """
     root = release_switch._check_root(root)
     if not (isinstance(txid, str) and _TXID.fullmatch(txid)):
         raise InstallTxError(f"invalid transaction id: {txid!r}")
     with _gate_context(root, gate, controller_id):
-        if (root / "transactions" / f"{txid}.json").exists():
-            raise InstallTxError(f"transaction {txid!r} already exists")
-        candidate = release_switch._release(root, name)  # validates READY layout
-        previous = _current_name(root)
-        if previous == name:
-            raise InstallTxError(f"generation {name!r} is already current")
-        if units_source is not None and units_dir is None:
-            raise InstallTxError("units_dir is required with units_source")
-        staged_files = (
-            _validated_staged_units(Path(units_source)) if units_source is not None else []
-        )
-        units_meta = (
-            _snapshot_live_units(root, txid, Path(units_dir), staged_files)
-            if staged_files else []
-        )
-        if data_databases is not None and data_dir is None:
-            raise InstallTxError("data_dir is required with data_databases")
-        if data_dir is not None and not data_databases:
-            raise InstallTxError("data_databases is required with data_dir")
-        data_meta = (
-            _snapshot_data(root, txid, Path(data_dir), list(data_databases))
-            if data_databases else []
-        )
-        if data_meta:
-            _hook(crash_hook, "after_data_snapshot")
-        record = {
-            "txid": txid,
-            "generation": candidate.name,
-            "previous": previous,
-            "phase": "prepared",
-            "boot_id": boot_id,
-            "created_at": time.time(),
-            "units": units_meta,
-            "units_applied": False,
-            "units_restored": False,
-            "units_dir": str(Path(units_dir)) if staged_files else None,
-            "data": data_meta,
-            "data_dir": str(Path(data_dir)) if data_meta else None,
-        }
-        _write_journal(root, record)
-        _hook(crash_hook, "after_journal")
-        record["phase"] = "publishing"
-        _write_journal(root, record)
-        _hook(crash_hook, "after_journal_publishing")
-        if staged_files:
-            _apply_units(Path(units_dir),
-                         {p.name: p for p in staged_files}, units_meta)
-            record["units_applied"] = True
-            _write_journal(root, record)
-            _hook(crash_hook, "after_units")
-        if gate is not None:
-            release_switch._activate_locked(root, name)
-        else:
-            release_switch.activate(root, name)
-        _hook(crash_hook, "after_pointer")
-        if _current_name(root) != name:
-            raise InstallTxError("pointer did not move to the published generation")
-        release_switch._release(root, name)  # re-validate before commit
-        if staged_files and not _live_units_match(Path(units_dir), units_meta):
-            raise InstallTxError("live units do not match staged units")
-        if data_meta:
-            snap_state = _verify_data_snapshot(root, txid, data_meta)
-            if snap_state != "snapshotted":
-                raise InstallTxError(f"data snapshot verification failed: {snap_state}")
-        _hook(crash_hook, "before_commit")
-        record["phase"] = "committed"
-        return _write_journal(root, record)
+        return _publish_inner(
+            root, name, txid=txid, boot_id=boot_id, crash_hook=crash_hook,
+            activate_locked=gate is not None,
+            units_source=units_source, units_dir=units_dir,
+            data_dir=data_dir, data_databases=data_databases)
 
 
 def commit_verify(root: Path, name: str, *, boot_id: str,
@@ -537,59 +555,62 @@ def commit_verify(root: Path, name: str, *, boot_id: str,
         return _write_journal(root, journal)
 
 
-def rollback(root: Path, name: str, *, boot_id: str,
-             gate=None, controller_id: str | None = None) -> dict:
+def _rollback_locked(root: Path, name: str, *, boot_id: str) -> dict:
     """Flip the pointer back, only while the transaction is uncommitted."""
-    root = release_switch._check_root(root)
-    with _gate_context(root, gate, controller_id):
-        journal = _latest_journal(root, name)
-        if journal is None:
-            raise InstallTxError(f"no transaction journal for generation {name!r}")
-        if journal["boot_id"] != boot_id:
-            raise InstallTxError("transaction journal is from a different boot; refusing")
-        if journal["phase"] != "publishing":
-            raise InstallTxError(
-                f"rollback is only allowed before commit (phase={journal['phase']}); "
-                "after commit use forward-fix, not pointer rollback")
-        meta = journal.get("units") or []
-        live_dir = Path(journal["units_dir"]) if meta and journal.get("units_dir") else None
-        if _current_name(root) != name:
-            if meta and journal.get("units_applied"):
-                # Pointer never flipped, but units were applied: restore
-                # them and conclude the transaction as rolled back.
-                _restore_units(root, journal["txid"], live_dir, meta)
-                journal["units_applied"] = False
-                journal["units_restored"] = True
-                journal["phase"] = "rolled_back"
-                return _write_journal(root, journal)
-            raise InstallTxError("pointer is not at the published generation; nothing to roll back")
+    journal = _latest_journal(root, name)
+    if journal is None:
+        raise InstallTxError(f"no transaction journal for generation {name!r}")
+    if journal["boot_id"] != boot_id:
+        raise InstallTxError("transaction journal is from a different boot; refusing")
+    if journal["phase"] != "publishing":
+        raise InstallTxError(
+            f"rollback is only allowed before commit (phase={journal['phase']}); "
+            "after commit use forward-fix, not pointer rollback")
+    meta = journal.get("units") or []
+    live_dir = Path(journal["units_dir"]) if meta and journal.get("units_dir") else None
+    if _current_name(root) != name:
         if meta and journal.get("units_applied"):
+            # Pointer never flipped, but units were applied: restore
+            # them and conclude the transaction as rolled back.
             _restore_units(root, journal["txid"], live_dir, meta)
             journal["units_applied"] = False
             journal["units_restored"] = True
-            _write_journal(root, journal)  # persist before pointer flip
-        previous = journal["previous"]
-        if previous is None:
-            if gate is not None:
-                # Install lock already held by maintenance_exclusion.
-                link = root / "current"
-                if not link.is_symlink() or os.readlink(link) != f"releases/{name}":
-                    raise InstallTxError("current pointer does not name the published generation")
-                link.unlink()
-                _sync_dir(root)
-            else:
-                with release_switch._install_lock(root):
-                    link = root / "current"
-                    if not link.is_symlink() or os.readlink(link) != f"releases/{name}":
-                        raise InstallTxError("current pointer does not name the published generation")
-                    link.unlink()
-                    _sync_dir(root)
-        elif gate is not None:
-            release_switch._activate_locked(root, previous)
-        else:
-            release_switch.activate(root, previous)
-        journal["phase"] = "rolled_back"
-        return _write_journal(root, journal)
+            journal["phase"] = "rolled_back"
+            return _write_journal(root, journal)
+        raise InstallTxError("pointer is not at the published generation; nothing to roll back")
+    if meta and journal.get("units_applied"):
+        _restore_units(root, journal["txid"], live_dir, meta)
+        journal["units_applied"] = False
+        journal["units_restored"] = True
+        _write_journal(root, journal)  # persist before pointer flip
+    previous = journal["previous"]
+    if previous is None:
+        # Caller holds the install lock (gate exclusion or wrapper lock).
+        link = root / "current"
+        if not link.is_symlink() or os.readlink(link) != f"releases/{name}":
+            raise InstallTxError("current pointer does not name the published generation")
+        link.unlink()
+        _sync_dir(root)
+    else:
+        release_switch._activate_locked(root, previous)
+    journal["phase"] = "rolled_back"
+    return _write_journal(root, journal)
+
+
+def rollback(root: Path, name: str, *, boot_id: str,
+             gate=None, controller_id: str | None = None) -> dict:
+    """Flip the pointer back, only while the transaction is uncommitted.
+
+    With a gate, runs inside ``maintenance_exclusion``; without one,
+    holds the install lock for the whole rollback. Either way the
+    flip itself uses ``_activate_locked`` under that held lock.
+    """
+    root = release_switch._check_root(root)
+    if gate is not None:
+        with _gate_context(root, gate, controller_id):
+            return _rollback_locked(root, name, boot_id=boot_id)
+    with release_switch._install_lock(root):
+        return _rollback_locked(root, name, boot_id=boot_id)
 
 
 def recover(root: Path, name: str, *, boot_id: str,
@@ -746,12 +767,296 @@ def plan_legacy_migration(root: Path, *, boot_id: str,
     }
 
 
+_RETIRE_FORMAT = "celina.legacy-retire.prototype.v1"
+
+
+def _check_legacy_root(root: Path) -> Path:
+    root = Path(root)
+    if not root.is_absolute() or root.is_symlink() or not root.is_dir():
+        raise InstallTxError(
+            f"install root must be an existing absolute non-symlink directory: {root}")
+    return root
+
+
+def _retire_journal_path(root: Path, txid: str) -> Path:
+    return root / "transactions" / f"{txid}.retire.json"
+
+
+def _write_retire_journal(root: Path, record: dict) -> dict:
+    payload = {k: v for k, v in record.items() if k != "checksum"}
+    payload["format"] = _RETIRE_FORMAT
+    payload["updated_at"] = time.time()
+    payload["checksum"] = _checksum(payload)
+    tx_dir = root / "transactions"
+    tx_dir.mkdir(parents=True, exist_ok=True)
+    target = _retire_journal_path(root, record["txid"])
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{record['txid']}.retire.", suffix=".tmp", dir=tx_dir)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(json.dumps(payload, sort_keys=True) + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp_name, target)
+    finally:
+        try:
+            os.unlink(tmp_name)
+        except FileNotFoundError:
+            pass
+    _sync_dir(tx_dir)
+    return payload
+
+
+def _read_retire_journal(root: Path, txid: str) -> dict | None:
+    path = _retire_journal_path(root, txid)
+    if not path.exists():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise InstallTxError(f"unreadable retirement journal {path.name}: {exc}") from exc
+    if not isinstance(payload, dict) or payload.get("format") != _RETIRE_FORMAT:
+        raise InstallTxError("retirement journal has wrong format")
+    checksum = payload.get("checksum")
+    body = {k: v for k, v in payload.items() if k != "checksum"}
+    if not isinstance(checksum, str) or _checksum(body) != checksum:
+        raise InstallTxError("retirement journal checksum mismatch (torn or tampered)")
+    if payload.get("txid") != txid or payload.get("phase") not in ("prepared", "retired", "restored"):
+        raise InstallTxError("retirement journal fields invalid")
+    for key in ("app_identity", "venv_identity"):
+        value = payload.get(key)
+        if not (isinstance(value, list) and len(value) == 2
+                and all(type(v) is int and v >= 0 for v in value)):
+            raise InstallTxError(f"retirement journal {key} malformed")
+    if not isinstance(payload.get("boot_id"), str) or not payload.get("boot_id"):
+        raise InstallTxError("retirement journal boot_id malformed")
+    return payload
+
+
+def _retire_locked(root: Path, txid: str, boot_id: str,
+                   app_identity: list[int], venv_identity: list[int]) -> dict:
+    """Move legacy app/venv aside under .retired-legacy/<txid>/.
+
+    Caller must hold the install lock (gate exclusion or the public
+    wrapper's install lock). Identities are re-verified immediately
+    before moving; a crash mid-move leaves phase=prepared with one
+    directory moved, which recover_legacy_retirement classifies and
+    restore_legacy_layout can undo per-directory.
+    """
+    info = inspect_legacy_layout(root)
+    if info["classification"] != "legacy-only":
+        raise InstallTxError(
+            f"retirement requires legacy-only layout, got {info['classification']}")
+    if info["app_identity"] != app_identity or info["venv_identity"] != venv_identity:
+        raise InstallTxError("legacy identity mismatch: layout changed since inspection")
+    dest_root = root / ".retired-legacy" / txid
+    if os.path.lexists(dest_root):
+        raise InstallTxError(f"retirement destination already exists: {dest_root}")
+    if _retire_journal_path(root, txid).exists():
+        raise InstallTxError(f"retirement transaction {txid!r} already exists")
+    record = {
+        "txid": txid,
+        "phase": "prepared",
+        "boot_id": boot_id,
+        "app_identity": app_identity,
+        "venv_identity": venv_identity,
+        "created_at": time.time(),
+    }
+    _write_retire_journal(root, record)
+    dest_root.mkdir(parents=True, mode=0o700)
+    os.rename(root / "app", dest_root / "app")
+    _sync_dir(root)
+    _sync_dir(dest_root)
+    os.rename(root / "venv", dest_root / "venv")
+    _sync_dir(root)
+    _sync_dir(dest_root)
+    record["phase"] = "retired"
+    return _write_retire_journal(root, record)
+
+
+def _restore_locked(root: Path, txid: str, boot_id: str) -> dict:
+    """Move retired legacy dirs back; caller holds the install lock."""
+    record = _read_retire_journal(root, txid)
+    if record is None:
+        raise InstallTxError(f"no retirement journal for {txid!r}")
+    if record["boot_id"] != boot_id:
+        raise InstallTxError("retirement journal is from a different boot; refusing")
+    if record["phase"] == "restored":
+        raise InstallTxError("legacy layout already restored")
+    dest_root = root / ".retired-legacy" / txid
+    moved = False
+    for kind, key in (("app", "app_identity"), ("venv", "venv_identity")):
+        live = root / kind
+        retired = dest_root / kind
+        if os.path.lexists(live):
+            if os.path.lexists(retired):
+                raise InstallTxError(f"both live and retired {kind} exist; refusing")
+            continue
+        if not os.path.lexists(retired):
+            continue
+        if _layout_identity(retired) != record[key]:
+            raise InstallTxError(f"retired {kind} identity mismatch; refusing restore")
+        os.rename(retired, live)
+        _sync_dir(root)
+        _sync_dir(dest_root)
+        moved = True
+    if not moved and record["phase"] == "prepared":
+        raise InstallTxError("nothing was retired; nothing to restore")
+    record["phase"] = "restored"
+    return _write_retire_journal(root, record)
+
+
+def retire_legacy_layout(root: Path, txid: str, *, boot_id: str,
+                         expected_app_identity: list[int],
+                         expected_venv_identity: list[int],
+                         gate=None, controller_id: str | None = None) -> dict:
+    """Move the legacy app/venv aside under .retired-legacy/<txid>/.
+
+    Identities must match the caller's inspected values exactly.
+    With a gate, runs inside ``maintenance_exclusion``; without one,
+    holds the install lock (single-controller assumption documented
+    in the module docstring).
+    """
+    root = _check_legacy_root(root)
+    if not (isinstance(txid, str) and _TXID.fullmatch(txid)):
+        raise InstallTxError(f"invalid transaction id: {txid!r}")
+    if gate is not None:
+        with _gate_context(root, gate, controller_id):
+            return _retire_locked(root, txid, boot_id,
+                                  expected_app_identity, expected_venv_identity)
+    with release_switch._install_lock(root):
+        return _retire_locked(root, txid, boot_id,
+                              expected_app_identity, expected_venv_identity)
+
+
+def restore_legacy_layout(root: Path, txid: str, *, boot_id: str,
+                          gate=None, controller_id: str | None = None) -> dict:
+    """Move retired legacy app/venv back to their live paths."""
+    root = _check_legacy_root(root)
+    if not (isinstance(txid, str) and _TXID.fullmatch(txid)):
+        raise InstallTxError(f"invalid transaction id: {txid!r}")
+    if gate is not None:
+        with _gate_context(root, gate, controller_id):
+            return _restore_locked(root, txid, boot_id)
+    with release_switch._install_lock(root):
+        return _restore_locked(root, txid, boot_id)
+
+
+def recover_legacy_retirement(root: Path, txid: str) -> dict:
+    """Classify a retirement transaction. Read-only."""
+    root = _check_legacy_root(root)
+    if not (isinstance(txid, str) and _TXID.fullmatch(txid)):
+        raise InstallTxError(f"invalid transaction id: {txid!r}")
+    record = _read_retire_journal(root, txid)
+    dest_root = root / ".retired-legacy" / txid
+    base = {
+        "txid": txid,
+        "phase": record["phase"] if record else None,
+        "boot_id": record["boot_id"] if record else None,
+        "retired_app_present": os.path.lexists(dest_root / "app"),
+        "retired_venv_present": os.path.lexists(dest_root / "venv"),
+        "live_app_present": os.path.lexists(root / "app"),
+        "live_venv_present": os.path.lexists(root / "venv"),
+    }
+    if record is None:
+        return {"status": "no-retirement", **base}
+    if record["phase"] == "restored":
+        back_ok = (
+            _layout_identity(root / "app") == record["app_identity"]
+            and _layout_identity(root / "venv") == record["venv_identity"])
+        return {"status": "restored" if back_ok else "identity-mismatch", **base}
+    if record["phase"] == "prepared":
+        any_retired = base["retired_app_present"] or base["retired_venv_present"]
+        return {"status": "partially-retired" if any_retired else "prepared-not-retired", **base}
+    # phase == retired
+    both_match = (
+        _layout_identity(dest_root / "app") == record["app_identity"]
+        and _layout_identity(dest_root / "venv") == record["venv_identity"])
+    any_present = base["retired_app_present"] or base["retired_venv_present"]
+    if both_match:
+        status = "retired-awaiting-publish-or-restore"
+    elif any_present:
+        status = "identity-mismatch"
+    else:
+        status = "retired-missing"
+    return {"status": status, **base}
+
+
+def execute_legacy_migration(root: Path, name: str, *, txid: str, boot_id: str,
+                             gate, controller_id: str,
+                             enable_cutover: bool = False, crash_hook=None,
+                             units_source: Path | None = None,
+                             units_dir: Path | None = None,
+                             data_dir: Path | None = None,
+                             data_databases: list[str] | None = None) -> dict:
+    """Retire the legacy layout and publish the managed generation.
+
+    Requires explicit ``enable_cutover=True`` (default disabled) and an
+    admission gate in EXCLUSION state. Sequence inside one
+    ``maintenance_exclusion``: verify legacy-only + identities ->
+    journaled retire (move aside) -> journaled publish (pointer flip
+    via the locked path) -> committed. On publish failure the pointer
+    is rolled back (if flipped) and the legacy layout restored before
+    the original exception propagates; cleanup failures are chained
+    into an InstallTxError rather than hidden. A hard kill mid-flow
+    leaves the retire journal for ``recover_legacy_retirement`` +
+    ``restore_legacy_layout`` to undo manually. ``crash_hook`` points:
+    ``after_retire`` plus all publish points.
+    """
+    if not enable_cutover:
+        raise InstallTxError(
+            "legacy cutover execution is disabled in the prototype; an "
+            "explicit opt-in with approved retirement protocol is required")
+    if gate is None or controller_id is None:
+        raise InstallTxError("migration requires an admission gate + controller_id")
+    root = release_switch._check_root(root)
+    if not (isinstance(txid, str) and _TXID.fullmatch(txid)):
+        raise InstallTxError(f"invalid transaction id: {txid!r}")
+    with gate.maintenance_exclusion(controller_id):
+        info = inspect_legacy_layout(root)
+        if info["classification"] != "legacy-only":
+            raise InstallTxError(
+                f"migration requires legacy-only layout, got {info['classification']}")
+        retire_record = _retire_locked(
+            root, txid, boot_id, info["app_identity"], info["venv_identity"])
+        _hook(crash_hook, "after_retire")
+        failure: Exception | None = None
+        publish_record = None
+        try:
+            publish_record = _publish_inner(
+                root, name, txid=txid, boot_id=boot_id, crash_hook=crash_hook,
+                activate_locked=True, units_source=units_source,
+                units_dir=units_dir, data_dir=data_dir,
+                data_databases=data_databases)
+        except Exception as exc:
+            failure = exc
+        if failure is not None:
+            cleanup_errors: list[str] = []
+            try:
+                _rollback_locked(root, name, boot_id=boot_id)
+            except Exception as rb_exc:  # includes nothing-to-roll-back cases
+                cleanup_errors.append(f"pointer rollback: {rb_exc}")
+            try:
+                _restore_locked(root, txid, boot_id)
+            except Exception as rs_exc:
+                cleanup_errors.append(f"legacy restore: {rs_exc}")
+            if cleanup_errors:
+                raise InstallTxError(
+                    f"migration failed ({failure}); cleanup incomplete: {cleanup_errors}"
+                ) from failure
+            raise failure
+        return {"retirement": retire_record, "publish": publish_record}
+
+
 __all__ = [
     "InstallTxError",
     "commit_verify",
+    "execute_legacy_migration",
     "inspect_legacy_layout",
     "plan_legacy_migration",
     "publish",
     "recover",
+    "recover_legacy_retirement",
+    "restore_legacy_layout",
+    "retire_legacy_layout",
     "rollback",
 ]

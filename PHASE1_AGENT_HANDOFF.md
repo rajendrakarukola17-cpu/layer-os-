@@ -255,10 +255,10 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
    restored and data snapshots journaled/verified (never
    auto-restored) inside the transaction; services, data mutation,
    and schema remain outside it; legacy migration is planned +
-   rehearsed with the cutover step hard-disabled (inspect/plan
-   implemented, publish into a legacy-present root still refused by
-   `activate`, legacy tree byte-untouched); VM validation still
-   required).
+   rehearsed with the retirement step prototyped behind an explicit
+   `enable_cutover` opt-in (identity-verified move-aside + restore,
+   publish-failure auto-restore — disposable fixtures only; production
+   enablement still needs approval + VM validation).
    Prototypes/models exist (`writer_gate.py`, `maintenance_simulator.py`,
    admission design docs) — none is integrated enforcement.
 5. **Data recovery (Workstream D, G04–G05):** apply paths intentionally
@@ -339,6 +339,7 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
 | 2026-12-09 | (this series) | Sandbox set-restore rehearsal (`restore_snapshot_set_to_sandbox`): verified set copied to separate sandbox (all-or-nothing destination pre-check), restored copies re-validated + links re-checked, originals untouched; validly-signed drift refused before any copy | Linux storage cluster **262 passed** |
 | 2026-12-09 | (this series) | Non-cooperating-writer capture boundary proven: gate-ignoring subprocess mutates traces between per-store snapshots during gate capture (unblocked), signed-set build refuses the torn combination | Linux storage cluster **263 passed** |
 | 2026-12-09 | (this series) | Legacy migration planning prototype: read-only layout classification (legacy-only/partial/managed-only/mixed/neither + identities), step plan with cutover hard-disabled, publish-into-legacy refusal preserved (journal aborted-not-flipped, legacy byte-untouched) | Linux coordinator **37 passed**; release cluster **131 passed** |
+| 2026-12-09 | (this series) | Legacy retirement/cutover prototype behind explicit opt-in: identity-verified journaled move-aside + restore, `execute_legacy_migration` (retire → gate-serialized publish → auto-restore on failure), retirement recovery classifier | Linux coordinator **42 passed**; release cluster **136 passed**; hygiene clean |
 
 Working-tree SHA-256 at last update (not a candidate): `gear05.py`
 `9bcdd7745a977c828d9657d225f2a51aa31fc75f7341dc20bb7d4cfcd5da8c62`,

@@ -161,6 +161,19 @@ classifies `aborted-not-flipped`, and the legacy tree is byte-untouched.
 A real migration needs that retirement step designed and approved as
 its own protocol (identity checks, operator confirmation, rollback of
 the retirement itself); mixed layouts are reported, never repaired.
+**Update (2026-12-09):** the retirement step is now prototyped behind
+an explicit `enable_cutover=True` opt-in (default refuses):
+`execute_legacy_migration` runs inside one `maintenance_exclusion` —
+identity-verified move of legacy `app`/`venv` to
+`.retired-legacy/<txid>/` under its own checksummed journal
+(`prepared→retired→restored`), then the gate-serialized publish; on
+publish failure the pointer is rolled back and the legacy layout
+restored (original identities re-verified) before the failure
+propagates, and cleanup failures are chained loudly.
+`recover_legacy_retirement` classifies retired/partial/restored/
+identity-mismatch states read-only for crash-after-retire recovery.
+Exercised only on disposable fixtures; production enablement still
+requires the approvals and VM validation above.
 
 ## Explicit non-goals / limits
 

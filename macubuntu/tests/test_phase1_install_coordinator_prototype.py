@@ -983,6 +983,114 @@ def test_migration_rehearsal_publish_refused_while_legacy_present(prepare_fixtur
     assert status["phase"] == "publishing"
 
 
+def test_retire_and_restore_legacy_layout(tmp_path):
+    root = _legacy_layout(tmp_path)
+    info = coord.inspect_legacy_layout(root)
+    record = coord.retire_legacy_layout(
+        root, "retire-1", boot_id=BOOT,
+        expected_app_identity=info["app_identity"],
+        expected_venv_identity=info["venv_identity"])
+    assert record["phase"] == "retired"
+    assert not (root / "app").exists() and not (root / "venv").exists()
+    retired_app = root / ".retired-legacy" / "retire-1" / "app"
+    assert (retired_app / "celina_pkg" / "router.py").is_file()
+    status = coord.recover_legacy_retirement(root, "retire-1")
+    assert status["status"] == "retired-awaiting-publish-or-restore"
+
+    restored = coord.restore_legacy_layout(root, "retire-1", boot_id=BOOT)
+    assert restored["phase"] == "restored"
+    assert (root / "app" / "celina_pkg" / "router.py").is_file()
+    assert (root / "venv" / "pyvenv.cfg").is_file()
+    assert coord.recover_legacy_retirement(root, "retire-1")["status"] == "restored"
+    with pytest.raises(coord.InstallTxError):
+        coord.restore_legacy_layout(root, "retire-1", boot_id=BOOT)
+
+
+def test_retire_refuses_identity_mismatch_and_occupied_destination(tmp_path):
+    root = _legacy_layout(tmp_path)
+    info = coord.inspect_legacy_layout(root)
+    with pytest.raises(coord.InstallTxError, match="identity"):
+        coord.retire_legacy_layout(
+            root, "retire-x", boot_id=BOOT,
+            expected_app_identity=[0, 0],
+            expected_venv_identity=info["venv_identity"])
+    assert (root / "app").is_dir() and (root / "venv").is_dir()  # untouched
+
+    occupied = root / ".retired-legacy" / "retire-y"
+    occupied.mkdir(parents=True)
+    (occupied / "app").mkdir()
+    with pytest.raises(coord.InstallTxError):
+        coord.retire_legacy_layout(
+            root, "retire-y", boot_id=BOOT,
+            expected_app_identity=info["app_identity"],
+            expected_venv_identity=info["venv_identity"])
+    assert (root / "app").is_dir()
+
+
+def test_execute_legacy_migration_requires_opt_in(prepare_fixture, tmp_path):
+    from celina_pkg import admission_gate_xproc as ax
+
+    legacy_root = _legacy_layout(tmp_path)
+    _root2, source, python, _log = prepare_fixture
+    _prepare(legacy_root, source, python, "new")
+    gate = ax.SharedAdmissionGate(legacy_root, boot_id=BOOT)
+    gate.claim_controller("maint-1")
+    gate.begin_close("maint-1")
+    assert gate.acquire_exclusion("maint-1") is True
+    with pytest.raises(coord.InstallTxError, match="disabled"):
+        coord.execute_legacy_migration(
+            legacy_root, "new", txid="mig-0", boot_id=BOOT,
+            gate=gate, controller_id="maint-1")
+    assert (legacy_root / "app").is_dir()
+    assert not os.path.lexists(legacy_root / "current")
+
+
+def test_execute_legacy_migration_happy_path(prepare_fixture, tmp_path):
+    from celina_pkg import admission_gate_xproc as ax
+
+    legacy_root = _legacy_layout(tmp_path)
+    _root2, source, python, _log = prepare_fixture
+    _prepare(legacy_root, source, python, "new")
+    gate = ax.SharedAdmissionGate(legacy_root, boot_id=BOOT)
+    gate.claim_controller("maint-1")
+    gate.begin_close("maint-1")
+    assert gate.acquire_exclusion("maint-1") is True
+    result = coord.execute_legacy_migration(
+        legacy_root, "new", txid="mig-1", boot_id=BOOT,
+        gate=gate, controller_id="maint-1", enable_cutover=True)
+    assert result["publish"]["phase"] == "committed"
+    assert result["retirement"]["phase"] == "retired"
+    assert _current_name(legacy_root) == "new"
+    assert not (legacy_root / "app").exists()
+    assert (legacy_root / ".retired-legacy" / "mig-1" / "app" / "celina_pkg" / "router.py").is_file()
+    assert coord.inspect_legacy_layout(legacy_root)["classification"] == "managed-only"
+
+
+def test_execute_legacy_migration_publish_failure_restores(prepare_fixture, tmp_path):
+    from celina_pkg import admission_gate_xproc as ax
+
+    legacy_root = _legacy_layout(tmp_path)
+    _root2, source, python, _log = prepare_fixture
+    _prepare(legacy_root, source, python, "new")
+    info_before = coord.inspect_legacy_layout(legacy_root)
+    gate = ax.SharedAdmissionGate(legacy_root, boot_id=BOOT)
+    gate.claim_controller("maint-1")
+    gate.begin_close("maint-1")
+    assert gate.acquire_exclusion("maint-1") is True
+    with pytest.raises(SimulatedCrash):
+        coord.execute_legacy_migration(
+            legacy_root, "new", txid="mig-2", boot_id=BOOT,
+            gate=gate, controller_id="maint-1", enable_cutover=True,
+            crash_hook=_crash_at("after_pointer"))
+    # Pointer rolled back (none), legacy restored with original identities.
+    assert not os.path.lexists(legacy_root / "current")
+    info_after = coord.inspect_legacy_layout(legacy_root)
+    assert info_after["classification"] == "legacy-only"
+    assert info_after["app_identity"] == info_before["app_identity"]
+    assert info_after["venv_identity"] == info_before["venv_identity"]
+    assert coord.recover_legacy_retirement(legacy_root, "mig-2")["status"] == "restored"
+
+
 def test_publish_refuses_incomplete_generation(prepare_fixture):
     root, source, python, _log = prepare_fixture
     with pytest.raises(Exception):
