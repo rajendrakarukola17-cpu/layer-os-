@@ -155,11 +155,11 @@ unintegrated/default-off prototype — do not use on a real installation**).
   in `test_phase1_release_source_safety.py`), where metadata alone missed
   the new entry. Entries added *after* the final re-listing are still not
   detected — this narrows, not closes, the race; it is not an atomic snapshot.
-- **Verification pending on Linux:** this code uses `dir_fd`/`O_NOFOLLOW`
-  and `/proc/self/fd`, so it cannot run on Windows (collection fails there).
-  Only `py_compile` was verified in the Windows sessions. First job on
-  Linux: run `test_phase1_release_source_safety.py` +
-  `test_phase1_release_prepare.py` and record results here.
+- **Verified on Linux (WSL Ubuntu 26.04.1, Python 3.14.4):**
+  `test_phase1_release_source_safety.py` +
+  `test_phase1_release_prepare.py` = **28 passed**, including
+  `test_new_source_entry_during_copy_prevents_ready`. Residual race
+  (entry added after the final listing) remains documented above.
 
 ## Verification evidence (exact scope of each claim)
 
@@ -173,7 +173,10 @@ network service, hardware, installer execution, live data, or commit.
 | Combined suite after latch (A+B+latch) | Windows host, same | **331 passed, 1 skipped**, 3 warnings | `../Work_Notes/phase1-gear05-latch-win-green.log` |
 | Combined suite after latch visibility (D) | Windows host, same | **332 passed, 1 skipped**, 3 warnings | `../Work_Notes/phase1-status-visibility-win-green.log` |
 | Combined suite after L1 v2 + smolLM gate (G) | Windows host, same | **341 passed, 1 skipped**, 3 warnings | `../Work_Notes/phase1-l1v2-smollm-win-green.log` |
-| Release source safety (increment C) | Windows | collection error (Linux-only APIs); `py_compile` OK | — pending Linux run |
+| Release source safety (increment C) | Windows | collection error (Linux-only APIs); `py_compile` OK | — superseded by Linux rows below |
+| Release source safety + prepare (C) | **Linux: WSL Ubuntu 26.04.1, Py 3.14.4, pytest 9.0.3** | **28 passed**, 3 warnings | `../Work_Notes/phase1-linux-release.log` |
+| Combined relevant suite (A+B+D+G) | **Linux (same WSL env)** | **341 passed, 1 skipped**, 3 warnings | `../Work_Notes/phase1-linux-green.log` |
+| `test_control.py` | **Linux (same WSL env)** | **11 passed**, 3 warnings (real `flock`; Windows shim exclusion resolved) | session output 2026-12-09 |
 
 The 1 skip is an opt-in real-model test. The combined suite is:
 lifecycle, gear05 short/json/tool/synthesis, gear0 embed + rerank fallback,
@@ -198,10 +201,14 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
 
 ## What is NOT done — remaining Phase 1 backlog (priority order)
 
-1. **Linux verification of increments A–C** (above), then broader selected
-   regression on Linux. *Blocker: needs a Linux host/CI — none used yet for
-   these increments.* Also still missing everywhere in Phase 1: exact-candidate
-   full CI, VM/hardware checks, signed artifacts (G10–G12, G14, G16).
+1. **Broader Linux regression beyond the relevant suites** (full selected
+   suite from earlier increments + full CI on an exact candidate).
+   Relevant-suite Linux verification is done (table above; WSL Ubuntu
+   26.04, venv at `/root/venv`, disposable copy at `/root/rt/RayanOS` —
+   recreate if wiped; DNS fix applied: `/etc/resolv.conf` →
+   8.8.8.8/1.1.1.1 with `generateResolvConf=false`). Still missing
+   everywhere in Phase 1: exact-candidate full CI, VM/hardware checks,
+   signed artifacts (G10–G12, G14, G16).
 2. **Gear 0.5 residuals:** endpoint-to-child binding is only a
    basename/path assertion (needs a mechanism the pinned server actually
    supports); latch is now visible in `gear05_status()` but recovery is
@@ -252,6 +259,7 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
 | 2026-12-09 | (this series) | Increment D (latch in `gear05_status`), E (vector rebuild plan doc), F (feature matrix v1) | 332 passed, 1 skipped (Windows fixtures); E/F are documents, no storage/default changes |
 | 2026-12-09 | (this series) | User directed: commit all Phase 1 changes directly to local `main` (no separate branches, no push). Entire dirty tree committed onto `main` | See git log on `main` for the commit SHA; verify with `git status` (clean) + focused tests |
 | 2026-12-09 | (this series) | Increment G (L1 v2 by `EMBEDDER_ID`; smolLM blocked while Gear 0.5 cleanup latched), committed directly to local `main`, not pushed | 341 passed, 1 skipped (Windows fixtures, `phase1-l1v2-smollm-win-green.log`); `test_control.py::test_set_persists_via_atomic_writer` excluded on Windows (real `flock` vs loud shim) |
+| 2026-12-09 | (this series) | WSL2 + Ubuntu 26.04 installed (user-requested); DNS stub fixed (public resolvers); Linux verification of increments A–C/D/G relevant suites | Release 28 passed; combined 341 passed/1 skipped; `test_control` 11 passed (Linux logs `phase1-linux-*.log`) |
 
 Working-tree SHA-256 at last update (not a candidate): `gear05.py`
 `b7caf76d934631139db43900662db32c190e520ad7bb09a0016da4d45f1edcb1`,

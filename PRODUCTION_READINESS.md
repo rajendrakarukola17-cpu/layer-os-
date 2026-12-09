@@ -95,7 +95,9 @@ data-loss risks under a documented support policy.
   remain unversioned and unmigrated. No gate is a release PASS; G01/G08/G13
   remain IN PROGRESS. A follow-up added a process-lifetime Gear 0.5 cleanup
   latch (331 passed, 1 skipped in the same Windows fixture scope) and a
-  release-prototype copy re-list check whose Linux test run is still pending;
+  release-prototype copy re-list check (Linux-verified in WSL Ubuntu 26.04:
+  release suites 28 passed, combined relevant suite 341 passed/1 skipped,
+  `test_control` 11 passed — see `phase1-linux-*.log`);
   see `PHASE1_AGENT_HANDOFF.md` for the maintained done/remaining record.
 - Existing [`docs/RELEASE_READINESS.md`](docs/RELEASE_READINESS.md),
   [`docs/STATUS.md`](docs/STATUS.md), [`docs/RC1_RELEASE_CHECKLIST.md`](docs/RC1_RELEASE_CHECKLIST.md)

@@ -151,7 +151,11 @@ and the reproduced release-source race prevent a safe upgrade claim.
    immutable/coordinated source snapshot and provenance checks; metadata alone
    or a second directory listing is not an adversarial atomic snapshot. Verify
    mutation/rename/symlink, interrupted copy, stale READY and rollback scenarios.
-   The separate release-preparation prototype remains unintegrated.
+   The separate release-preparation prototype remains unintegrated. Update:
+   the prototype now re-lists each directory after copying and refuses READY
+   on entry-set changes; the deterministic fixture passes on Linux
+   (WSL Ubuntu 26.04, 28 passed). Entries added after the final listing
+   remain undetected, so an atomic snapshot is still required.
 3. Design and implement recoverable installer publication across app, venv,
    units, services and data with clear pre/post-publication crash states. Test
    interruption, disk full, permissions, package failures, old/new launchers,
