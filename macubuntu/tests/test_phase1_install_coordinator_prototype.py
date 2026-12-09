@@ -571,6 +571,91 @@ def test_full_rehearsal_admission_publish_restart_reopen(prepare_fixture, tmp_pa
             participant.wait(timeout=10)
 
 
+CRASH_CHILD_BASE = """
+import os
+from pathlib import Path
+from celina_pkg import install_coordinator as coord
+root = Path(os.environ["TX_ROOT"])
+def hook(point):
+    if point == os.environ["CRASH_POINT"]:
+        os._exit(3)
+coord.publish(root, "new", txid=os.environ["TX_ID"], boot_id="boot-test",
+              units_source=Path(os.environ["UNITS_SOURCE"]),
+              units_dir=Path(os.environ["UNITS_DIR"]),
+              data_dir=Path(os.environ["DATA_DIR"]),
+              data_databases=["memory.db"], crash_hook=hook)
+"""
+
+
+@pytest.mark.parametrize(
+    "point,expected_status,expected_units",
+    [
+        ("after_data_snapshot", "no-transaction", "absent"),
+        ("after_journal", "prepared-not-published", "not-applied"),
+        ("after_journal_publishing", "aborted-not-flipped", "not-applied"),
+        ("after_units", "aborted-units-applied", "applied"),
+        ("after_pointer", "needs-verify", "applied"),
+        ("before_commit", "needs-verify", "applied"),
+    ],
+)
+def test_crash_matrix_subprocess_kill_points(prepare_fixture, tmp_path, point, expected_status, expected_units):
+    root, source, python, _log = prepare_fixture
+    _prepare(root, source, python, "old")
+    release_switch.activate(root, "old")
+    _prepare(root, source, python, "new")
+    staged, live = _units_fixture(tmp_path)
+    data_dir = tmp_path / "data"
+    _make_db(data_dir / "memory.db")
+    env = {**os.environ,
+           "PYTHONPATH": str(Path(coord.__file__).resolve().parents[1]),
+           "TX_ROOT": str(root), "CRASH_POINT": point, "TX_ID": f"tx-{point}",
+           "UNITS_SOURCE": str(staged), "UNITS_DIR": str(live),
+           "DATA_DIR": str(data_dir)}
+    child = subprocess.run([sys.executable, "-c", CRASH_CHILD_BASE], env=env,
+                           capture_output=True, text=True, timeout=60)
+    assert child.returncode == 3, child.stdout + child.stderr
+
+    status = coord.recover(root, "new", boot_id=BOOT)
+    assert status["status"] == expected_status, status
+    assert status["units_state"] == expected_units, status
+    if point == "after_data_snapshot":
+        assert status["data_state"] == "absent"  # no journal to classify against
+        assert (root / "transactions" / "tx-after_data_snapshot.data-snapshot" / "memory.db").is_file()
+        assert _current_name(root) == "old"
+        assert (live / "celina-voice.service").read_text() == "[Service]\nExecStart=v1\n"
+        return
+    assert status["data_state"] == "snapshotted", status
+
+    if point == "after_journal":
+        # Retry with a fresh txid publishes cleanly from prepared residue.
+        journal = coord.publish(root, "new", txid="tx-retry", boot_id=BOOT,
+                                units_source=staged, units_dir=live,
+                                data_dir=data_dir, data_databases=["memory.db"])
+        assert journal["phase"] == "committed"
+        assert _current_name(root) == "new"
+    elif point == "after_journal_publishing":
+        assert _current_name(root) == "old"
+        assert (live / "celina-voice.service").read_text() == "[Service]\nExecStart=v1\n"
+        with pytest.raises(coord.InstallTxError, match="nothing to roll back"):
+            coord.rollback(root, "new", boot_id=BOOT)
+    elif point == "after_units":
+        assert _current_name(root) == "old"
+        coord.rollback(root, "new", boot_id=BOOT)
+        assert (live / "celina-voice.service").read_text() == "[Service]\nExecStart=v1\n"
+        assert not (live / "celina-eventd.service").exists()
+        assert _current_name(root) == "old"
+    elif point == "after_pointer":
+        assert _current_name(root) == "new"
+        coord.rollback(root, "new", boot_id=BOOT)
+        assert _current_name(root) == "old"
+        assert (live / "celina-voice.service").read_text() == "[Service]\nExecStart=v1\n"
+    elif point == "before_commit":
+        assert _current_name(root) == "new"
+        journal = coord.commit_verify(root, "new", boot_id=BOOT)
+        assert journal["phase"] == "committed"
+        assert (live / "celina-voice.service").read_text() == "[Service]\nExecStart=v2\n"
+
+
 def test_publish_refuses_incomplete_generation(prepare_fixture):
     root, source, python, _log = prepare_fixture
     with pytest.raises(Exception):

@@ -36,6 +36,9 @@ Crash hooks (`after_journal`, `after_journal_publishing`, `after_pointer`,
 | Before journal | unchanged | none | `no-transaction` | Nothing happened; retry with a new txid |
 | After `prepared` | unchanged | prepared | `prepared-not-published` | Discard or publish later |
 | After `publishing`, before flip | unchanged | publishing | `aborted-not-flipped` | Safe to discard generation; old current intact |
+| After data snapshot (before journal) | unchanged | none (snapshot residue only) | `no-transaction` | Retained snapshot dir for review; nothing else happened |
+| After units applied, before flip | unchanged | publishing + `units_applied` | `aborted-units-applied` | `rollback` restores unit backups (deleting newly-added files), then concludes rolled-back |
+| After flip, units restored mid-rollback | new generation | publishing + restored | `rollback-interrupted` | Re-run `rollback` to flip the pointer back |
 | After flip, before commit | new generation | publishing | `needs-verify` | Verify then `commit_verify`, or `rollback` to previous |
 | After commit | new generation | committed | `committed` | Forward-fix only; rollback refused |
 | Any phase, other boot | any | boot mismatch | `different-boot` | Fail-closed report; no automatic action (legacy journal has the same rule) |
