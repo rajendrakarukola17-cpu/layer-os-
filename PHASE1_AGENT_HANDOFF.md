@@ -131,6 +131,18 @@ points, defaults, degraded behavior, and evidence still needed. All
 runtime availability remains NOT VERIFIED; v1 is not a comprehensive
 audit of every installer stage/desktop tweak.
 
+### Increment G — Versioned L1 cache (plan option A) + smolLM latch gate
+
+`gear0` L1 cache now writes/reads only `l1_cache_v2` rows stamped
+`EMBEDDER_ID = "fallback-sha256-v1"`; legacy unversioned rows are ignored
+(cache miss) and left untouched — no migration/deletion of any real DB
+(`test_phase1_gear0_l1_versioning.py`). Downgrade note: old binaries read
+only the legacy table, so v2 rows are invisible to them (safe direction).
+Router Tier 0.5 smolLM dispatch (llama-cli subprocess, otherwise
+hash-verified/short-lived) is now blocked while a Gear 0.5 cleanup latch
+is active; dry-run (no dispatch) remains allowed. RED first (5+1 failed),
+then GREEN in the combined run below.
+
 ### Increment C — Release source-copy race (prototype only)
 
 File: `macubuntu/features/celina/celina_pkg/release_prepare.py` (**still
@@ -160,6 +172,7 @@ network service, hardware, installer execution, live data, or commit.
 | Combined relevant suite (increments A+B) | Windows host, same | **326 passed, 1 skipped**, 3 warnings | `../Work_Notes/phase1-gear05-gear0-win-green.log` |
 | Combined suite after latch (A+B+latch) | Windows host, same | **331 passed, 1 skipped**, 3 warnings | `../Work_Notes/phase1-gear05-latch-win-green.log` |
 | Combined suite after latch visibility (D) | Windows host, same | **332 passed, 1 skipped**, 3 warnings | `../Work_Notes/phase1-status-visibility-win-green.log` |
+| Combined suite after L1 v2 + smolLM gate (G) | Windows host, same | **341 passed, 1 skipped**, 3 warnings | `../Work_Notes/phase1-l1v2-smollm-win-green.log` |
 | Release source safety (increment C) | Windows | collection error (Linux-only APIs); `py_compile` OK | — pending Linux run |
 
 The 1 skip is an opt-in real-model test. The combined suite is:
@@ -195,10 +208,11 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
    still manual (`clear_cleanup_latch()` call, no UI/CLI); other
    `_run_inner` micro/smolLM paths untouched; real pinned-server
    load/sleep/wake/crash evidence missing (G01, G08).
-3. **Gear 0 stored-vector compatibility (G13):** design + approve a
-   versioned rebuild/rollback for unversioned L1 vectors (mixed ONNX-era
-   and fallback rows) *before* any storage change. Tokenizer verification
-   against a real Bekko artifact is still outstanding.
+3. **Gear 0 stored-vector compatibility (G13):** versioned v2 cache is
+   implemented (increment G; legacy rows ignored/untouched). Still open:
+   admission-coordinated real-install rollout, operator-approved
+   archive/deletion of the legacy table, VM evidence. Tokenizer
+   verification against a real Bekko artifact is still outstanding.
 4. **Release/admission (Workstream C, G02–G03):** increment C narrows the
    source race in an unintegrated prototype only. Still open: complete
    writer/child/service inventory, durable admission + crash recovery,
@@ -237,9 +251,16 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
 | 2026-12-09 | (this series) | Increment C (release copy re-list check) + Gear 0.5 persistent latch; this handoff file created | 331 passed, 1 skipped (Windows fixtures); release fix compile-only, Linux run pending |
 | 2026-12-09 | (this series) | Increment D (latch in `gear05_status`), E (vector rebuild plan doc), F (feature matrix v1) | 332 passed, 1 skipped (Windows fixtures); E/F are documents, no storage/default changes |
 | 2026-12-09 | (this series) | User directed: commit all Phase 1 changes directly to local `main` (no separate branches, no push). Entire dirty tree committed onto `main` | See git log on `main` for the commit SHA; verify with `git status` (clean) + focused tests |
+| 2026-12-09 | (this series) | Increment G (L1 v2 by `EMBEDDER_ID`; smolLM blocked while Gear 0.5 cleanup latched), committed directly to local `main`, not pushed | 341 passed, 1 skipped (Windows fixtures, `phase1-l1v2-smollm-win-green.log`); `test_control.py::test_set_persists_via_atomic_writer` excluded on Windows (real `flock` vs loud shim) |
 
 Working-tree SHA-256 at last update (not a candidate): `gear05.py`
 `b7caf76d934631139db43900662db32c190e520ad7bb09a0016da4d45f1edcb1`,
+`gear0.py`
+`80e7059a6bf99f7f30b8a704e1a131ebafa734673bfad47b823d99e30d65be02`,
+`router.py`
+`290420c0d233620e28c6580d5a3f0fd15e5f51bc91d870708121293e9437da91`,
 `release_prepare.py`
 `3c58a8b9e6196b2dc3b5dbc695248ea223646fef5283372f4e88be495ffb479b`;
-protected pins verified 6/6 at that time.
+protected pins verified 6/6 at that time. Commits land directly on
+local `main` (never pushed without explicit instruction); use
+`git log origin/main..HEAD` for the local-main commit list.

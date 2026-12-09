@@ -305,6 +305,29 @@ def test_gear05_status_surfaces_cleanup_latch(monkeypatch):
     assert status["cleanup_uncertain_models"] == []
 
 
+def test_smollm_dispatch_blocked_while_gear05_cleanup_latched(monkeypatch):
+    router = pytest.importorskip("celina_pkg.router")
+    FakeServer.cleanup = False
+    with pytest.raises(gear05.CleanupUnconfirmed):
+        invoke({"keep_alive": 0})
+    calls = []
+    monkeypatch.setattr(router.gear0_5_smolLM, "gear0_5_smolLM_available", lambda: True)
+
+    def fake_generate(*_a, **_k):
+        calls.append("generate")
+        return "smollm answer", None
+
+    monkeypatch.setattr(router.gear0_5_smolLM, "gear0_5_smolLM_generate", fake_generate)
+    obj = router.CelinaRouter.__new__(router.CelinaRouter)
+    reply, err, _src = obj._tier0_5_smollm_generate("hello", False)
+    assert reply is None and err and "cleanup" in err
+    assert calls == [], "no model dispatch while Gear 0.5 cleanup is latched"
+    # Dry-run fabricates no model call, so it stays available for inspection.
+    reply, err, _src = obj._tier0_5_smollm_generate("hello", True)
+    assert reply is not None and err is None
+    assert calls == []
+
+
 def test_escalation_refuses_cleanup_uncertain_previous_response(monkeypatch):
     calls = []
     router = _stub_escalation(monkeypatch, calls)

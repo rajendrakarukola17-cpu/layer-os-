@@ -3207,6 +3207,18 @@ class CelinaRouter:
                 )
                 return reply, None, "tier0_5_smolLM_dryrun"
 
+            # A Gear 0.5 cleanup latch means a worker may still be resident;
+            # do not dispatch another model on top of unconfirmed cleanup.
+            # (Dry-run above dispatches nothing, so it stays available.)
+            if _gear05.cleanup_uncertain_models():
+                return (
+                    None,
+                    "Tier 0.5 smolLM blocked: Gear 0.5 worker cleanup unconfirmed "
+                    f"(latched: {_gear05.cleanup_uncertain_models()}); verify the "
+                    "worker stopped before retrying",
+                    None,
+                )
+
             reply, err = gear0_5_smolLM.gear0_5_smolLM_generate(
                 full_prompt,
                 max_tokens=int(gcfg.get("max_tokens", config.SMOLLM_MAX_TOKENS)),

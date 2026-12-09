@@ -1,11 +1,14 @@
 # Phase 1 — Gear 0 stored-vector compatibility: rebuild/rollback plan (proposed)
 
-Status: **proposal only — not approved, not implemented.** No storage,
-schema, or stored vector was changed by the embed-fallback increment.
-This plan exists so the eventual migration is reviewed *before* anyone
-touches a user database. Implementing it requires explicit user approval,
-writer coordination (Workstream C admission), and disposable-copy tests
-first. Gate: G13 (also G04 data ownership).
+Status: **Option A partially implemented in code (2026-12-09, committed to
+local `main` per user instruction); migration/deletion not done.**
+`gear0.cache_store`/`cache_lookup` now use `l1_cache_v2` stamped with
+`EMBEDDER_ID = "fallback-sha256-v1"`; the legacy unversioned `l1_cache`
+table is never read or written by new code and no stored row was migrated
+or deleted (`test_phase1_gear0_l1_versioning.py`, disposable DBs).
+Still pending from this plan: admission-coordinated window for any real
+install, operator-approved legacy-table archive/deletion, and VM
+real-install evidence. Gate: G13 (also G04 data ownership).
 
 ## Problem
 

@@ -411,7 +411,16 @@ def _l1_db_path(db_path: Path | None = None) -> Path:
     return db_path or l0_cache._default_l0_db()
 
 
+# Versioned L1 vectors (PHASE1_GEAR0_VECTOR_REBUILD_PLAN.md option A):
+# new writes/reads use only rows stamped with the current embedder id.
+# The legacy unversioned l1_cache table is left untouched and never read
+# here, so ONNX-era randomized-ID vectors cannot be compared against
+# fallback query vectors. Rollback is a code revert; legacy data intact.
+EMBEDDER_ID = "fallback-sha256-v1"
+
+
 def _ensure_l1_table(conn: sqlite3.Connection) -> None:
+    """Legacy (unversioned) table definition, kept for reference/compat."""
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS l1_cache (
@@ -425,22 +434,39 @@ def _ensure_l1_table(conn: sqlite3.Connection) -> None:
     )
 
 
+def _ensure_l1_v2_table(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS l1_cache_v2 (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            input_hash TEXT NOT NULL,
+            embedding BLOB NOT NULL,
+            response_json TEXT NOT NULL,
+            created_at REAL NOT NULL,
+            embedder_id TEXT NOT NULL
+        )
+        """
+    )
+
+
 def cache_store(text: str, response: str, *, db_path: Path | None = None) -> None:
-    """Stores a response in the L1 semantic cache (same DB as L0)."""
+    """Stores a response in the versioned L1 cache (same DB file as L0)."""
     target = _l1_db_path(db_path)
     target.parent.mkdir(parents=True, exist_ok=True)
     vec = embed(text)
     blob = vec.astype("float32").tobytes() if _np is not None else json.dumps(list(vec)).encode()
     conn = init_production_db(target)
     try:
-        _ensure_l1_table(conn)
+        _ensure_l1_v2_table(conn)
         conn.execute(
-            "INSERT INTO l1_cache (input_hash, embedding, response_json, created_at) VALUES (?, ?, ?, ?)",
+            "INSERT INTO l1_cache_v2 (input_hash, embedding, response_json, created_at, embedder_id)"
+            " VALUES (?, ?, ?, ?, ?)",
             (
                 hashlib.sha256((text or "").strip().lower().encode("utf-8")).hexdigest(),
                 blob,
                 json.dumps({"content": response}),
                 time.time(),
+                EMBEDDER_ID,
             ),
         )
         conn.commit()
@@ -471,6 +497,8 @@ def cache_lookup(
     default 0.92) and the scan window via CELINA_L1_RECENT_LIMIT
     (50-5000, default 500) — set with `python -m celina_pkg.control`,
     no code edit required. An explicit `threshold` argument always wins.
+    Only rows stamped with the current `EMBEDDER_ID` are considered;
+    legacy unversioned rows are ignored (cache miss), never compared.
     """
     target = _l1_db_path(db_path)
     if not target.exists():
@@ -479,10 +507,12 @@ def cache_lookup(
     query_vec = embed(text)
     conn = init_production_db(target)
     try:
-        _ensure_l1_table(conn)
+        _ensure_l1_v2_table(conn)
+        conn.commit()
         rows = conn.execute(
-            "SELECT embedding, response_json FROM l1_cache ORDER BY created_at DESC LIMIT ?",
-            (_env_int("CELINA_L1_RECENT_LIMIT", _L1_RECENT_LIMIT, 50, 5000),),
+            "SELECT embedding, response_json FROM l1_cache_v2"
+            " WHERE embedder_id = ? ORDER BY created_at DESC LIMIT ?",
+            (EMBEDDER_ID, _env_int("CELINA_L1_RECENT_LIMIT", _L1_RECENT_LIMIT, 50, 5000)),
         ).fetchall()
     finally:
         conn.close()
