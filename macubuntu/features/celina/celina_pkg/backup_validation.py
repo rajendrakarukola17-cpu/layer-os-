@@ -24,6 +24,15 @@ POSIX). ``verify_signed_manifest`` recomputes the signature and
 re-validates the snapshot, failing closed on tampering with either.
 A valid signature proves *who signed*, not that the snapshot contents
 are safe to restore — restore remains a separate disabled protocol.
+
+Snapshot *sets* extend identity across stores: ``build_snapshot_set``
+signs per-store manifests plus declared cross-store references
+(``links``: every probe value in the from-store must exist in the
+to-store), refusing inconsistent sets at build time;
+``verify_snapshot_set`` re-checks the set signature, every member, and
+every link against current snapshot files — catching a validly-signed
+but referentially drifted combination (e.g. traces snapshotted after
+newer tasks than the tasks snapshot contains).
 """
 
 from __future__ import annotations
@@ -266,11 +275,127 @@ def restore_snapshot_to_sandbox(manifest: dict, key_path: Path, dest_dir: Path, 
     }
 
 
+_SET_FORMAT = "celina.backup-set.prototype.v1"
+
+
+def _probe_values(path: Path, probe_table: str) -> set[str]:
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+            rows = conn.execute(f'SELECT * FROM "{probe_table}"').fetchall()
+    except sqlite3.Error as exc:
+        raise BackupValidationError(f"cannot read probe values from {path}: {exc}") from exc
+    return {str(row[0]) for row in rows}
+
+
+def _check_links(snapshots: dict[str, Path], links, probe_table: str) -> list[str]:
+    errors: list[str] = []
+    for frm, to in links:
+        missing = _probe_values(snapshots[frm], probe_table) - _probe_values(snapshots[to], probe_table)
+        if missing:
+            errors.append(
+                f"cross-store reference missing: {frm}->{to}: {sorted(missing)}")
+    return errors
+
+
+def build_snapshot_set(snapshots: dict[str, Path], key_path: Path, *,
+                       set_name: str, links=(), probe_table: str = "probe") -> dict:
+    """Build a signed multi-store snapshot set, refusing inconsistency.
+
+    Each member snapshot is individually validated and signed first;
+    declared ``links`` (from_store, to_store) pairs must then hold
+    referentially across the snapshot files, or signing is refused.
+    """
+    if not isinstance(set_name, str) or not set_name:
+        raise BackupValidationError("set_name must be a non-empty string")
+    if not snapshots:
+        raise BackupValidationError("snapshot set must not be empty")
+    key = _load_key(Path(key_path))
+    link_list = []
+    for link in links:
+        if not (isinstance(link, (list, tuple)) and len(link) == 2
+                and all(isinstance(x, str) for x in link)):
+            raise BackupValidationError(f"malformed link: {link!r}")
+        frm, to = link
+        if frm not in snapshots or to not in snapshots:
+            raise BackupValidationError(f"link references unknown store: {link!r}")
+        link_list.append([frm, to])
+    members = {
+        store: build_signed_manifest(Path(path), key_path, store_name=store,
+                                      probe_table=probe_table)
+        for store, path in snapshots.items()
+    }
+    errors = _check_links({s: Path(p) for s, p in snapshots.items()}, link_list, probe_table)
+    if errors:
+        raise BackupValidationError(f"inconsistent snapshot set: {errors[0]}")
+    payload = {
+        "format": _SET_FORMAT,
+        "set": set_name,
+        "created_at": time.time(),
+        "links": link_list,
+        "members": members,
+    }
+    payload["signature"] = _signature(key, payload)
+    return payload
+
+
+def verify_snapshot_set(manifest: dict, key_path: Path, *,
+                        probe_table: str | None = None) -> dict:
+    """Fail-closed set verification: set signature + every member + links."""
+    result: dict = {"ok": False, "signature_valid": False, "members": {}, "errors": []}
+    if not isinstance(manifest, dict) or manifest.get("format") != _SET_FORMAT:
+        result["errors"].append("wrong set manifest format")
+        return result
+    try:
+        key = _load_key(Path(key_path))
+    except BackupValidationError as exc:
+        result["errors"].append(str(exc))
+        return result
+    body = {k: v for k, v in manifest.items() if k != "signature"}
+    signature = manifest.get("signature")
+    result["signature_valid"] = isinstance(signature, str) and hmac.compare_digest(
+        signature, _signature(key, body))
+    if not result["signature_valid"]:
+        result["errors"].append("set signature invalid")
+    members = manifest.get("members")
+    if not isinstance(members, dict) or not members:
+        result["errors"].append("set manifest members malformed")
+        return result
+    snapshots: dict[str, Path] = {}
+    for store, member in sorted(members.items()):
+        member_result = verify_signed_manifest(member, key_path, probe_table=probe_table)
+        result["members"][store] = {
+            "ok": member_result["ok"],
+            "signature_valid": member_result["signature_valid"],
+            "hash_match": member_result["hash_match"],
+        }
+        if not member_result["ok"]:
+            result["errors"].append(f"member {store} failed verification")
+        if isinstance(member, dict) and isinstance(member.get("snapshot_path"), str):
+            snapshots[store] = Path(member["snapshot_path"])
+    links = manifest.get("links") or []
+    if isinstance(links, list):
+        usable = [(f, t) for f, t in links
+                  if isinstance(f, str) and isinstance(t, str) and f in snapshots and t in snapshots]
+        try:
+            probe = probe_table or "probe"
+            result["errors"].extend(_check_links(snapshots, usable, probe))
+        except BackupValidationError as exc:
+            result["errors"].append(str(exc))
+    result["ok"] = (
+        result["signature_valid"]
+        and all(m["ok"] for m in result["members"].values())
+        and not any("cross-store" in e for e in result["errors"])
+    )
+    return result
+
+
 __all__ = [
     "BackupValidationError",
     "build_signed_manifest",
+    "build_snapshot_set",
     "restore_snapshot_to_sandbox",
     "snapshot_database",
     "validate_snapshot",
     "verify_signed_manifest",
+    "verify_snapshot_set",
 ]

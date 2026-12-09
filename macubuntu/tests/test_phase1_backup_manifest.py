@@ -145,6 +145,77 @@ def _row_values(path: Path):
         conn.close()
 
 
+def _store_snapshot(tmp_path: Path, name: str, rows) -> Path:
+    live = tmp_path / "live" / name
+    live.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(live))
+    conn.execute("CREATE TABLE IF NOT EXISTS probe (v TEXT)")
+    conn.execute("DELETE FROM probe")
+    conn.executemany("INSERT INTO probe VALUES (?)", [(r,) for r in rows])
+    conn.commit()
+    conn.close()
+    snapshot = tmp_path / "snapshots" / name
+    snapshot.parent.mkdir(parents=True, exist_ok=True)
+    if snapshot.exists():
+        snapshot.unlink()  # rebuilding this fixture store from newer rows
+    bv.snapshot_database(live, snapshot)
+    return snapshot
+
+
+def _consistent_set(tmp_path):
+    key = _key_file(tmp_path)
+    tasks = _store_snapshot(tmp_path, "tasks.db", ["t1", "t2"])
+    traces = _store_snapshot(tmp_path, "traces.db", ["t1", "t2"])
+    manifest = bv.build_snapshot_set(
+        {"tasks.db": tasks, "traces.db": traces}, key,
+        set_name="rehearsal", links=[("traces.db", "tasks.db")])
+    return key, tasks, traces, manifest
+
+
+def test_snapshot_set_build_and_verify_consistent(tmp_path):
+    key, _tasks, _traces, manifest = _consistent_set(tmp_path)
+    result = bv.verify_snapshot_set(manifest, key)
+    assert result["ok"] is True, result
+    assert result["signature_valid"] is True
+    assert result["members"]["tasks.db"]["ok"] is True
+    assert result["members"]["traces.db"]["ok"] is True
+
+
+def test_snapshot_set_refuses_inconsistent_references_at_build(tmp_path):
+    key = _key_file(tmp_path)
+    tasks = _store_snapshot(tmp_path, "tasks.db", ["t1", "t2"])
+    traces = _store_snapshot(tmp_path, "traces.db", ["t1", "t2", "t3"])
+    with pytest.raises(bv.BackupValidationError, match="inconsistent"):
+        bv.build_snapshot_set({"tasks.db": tasks, "traces.db": traces}, key,
+                              set_name="drifted", links=[("traces.db", "tasks.db")])
+
+
+def test_verify_detects_drift_with_valid_signatures(tmp_path):
+    """Operator re-signs a mismatched member into the set: signatures are
+    valid, but the cross-store reference check must still fail."""
+    key, tasks, _traces, manifest = _consistent_set(tmp_path)
+    drifted_traces = _store_snapshot(tmp_path, "traces.db", ["t1", "t2", "t9"])
+    drifted_member = bv.build_signed_manifest(drifted_traces, key, store_name="traces.db")
+    forged = json.loads(json.dumps(manifest))
+    forged["members"]["traces.db"] = drifted_member
+    body = {k: v for k, v in forged.items() if k != "signature"}
+    forged["signature"] = bv._signature(key.read_bytes(), body)
+    result = bv.verify_snapshot_set(forged, key)
+    assert result["signature_valid"] is True
+    assert result["ok"] is False
+    assert any("cross-store" in e for e in result["errors"]), result
+
+
+def test_verify_set_tampered_member_snapshot(tmp_path):
+    key, _tasks, traces, manifest = _consistent_set(tmp_path)
+    data = bytearray(traces.read_bytes())
+    data[len(data) // 2] ^= 0xFF
+    traces.write_bytes(bytes(data))
+    result = bv.verify_snapshot_set(manifest, key)
+    assert result["ok"] is False
+    assert result["members"]["traces.db"]["hash_match"] is False
+
+
 def test_missing_and_weak_key_files_refused(tmp_path):
     snapshot = _snapshot(tmp_path)
     with pytest.raises(bv.BackupValidationError):
