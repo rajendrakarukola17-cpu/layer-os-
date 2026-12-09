@@ -9,16 +9,28 @@ data-loss risks under a documented support policy.
 ## Scope and evidence identity
 
 - **Current working project:** `RayanOS` with `macubuntu/` as the OS/Celina
-  component. The local checkout is on branch `local/phase1-foundation`, with
-  HEAD/base `cbcac8341e8e0b751087ee135ec37735e6c4942b` and substantial
-  **uncommitted tracked and untracked changes**. That SHA does **not** identify
-  the current working-tree contents.
+  component. The local checkout is on branch `main` at
+  `415872b` (49 commits ahead of `origin/main` `cbcac83`, **not pushed**,
+  working tree clean) — all Phase 1 work is committed locally and exists
+  only on this machine. No release candidate has been declared from it.
 - **Release candidate SHA:** UNASSIGNED. Until a candidate is committed and
   its exact SHA, tree and build inputs are recorded, no gate here may be PASS
   for release. Do not treat the base SHA as the tested final code.
 - **Owner:** UNASSIGNED for every gate below. Role names identify the type of
   accountable owner needed; they do not assign a real person.
-- **Current local evidence:** selected offline fixture regression: 743 passed,
+- **Latest local evidence (2026-12-09):** whole-repo Linux suite on a
+  disposable WSL Ubuntu 26.04 copy (non-root tester): **6875 passed,
+  17 skipped**; its 4 failures were triaged and fixed (module-manifest
+  regeneration, helper-routed backup connects, one PATH-environment
+  issue) and the affected suites rerun green (**134 passed**). The
+  Phase 1 storage/admission/stage cluster run passed **365**. Logs:
+  `../Work_Notes/phase1-linux-fullsuite.log`,
+  `../Work_Notes/phase1-linux-triage-rerun.log`,
+  `../Work_Notes/phase1-linux-storage.log`. Still local fixture
+  evidence only — **not** CI on an exact candidate SHA, real model
+  execution, or target hardware; no gate below is a PASS.
+- **Earlier local evidence (historical, superseded by the run above):**
+  selected offline fixture regression: 743 passed,
   3 pytest configuration warnings with plugins disabled; see the
   [workspace log](../Work_Notes/phase1-preimport-gate-regression.log) and
   [progress record](../Work_Notes/PHASE_1_PROGRESS.md). These files are local
@@ -45,7 +57,9 @@ data-loss risks under a documented support policy.
   none is validated on real hardware. Inventory and syntax
   checks are not an exhaustive security audit or a release pass. The subsequent
   [Gear 0.5 lifecycle investigation](macubuntu/features/celina/docs/PHASE1_GEAR05_LIFECYCLE_FINDINGS.md)
-  remains open; its red tests are proposed-contract mocks, not a fix.
+  remains open in part (endpoint-to-child binding unverified on a real
+  pinned server); the owned-per-request lifecycle itself is implemented
+  and fixture-tested (see the Gear 0.5 bullet below), not merely mocked.
 - **Latest RAM and cleanup-routing regression:** the previously tested RAM
   guard and test later disappeared from the workspace for an unknown reason;
   the guard and a new test were reconstructed. Earlier 85/823 results do not
@@ -93,14 +107,18 @@ data-loss risks under a documented support policy.
   binding, stored-vector compatibility, real pinned-server behavior or
   hardware memory release, and is not Linux/full CI. Stored ONNX-era vectors
   remain unversioned and unmigrated. No gate is a release PASS; G01/G08/G13
-  remain IN PROGRESS. A follow-up added a process-lifetime Gear 0.5 cleanup
-  latch (331 passed, 1 skipped in the same Windows fixture scope) and a
+  remain IN PROGRESS. A follow-up added a persistent disk-backed
+  Gear 0.5 cleanup latch with an operator CLI
+  (`python3 -m celina_pkg gear05-latch status|check|recover|reset-corrupt`;
+  survives restart, corrupt record fails closed; 331 passed at
+  introduction in the same Windows fixture scope) and a
   release-prototype copy re-list check (Linux-verified in WSL Ubuntu 26.04:
   release suites 28 passed, combined relevant suite 341 passed/1 skipped,
   `test_control` 11 passed, full 39-file Phase 1 fileset **679 passed, 0
   failed**, whole-repo suite **6648 passed/17 skipped** with 2
   harness/transient failures that pass on isolated rerun, as non-root
-  tester — see `phase1-linux-*.log`);
+  tester — see `phase1-linux-*.log`; superseded by the 6875-pass
+  whole-repo run at the top of this section),
   see `PHASE1_AGENT_HANDOFF.md` for the maintained done/remaining record.
 - Existing [`docs/RELEASE_READINESS.md`](docs/RELEASE_READINESS.md),
   [`docs/STATUS.md`](docs/STATUS.md), [`docs/RC1_RELEASE_CHECKLIST.md`](docs/RC1_RELEASE_CHECKLIST.md)
@@ -131,20 +149,20 @@ The evidence links below are leads and partial evidence only. All rows have
 
 | ID / gate | Status | Owner needed | Current evidence / known gap | Required evidence to pass |
 | --- | --- | --- | --- | --- |
-| G01 Critical defects & lifecycle | IN PROGRESS | Runtime maintainer | Historical [lifecycle handoff](docs/history/HANDOFF_R2_AGENT1.md) records fixes for earlier sleep/readiness defects and remaining real-binary unknowns. Current exact-candidate verification is absent. | Triage all critical/high issues on candidate; reproducible regression and independent review of load, ready, sleep, wake, unload, failed starts and shutdown; no unresolved critical/high defects under the agreed severity policy. |
-| G02 Admission, writers & services | BLOCKED | Runtime / service owner | [Writer coordination](macubuntu/features/celina/docs/PHASE1_WRITER_COORDINATION.md) is partial; [pre-import experiment](macubuntu/features/celina/docs/PHASE1_PREIMPORT_GATE_EXPERIMENT.md) demonstrates wrong-root and exec gaps. | Reviewed identity, participant inventory, admission/barrier and lock order; tested child/exec lifetimes, service/timer/socket stop/restart, concurrent starts, failure and crash behavior; no reliance on non-cooperating writers. |
-| G03 Installer, update & uninstall | BLOCKED | Installer maintainer | App-directory exchange and installer safeguards exist, but app/venv/units/data are not a transaction. The unintegrated [release prototype](macubuntu/features/celina/docs/PHASE1_RELEASE_PROTOTYPE.md) now re-lists directories after copying and refuses READY on entry-set changes (deterministic fixture passes on Linux, WSL Ubuntu 26.04); entries added after the final listing remain undetected, so it is still not an atomic snapshot. [Legacy updater](macubuntu/updates/PATCH-NOTES.md) is disabled in current source. | Clean supported installations and upgrades, interrupted publication and reboot, failed-dependency behavior, rollback and uninstall on disposable machines; preserve operator config and data; validate actual packaged artifacts. |
-| G04 Data ownership, migration & backup/restore | BLOCKED | Data / recovery owner | [Storage map](macubuntu/features/celina/docs/PHASE1_STORAGE_OWNERSHIP.md) is partial; state import apply, checkpoint restore and cutover apply are disabled; snapshots are not complete coordinated restore. | Complete ownership and override inventory; authenticated backup validation, SQLite WAL/SHM and cross-file consistency; tested restores and migrations on representative copies; keep distinct legacy memory stores distinct; demonstrate no-loss recovery and reviewed downgrade compatibility. |
+| G01 Critical defects & lifecycle | IN PROGRESS | Runtime maintainer | Historical [lifecycle handoff](docs/history/HANDOFF_R2_AGENT1.md) records fixes for earlier sleep/readiness defects and remaining real-binary unknowns. Owned-per-request Gear 0.5 lifecycle (strict served-model identity, confirmed cleanup, persistent latch + operator CLI) is implemented and fixture-tested; endpoint-to-child binding on a real pinned server remains unverified. Current exact-candidate verification is absent. | Triage all critical/high issues on candidate; reproducible regression and independent review of load, ready, sleep, wake, unload, failed starts and shutdown; no unresolved critical/high defects under the agreed severity policy. |
+| G02 Admission, writers & services | BLOCKED | Runtime / service owner | Machine-checked writer inventory (every DB opener, lease participant, spawner, systemd unit named; guard tests in the 365-pass cluster) and default-off admission prototypes (single-process + cross-process flock gate, lock ordering, restart tokens, controller-crash recovery) exist and are fixture/WSL-tested, but **none is wired into production paths** — enrollment still needs the protected `config.py` change and explicit approval. [Writer coordination](macubuntu/features/celina/docs/PHASE1_WRITER_COORDINATION.md) remains partial for live services; [pre-import experiment](macubuntu/features/celina/docs/PHASE1_PREIMPORT_GATE_EXPERIMENT.md) demonstrates wrong-root and exec gaps. | Reviewed identity, participant inventory, admission/barrier and lock order; tested child/exec lifetimes, service/timer/socket stop/restart, concurrent starts, failure and crash behavior; no reliance on non-cooperating writers. |
+| G03 Installer, update & uninstall | BLOCKED | Installer maintainer | App-directory exchange and installer safeguards exist, but app/venv/units/data are not a transaction. The unintegrated [release prototype](macubuntu/features/celina/docs/PHASE1_RELEASE_PROTOTYPE.md) now re-lists directories after copying and refuses READY on entry-set changes (deterministic fixture passes on Linux, WSL Ubuntu 26.04); entries added after the final listing remain undetected, so it is still not an atomic snapshot. A journaled install-coordinator prototype (crash classification, pre-commit rollback only, gate-serialized publish) and opt-in legacy retirement exist at fixture level, unintegrated. All 18 non-feature installer stages are fixture-verified for dry-run zero-side-effects (Stage 70 has its own suites). [Legacy updater](macubuntu/updates/PATCH-NOTES.md) is disabled in current source. | Clean supported installations and upgrades, interrupted publication and reboot, failed-dependency behavior, rollback and uninstall on disposable machines; preserve operator config and data; validate actual packaged artifacts. |
+| G04 Data ownership, migration & backup/restore | BLOCKED | Data / recovery owner | [Storage map](macubuntu/features/celina/docs/PHASE1_STORAGE_OWNERSHIP.md) is now machine-checked (guard tests enumerate every DB opener and `.db` literal; `iot.db` resolved as orphan checkpoint entry, `token_speed` cache as distinct `token_cache/cache.db`). WAL-safe snapshot harness with HMAC-signed manifests, signed multi-store sets and sandbox-only restore rehearsals exists (evidence only); state import apply, checkpoint restore, cutover apply and in-place restore remain **disabled by design** pending an admission-coordinated protocol. | Complete ownership and override inventory; authenticated backup validation, SQLite WAL/SHM and cross-file consistency; tested restores and migrations on representative copies; keep distinct legacy memory stores distinct; demonstrate no-loss recovery and reviewed downgrade compatibility. |
 | G05 Failure recovery & safe mode | BLOCKED | Recovery / desktop owner | Narrow legacy installer interruption inspection exists; no verified end-to-end recovery or desktop safe mode is established. | Demonstrate, in a disposable VM, a documented recovery path for runtime startup failure, corrupt config, interrupted model downloads, optimization/desktop failures and interrupted upgrades; preserve Ubuntu usability and user data; specify limitations and operator intervention. |
 | G06 Privilege, approvals & security review | BLOCKED | Security owner + independent reviewer | [Security policy](SECURITY.md), fail-closed approval and existing tests exist. A complete independently trusted issuer/broker-owned action path and all bypass coverage are not demonstrated; old scripts/binaries can bypass newer protections. | Threat model; review prompt injection, privilege boundaries, command and argument validation, file access, secrets, principal binding, replay, audit and denial paths; adversarial tests and independent review; fix all known critical/high findings; approvals remain fail-closed until trusted integration is verified. |
 | G07 Model/dependency supply chain | BLOCKED | Supply-chain owner | [Proposed model manifest](models/pins.proposed.json) contains 32 entries marked BLOCKED with null SHA-256 and unverified license fields; this does not prove all 32 are enabled, nor that every other artifact is unpinned. | Inventory every shipped/enabled artifact and dependency; trusted source, verified digest, immutable revision, license and provenance; fail-closed download/tamper/interruption tests; verify required Python/system dependencies and real installation inputs. |
 | G08 Runtime resource management | IN PROGRESS | Runtime / performance owner | Strict sleep-state parsing, conservative no-measurement dispatch and invalid-RAM rejection have fixture coverage. Free-memory values are not reserved; concurrent changes, real pinned-server behavior, process lifetimes and host/GPU memory reclamation remain unverified. | Reproducible load limits, concurrency/queue and low-memory behavior; actual RAM/GPU/process and swap/PSI measurements on supported systems; verified switching, crash/restart and fallback. Distinguish sleeping from stopped/unloaded: a sleeping server can remain alive, and memory reclamation must be measured rather than inferred from a status flag. |
 | G09 Privacy & data lifecycle | IN PROGRESS | Privacy / security owner | [Limitations](macubuntu/LIMITATIONS.md) describes some risks, including clipboard exposure; a complete reviewed data-flow and privacy-default assessment is not evidenced here. | Document prompts, conversations, telemetry, logs, model/data locations, cloud transmission, retention/deletion, consent and offline behavior; verify redaction, least privilege and privacy-preserving defaults. |
-| G10 Automated CI & integration | BLOCKED | CI / integration owner | Local Linux (WSL Ubuntu 26.04, non-root tester) whole-repo suite: 6648 passed, 17 skipped, 2 harness/transient failures that pass on isolated rerun; 39-file Phase 1 fileset 679 passed, 0 failed. This is local fixture evidence, **not** CI on an exact candidate SHA with locked dependencies or end-to-end workflows. | All required workflows on the final candidate SHA, with no unexplained failures/skips; repeatable unit/integration tests for router → runtime, voice → inference → speech and installer → services → desktop; retain full logs and test environment. |
+| G10 Automated CI & integration | BLOCKED | CI / integration owner | Local Linux (WSL Ubuntu 26.04, non-root tester) whole-repo suite: **6875 passed, 17 skipped** (4 failures triaged and fixed; affected rerun 134 passed); Phase 1 storage/admission/stage cluster **365 passed**. This is local fixture evidence, **not** CI on an exact candidate SHA with locked dependencies or end-to-end workflows. | All required workflows on the final candidate SHA, with no unexplained failures/skips; repeatable unit/integration tests for router → runtime, voice → inference → speech and installer → services → desktop; retain full logs and test environment. |
 | G11 Failure injection & system validation | BLOCKED | QA / recovery owner | Existing offline fault fixtures are useful but do not cover real systemd, real power loss or complete recovery. | Disposable-VM tests for process kills, interrupted installs/downloads, corrupt files, denied permissions, resource exhaustion, reboot/offline behavior, service restart and recovery; archive results and exact image/artifact identity. |
 | G12 Supported hardware & user acceptance | BLOCKED | Hardware / QA owner | [Existing hardware checklist](docs/VM_HARDWARE_VERIFICATION_CHECKLIST.md) marks live checks unverified; this checkout has no current hardware matrix or pilot evidence. | Define supported Ubuntu/GNOME and CPU/GPU/RAM configurations; validate desktop, real models, voice, switching, load and suspend/reboot; publish compatibility matrix, logs and user acceptance evidence. |
 | G13 Memory compatibility & undo | IN PROGRESS | Data / runtime owner | [Phase 1 progress](../Work_Notes/PHASE_1_PROGRESS.md) records tagged-vector changes and partial undo hardening. L1 vectors are now versioned (`l1_cache_v2` by `EMBEDDER_ID`; legacy rows ignored/untouched, no reindex or deletion — see the vector rebuild plan); undo and blob cleanup are not fully transactional. | Review representative legacy databases without touching live data, reindex/downgrade strategy, accurate indexing status, conflict and crash handling, retention/privacy-safe cleanup. |
-| G14 Release governance & artifacts | BLOCKED | Release owner | Existing release/readiness reports refer to other SHAs. Phase 1 changes are committed on **local** `main` only (not pushed, no candidate declared, no signed artifacts). Build/SBOM scripts exist but have not established a signed release for this tree. | Freeze agreed scope; create candidate commit and record exact SHA/tree; run required CI/scans on it; establish licenses and SBOM, build traceable or reproducible artifacts, checksum/sign metadata, install and test those exact artifacts; reconcile documentation and obtain sign-off. |
+| G14 Release governance & artifacts | BLOCKED | Release owner | Existing release/readiness reports refer to other SHAs. Phase 1 changes are committed on **local** `main` only (49 commits ahead of `origin/main` at `415872b`, not pushed, no candidate declared, no signed artifacts). Build/SBOM scripts exist but have not established a signed release for this tree. | Freeze agreed scope; create candidate commit and record exact SHA/tree; run required CI/scans on it; establish licenses and SBOM, build traceable or reproducible artifacts, checksum/sign metadata, install and test those exact artifacts; reconcile documentation and obtain sign-off. |
 | G15 Operations & support | IN PROGRESS | Operations / support owner | [SECURITY.md](SECURITY.md) gives a private vulnerability reporting channel; a complete release-specific support and recovery plan is not established. | Publish supported versions/hardware, upgrade/rollback and deprecation policy, sanitized diagnostics and crash/log retention, security response process, known issues, release notes and recovery/support ownership. |
 | G16 Controlled pilot | NOT STARTED | Product / QA owner | No current release-candidate pilot evidence supplied. | Pilot the exact signed candidate on a small number of non-critical supported machines over an agreed observation period, with backups, incident reporting, recovery and explicit owner sign-off. |
 
@@ -202,7 +220,7 @@ additions for the release candidate; necessary safety and recovery
 implementation remains in scope.
 
 1. Confirm scope, owners, supported platforms and severity policy; preserve the
-   current uncommitted work and complete the open-issue inventory.
+   current local `main` commits and complete the open-issue inventory.
 2. Stabilize admission/identity and installer/data recovery designs; reproduce
    and prioritize actual current lifecycle and security defects.
 3. Implement and test fail-closed fixes with isolated fixtures; do not enable
