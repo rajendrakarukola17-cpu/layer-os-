@@ -68,7 +68,7 @@ NOT VERIFIED (no clean-install evidence on a candidate).
 | `49-cpu-mitigations-off.sh` | Disable Spectre/Meltdown mitigations for speed | `ENABLE_CPU_MITIGATIONS_OFF` | Continue-on-error default; security-relevant opt-in — reversal/reboot semantics NOT VERIFIED |
 | `50-power.sh` | Power management, battery charge limits | `ENABLE_BATTERY_CHARGE_LIMIT`, `ENABLE_SAFE_SLEEP`, `ENABLE_S0IX_SLEEP`, … | Continue-on-error default |
 | `55-security-biometrics.sh` | Hardware security, TPM 2.0 advisory | `ENABLE_BIOMETRICS`, `ENABLE_DNS_FILTER`, `ENABLE_PARENTAL_CONTROLS` | Continue-on-error default |
-| `60-extras.sh` | Extras (tiling, flameshot, screen recorder) | `ENABLE_TILING`, `ENABLE_FLAMESHOT`, `ENABLE_MACOS_CMD_KEYS`, … | Continue-on-error default; **stage file itself does not reference `DRY_RUN`** — per-stage dry-run safety NOT VERIFIED (pipeline-level dry-run tests pass because helpers in `core/common.sh` gate most effects) |
+| `60-extras.sh` | Extras (tiling, flameshot, screen recorder) | `ENABLE_TILING`, `ENABLE_FLAMESHOT`, `ENABLE_MACOS_CMD_KEYS`, … | Continue-on-error default; stage file delegates every mutation to dry-run-aware `common.sh` helpers — **verified**: fixture dry-run with all toggles on fires no stubbed mutating command and leaves HOME byte-identical (`test_phase1_stage60_dryrun.py`) |
 | `61-recovery-polish.sh` | Recovery & polish (timeshift, btrfs-only) | `ENABLE_TIMESNAP`, `ENABLE_BTRFS_SNAPPER`, `ENABLE_SELF_HEAL` | Continue-on-error default |
 | `70-feature-celina.sh` | Built-in Celina AI feature | `ENABLE_CELINA`, `ENABLE_VOICE_PIPELINE_UPGRADE` | Continue-on-error default; see Celina rows above for runtime evidence |
 | `99-verify.sh` | Strict post-install security/OS verification | Mirrors the `ENABLE_*` toggles it verifies | Failure surfaces in pipeline summary/exit 1 under default policy |
@@ -80,7 +80,7 @@ whole-suite runs). Guard: `test_phase1_stage_matrix.py` fails if a
 stage file exists that this matrix does not name. Next evidence:
 per-toggle defaults audit inside `init_defaults`, clean-install and
 interrupted-run VM evidence per stage class (destructive stages
-34/49/32 first), and Stage 60 dry-run verification.
+34/49/32 first). Stage 60 dry-run safety is now fixture-verified (see its row).
 
 ### Toggle defaults (traced 2026-12-09, machine-checked)
 
