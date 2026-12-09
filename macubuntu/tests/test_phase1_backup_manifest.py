@@ -407,6 +407,54 @@ def test_restore_set_detects_validly_signed_drift(tmp_path):
     assert not (tmp_path / "sandbox" / "tasks.db").exists()
 
 
+WRITER_INSERT = """
+import os, sqlite3
+from pathlib import Path
+conn = sqlite3.connect(str(Path(os.environ["LIVE_TRACES"])))
+conn.execute("INSERT INTO probe VALUES ('t3')")
+conn.commit()
+conn.close()
+print("writer-inserted")
+"""
+
+
+@pytest.mark.skipif(os.name != "posix", reason="admission gate requires fcntl")
+def test_noncooperating_writer_mutation_detected_at_capture(tmp_path, monkeypatch):
+    """A writer that ignores the gate entirely mutates traces between the
+    per-store snapshots during capture. Capture must refuse the drifted
+    set (link check) instead of signing a torn cross-store state — this
+    is the documented boundary of the gate guarantee."""
+    gate = _excluded_gate(tmp_path / "gate")
+    key = _key_file(tmp_path)
+    live_tasks = _live_db(tmp_path, "tasks.db", ["t1", "t2"])
+    live_traces = _live_db(tmp_path, "traces.db", ["t1", "t2"])
+    real_snapshot = bv.snapshot_database
+    calls = {"n": 0}
+
+    def pausing_snapshot(src, dest):
+        calls["n"] += 1
+        if calls["n"] == 2:  # traces is second: mutate live traces before it
+            env = {**os.environ, "LIVE_TRACES": str(live_traces)}
+            out = subprocess.run([sys.executable, "-c", WRITER_INSERT], env=env,
+                                 capture_output=True, text=True, timeout=30)
+            assert out.returncode == 0 and "writer-inserted" in out.stdout, out.stdout + out.stderr
+        return real_snapshot(src, dest)
+
+    monkeypatch.setattr(bv, "snapshot_database", pausing_snapshot)
+    with pytest.raises(bv.BackupValidationError, match="inconsistent"):
+        bv.capture_snapshot_set(
+            gate, "maint-1",
+            {"tasks.db": live_tasks, "traces.db": live_traces},
+            tmp_path / "captured", key, set_name="drifted-capture",
+            links=[("traces.db", "tasks.db")])
+    # The non-cooperating writer was never blocked by the gate.
+    assert _row_values(live_traces) == ["t1", "t2", "t3"]
+    # Snapshot residue exists (tasks taken, traces taken post-mutation)
+    # but no signed set was produced from the torn combination.
+    assert (tmp_path / "captured" / "tasks.db").is_file()
+    assert (tmp_path / "captured" / "traces.db").is_file()
+
+
 def test_missing_and_weak_key_files_refused(tmp_path):
     snapshot = _snapshot(tmp_path)
     with pytest.raises(bv.BackupValidationError):
