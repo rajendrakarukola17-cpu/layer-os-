@@ -254,8 +254,11 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
    via split `_activate_locked`; unit files now journaled/applied/
    restored and data snapshots journaled/verified (never
    auto-restored) inside the transaction; services, data mutation,
-   and schema remain outside it, legacy migration + VM validation
-   still required).
+   and schema remain outside it; legacy migration is planned +
+   rehearsed with the cutover step hard-disabled (inspect/plan
+   implemented, publish into a legacy-present root still refused by
+   `activate`, legacy tree byte-untouched); VM validation still
+   required).
    Prototypes/models exist (`writer_gate.py`, `maintenance_simulator.py`,
    admission design docs) — none is integrated enforcement.
 5. **Data recovery (Workstream D, G04–G05):** apply paths intentionally
@@ -335,6 +338,7 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
 | 2026-12-09 | (this series) | Gate-bound snapshot capture (`capture_snapshot_set`): live snapshots + set signing only inside `maintenance_exclusion`; pausing-holder subprocess proves cooperating writers refused during capture; wrong-state/wrong-controller refused before any snapshot | Linux storage cluster **258 passed**; Windows manifest tests 13 passed/4 skipped (POSIX-only gate tests) |
 | 2026-12-09 | (this series) | Sandbox set-restore rehearsal (`restore_snapshot_set_to_sandbox`): verified set copied to separate sandbox (all-or-nothing destination pre-check), restored copies re-validated + links re-checked, originals untouched; validly-signed drift refused before any copy | Linux storage cluster **262 passed** |
 | 2026-12-09 | (this series) | Non-cooperating-writer capture boundary proven: gate-ignoring subprocess mutates traces between per-store snapshots during gate capture (unblocked), signed-set build refuses the torn combination | Linux storage cluster **263 passed** |
+| 2026-12-09 | (this series) | Legacy migration planning prototype: read-only layout classification (legacy-only/partial/managed-only/mixed/neither + identities), step plan with cutover hard-disabled, publish-into-legacy refusal preserved (journal aborted-not-flipped, legacy byte-untouched) | Linux coordinator **37 passed**; release cluster **131 passed** |
 
 Working-tree SHA-256 at last update (not a candidate): `gear05.py`
 `9bcdd7745a977c828d9657d225f2a51aa31fc75f7341dc20bb7d4cfcd5da8c62`,

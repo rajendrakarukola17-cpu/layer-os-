@@ -651,9 +651,106 @@ def recover(root: Path, name: str, *, boot_id: str,
     return {"status": status, **base}
 
 
+def _layout_identity(path: Path) -> list[int] | None:
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    import stat as _stat
+
+    if path.is_symlink() or not _stat.S_ISDIR(info.st_mode):
+        return None
+    return [info.st_dev, info.st_ino]
+
+
+def inspect_legacy_layout(root: Path) -> dict:
+    """Classify a root as legacy-only / managed-only / mixed / neither.
+
+    Read-only. ``legacy-only`` means in-place ``app`` + ``venv`` exist
+    and no ``current`` pointer; ``managed-only`` means a pointer with
+    no legacy siblings. Either legacy half alone is ``legacy-partial``
+    via classification ``mixed`` inputs are reported, never repaired.
+    """
+    root = Path(root)
+    if root.is_symlink() or not root.is_dir():
+        raise InstallTxError(f"install root must be an existing non-symlink directory: {root}")
+    app_present = os.path.lexists(root / "app")
+    venv_present = os.path.lexists(root / "venv")
+    current_present = os.path.lexists(root / "current")
+    if app_present and venv_present:
+        legacy = "both"
+    elif app_present or venv_present:
+        legacy = "partial"
+    else:
+        legacy = "none"
+    if current_present and legacy != "none":
+        classification = "mixed"
+    elif current_present:
+        classification = "managed-only"
+    elif legacy == "both":
+        classification = "legacy-only"
+    elif legacy == "partial":
+        classification = "legacy-partial"
+    else:
+        classification = "neither"
+    current_target = None
+    if current_present and (root / "current").is_symlink():
+        current_target = os.readlink(root / "current")
+    return {
+        "classification": classification,
+        "app_present": app_present,
+        "venv_present": venv_present,
+        "current_present": current_present,
+        "current_target": current_target,
+        "app_identity": _layout_identity(root / "app") if app_present else None,
+        "venv_identity": _layout_identity(root / "venv") if venv_present else None,
+    }
+
+
+def plan_legacy_migration(root: Path, *, boot_id: str,
+                          execute_cutover: bool = False) -> dict:
+    """Plan (never execute) migration from the legacy in-place layout.
+
+    The cutover step — retiring the legacy ``app``/``venv`` directories
+    so a managed pointer may flip, which ``release_switch.activate``
+    currently refuses outright — is hard-disabled in this prototype:
+    ``execute_cutover=True`` always raises. Planning is read-only and
+    requires a ``legacy-only`` root.
+    """
+    if execute_cutover:
+        raise InstallTxError(
+            "legacy cutover step is disabled in the prototype; an explicit "
+            "retirement protocol with approval is required before any "
+            "legacy directory may be moved aside")
+    info = inspect_legacy_layout(root)
+    if info["classification"] != "legacy-only":
+        raise InstallTxError(
+            f"migration planning requires legacy-only layout, got {info['classification']}")
+    return {
+        "status": "planned-not-executed",
+        "boot_id": boot_id,
+        "legacy": info,
+        "cutover": "disabled",
+        "steps": [
+            "snapshot legacy app source and data (WAL-safe, signed set optional)",
+            "prepare managed generation with a freshly built venv "
+            "(legacy venv is never copied across layouts)",
+            "stage units and journal the publish transaction",
+            "publish under admission exclusion (pointer flip refuses "
+            "while legacy app/venv exist — see next step)",
+            "DISABLED: retire legacy app/venv aside under an approved "
+            "cutover protocol, then flip the pointer",
+            "verify managed generation via the launcher, then retire "
+            "the legacy trees only under separate approval",
+        ],
+    }
+
+
 __all__ = [
     "InstallTxError",
     "commit_verify",
+    "inspect_legacy_layout",
+    "plan_legacy_migration",
     "publish",
     "recover",
     "rollback",

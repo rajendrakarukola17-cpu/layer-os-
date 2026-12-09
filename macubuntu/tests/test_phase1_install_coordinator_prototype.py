@@ -913,6 +913,76 @@ def test_kill_matrix_consumer_killed_before_consume(tmp_path):
             sleeper.wait(timeout=10)
 
 
+def _legacy_layout(tmp_path):
+    root = tmp_path / "legacy-home" / ".local" / "share" / "celina"
+    (root / "releases").mkdir(parents=True)
+    app_pkg = root / "app" / "celina_pkg"
+    app_pkg.mkdir(parents=True)
+    (app_pkg / "__main__.py").write_text("# legacy marker\n")
+    (app_pkg / "router.py").write_text("legacy = True\n")
+    venv_bin = root / "venv" / "bin"
+    venv_bin.mkdir(parents=True)
+    (root / "venv" / "pyvenv.cfg").write_text("home = legacy\n")
+    stub = venv_bin / "python"
+    stub.write_text("#!/bin/sh\nexit 0\n")
+    stub.chmod(0o755)
+    return root
+
+
+def test_inspect_legacy_layout_classifications(prepare_fixture, tmp_path):
+    root = _legacy_layout(tmp_path)
+    info = coord.inspect_legacy_layout(root)
+    assert info["classification"] == "legacy-only"
+    assert info["app_present"] and info["venv_present"] and not info["current_present"]
+    assert info["app_identity"] and info["venv_identity"]
+
+    _root2, source, python, _log = prepare_fixture
+    _prepare(_root2, source, python, "managed")
+    release_switch.activate(_root2, "managed")
+    managed = coord.inspect_legacy_layout(_root2)
+    assert managed["classification"] == "managed-only"
+    assert managed["current_target"] == "releases/managed"
+
+    (_root2 / "app").mkdir()
+    mixed = coord.inspect_legacy_layout(_root2)
+    assert mixed["classification"] == "mixed"
+
+
+def test_plan_legacy_migration_gates(prepare_fixture, tmp_path):
+    root = _legacy_layout(tmp_path)
+    plan = coord.plan_legacy_migration(root, boot_id=BOOT)
+    assert plan["status"] == "planned-not-executed"
+    assert plan["cutover"] == "disabled"
+    assert plan["legacy"]["classification"] == "legacy-only"
+    with pytest.raises(coord.InstallTxError, match="disabled"):
+        coord.plan_legacy_migration(root, boot_id=BOOT, execute_cutover=True)
+
+    _root2, source, python, _log = prepare_fixture
+    _prepare(_root2, source, python, "managed")
+    with pytest.raises(coord.InstallTxError, match="legacy-only"):
+        coord.plan_legacy_migration(_root2, boot_id=BOOT)
+
+
+def test_migration_rehearsal_publish_refused_while_legacy_present(prepare_fixture, tmp_path):
+    """The preserved refusal path: pointer flip refuses legacy coexistence,
+    journal classifies aborted-not-flipped, legacy tree byte-untouched."""
+    import hashlib
+
+    legacy_root = _legacy_layout(tmp_path)
+    _root2, source, python, _log = prepare_fixture
+    # Prepare the managed generation inside the LEGACY root.
+    _prepare(legacy_root, source, python, "new")
+    marker = legacy_root / "app" / "celina_pkg" / "router.py"
+    before = hashlib.sha256(marker.read_bytes()).hexdigest()
+    with pytest.raises(release_switch.ReleaseLayoutError):
+        coord.publish(legacy_root, "new", txid="tx-migrate", boot_id=BOOT)
+    assert hashlib.sha256(marker.read_bytes()).hexdigest() == before
+    assert not os.path.lexists(legacy_root / "current")
+    status = coord.recover(legacy_root, "new", boot_id=BOOT)
+    assert status["status"] == "aborted-not-flipped"
+    assert status["phase"] == "publishing"
+
+
 def test_publish_refuses_incomplete_generation(prepare_fixture):
     root, source, python, _log = prepare_fixture
     with pytest.raises(Exception):

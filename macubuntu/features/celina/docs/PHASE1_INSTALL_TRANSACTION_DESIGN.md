@@ -144,6 +144,24 @@ killed *before* consuming (token stays outstanding, reopen blocked,
 real consumer then succeeds). All covered in
 `test_phase1_install_coordinator_prototype.py` kill-matrix tests.
 
+## Legacy migration (planning prototype, cutover disabled)
+
+`inspect_legacy_layout` classifies a root read-only
+(legacy-only / legacy-partial / managed-only / mixed / neither, with
+app/venv dev+inode identities) and `plan_legacy_migration` returns the
+step plan for a `legacy-only` root — snapshot legacy app/data, prepare
+a managed generation with a freshly built venv (the legacy venv is
+never copied across layouts), stage units, publish under admission,
+verify via the launcher, retire legacy trees last. The cutover step
+itself (moving legacy `app`/`venv` aside so the pointer flip is
+allowed) is **hard-disabled**: `execute_cutover=True` always refuses.
+The preserved refusal is proven by rehearsal: publishing into a
+legacy-present root fails in `activate` exactly as before, the journal
+classifies `aborted-not-flipped`, and the legacy tree is byte-untouched.
+A real migration needs that retirement step designed and approved as
+its own protocol (identity checks, operator confirmation, rollback of
+the retirement itself); mixed layouts are reported, never repaired.
+
 ## Explicit non-goals / limits
 
 - Services, timers as *schedules*, model downloads, and **data
