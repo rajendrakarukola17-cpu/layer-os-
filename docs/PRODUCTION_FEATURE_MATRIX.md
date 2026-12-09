@@ -82,6 +82,110 @@ per-toggle defaults audit inside `init_defaults`, clean-install and
 interrupted-run VM evidence per stage class (destructive stages
 34/49/32 first), and Stage 60 dry-run verification.
 
+### Toggle defaults (traced 2026-12-09, machine-checked)
+
+Canonical defaults live in `core/common.sh` `init_defaults`
+(`${VAR:-default}` idiom) plus `profiles/{8gb,16gb,32gb}.env` for four
+profile-dependent toggles. Orchestration defaults:
+`PROFILE=default-8gb`, `CONTINUE_ON_ERROR=true`, `DRY_RUN=0`.
+Guarded by `test_phase1_toggle_defaults.py` (every line below must
+match the code; changing a default must update this block and the
+pinned expectations together):
+
+```
+ENABLE_ACCESSIBILITY=false
+ENABLE_AIRPLAY_VIDEO=false
+ENABLE_AMBIENT_LIGHT=false
+ENABLE_ANANICY=false
+ENABLE_ANDROID_MIRROR=false
+ENABLE_BATTERY_CHARGE_LIMIT=true
+ENABLE_BIOMETRICS=false
+ENABLE_BITEMPORAL_KG=false
+ENABLE_BLAST_RADIUS=false
+ENABLE_BTRFS_SNAPPER=false
+ENABLE_CELINA=true
+ENABLE_CELINA_AI_SLICE=true
+ENABLE_CELINA_ISLAND_SHELL=true
+ENABLE_CELINA_QOS=true
+ENABLE_CHROME_OZONE_WAYLAND=false
+ENABLE_CLIPBOARD_HISTORY=true
+ENABLE_COLOR_PICKER=false
+ENABLE_CPU_MITIGATIONS_OFF=false
+ENABLE_DESKTOP_ICONS=true
+ENABLE_DISTROBOX=false
+ENABLE_DNS_CACHE=true
+ENABLE_DNS_FILTER=false
+ENABLE_DYNAMIC_APPEARANCE=false
+ENABLE_DYNAMIC_ISLAND_EXT=false
+ENABLE_EASYEFFECTS=false
+ENABLE_EPP_DYNAMIC=true
+ENABLE_EXPERIMENTAL_UINPUT=false
+ENABLE_FIREFOX_TUNING=true
+ENABLE_FLATSEAL=true
+ENABLE_FSTRIM=true
+ENABLE_HIDPI_FONTS=false
+ENABLE_JOURNALD_LITE=false
+ENABLE_KEEPASSXC=true
+ENABLE_LOW_LATENCY_KERNEL=false
+ENABLE_MACOS_CMD_KEYS=false
+ENABLE_MCP_GUARD=false
+ENABLE_MGLRU=true
+ENABLE_MICRO_AFFECT=false
+ENABLE_MIMALLOC=false
+ENABLE_NATIVE_WAYLAND_BLUR=false
+ENABLE_NAUTILUS_QUICK_ACTIONS=true
+ENABLE_NET_BBR=true
+ENABLE_NOATIME=false
+ENABLE_PARENTAL_CONTROLS=false
+ENABLE_PERCEPTUAL_CHOREOGRAPHY=true
+ENABLE_PERSISTENT_CONTINUITY_CAM=true
+ENABLE_PHONE_HFP=false
+ENABLE_POWER_CPUFREQ=false
+ENABLE_PRELOAD=true
+ENABLE_PRO_AUDIO_BLUETOOTH=true
+ENABLE_PSD=auto
+ENABLE_QUICK_LOOK=true
+ENABLE_S0IX_SLEEP=false
+ENABLE_S2IDLE=false
+ENABLE_SAFARI_FIREFOX=true
+ENABLE_SAFE_SLEEP=true
+ENABLE_SCHED_EXT=true
+ENABLE_SCREEN_RECORDER=false
+ENABLE_SELF_HEAL=false
+ENABLE_SESSION_RESTORE=false
+ENABLE_SHADER_CACHE=true
+ENABLE_SILENT_BOOT=false
+ENABLE_SNAP_REMOVAL=true
+ENABLE_SYNCTHING=false
+ENABLE_TILING=true
+ENABLE_TIMESNAP=false
+ENABLE_TRACKER_CAP=true
+ENABLE_TRACKPAD_GESTURES=false
+ENABLE_UNIVERSAL_CONTROL=false
+ENABLE_VAAPI_GPU_DECODE=true
+ENABLE_VAULT_AUDIT=false
+ENABLE_VMTOUCH=false
+ENABLE_VM_TUNING=true
+ENABLE_VOICE_PIPELINE_UPGRADE=false
+ENABLE_WAYLAND_FRACTIONAL_SCALING=true
+ENABLE_WAYLAND_TEXT_INJECTION=false
+ENABLE_WIFI_NO_POWERSAVE=true
+PROFILE=default-8gb
+CONTINUE_ON_ERROR=true
+DRY_RUN=0
+```
+
+Profile-dependent toggles (no `common.sh` default; value comes from
+`profiles/<tier>.env`): `ENABLE_LADYBUG_GRAPH` (8gb=false, 16gb=true,
+32gb=true), `ENABLE_GLINER_SLOTS` (8gb=false, 16gb=true, 32gb=true),
+`ENABLE_ASTRA_1FPS_BUFFER` (8gb=false, 16gb=false, 32gb=true),
+`ENABLE_LIBKRUN_SANDBOX` (8gb=false, 16gb=true, 32gb=true).
+Referenced but never defaulted anywhere (stage-internal state, not
+user toggles): `DISABLE_PER_FRAME`, `DISABLE_PER_FRAME_BLUR` (assigned
+in stage 20/25 branches), `SKIP_PRELOAD` (assigned in stage 33 NVMe
+logic). `ENABLE_FLAMESHOT` defaults inline at its stage-60 use site
+(`${ENABLE_FLAMESHOT:-false}`).
+
 ## How to maintain this matrix
 
 - Update a row only with traced entry-point/config changes or new evidence;
