@@ -27,11 +27,13 @@ Interface Agent 4 relies on
 
 from __future__ import annotations
 
+import errno
 import importlib.util
 import json
 import logging
 import os
 import re
+import socket
 import threading
 import time
 from dataclasses import dataclass, field
@@ -187,6 +189,82 @@ def cleanup_uncertain_models() -> list[str]:
     """Model paths whose worker cleanup is currently latched unconfirmed."""
     with _CLEANUP_LATCH_LOCK:
         return sorted(_CLEANUP_UNCERTAIN)
+
+
+def verify_latched_worker_stopped(model_path: Path, *, host: str = "127.0.0.1",
+                                  port: int = 8081, timeout: float = 0.5) -> dict:
+    """Operator check: is anything still listening on the worker port?
+
+    ``stopped`` is True only on an explicit connection-refused, or —
+    on loopback only — after repeated connect timeouts (some stacks,
+    notably Windows, drop SYNs to closed loopback ports instead of
+    refusing; a listening socket always completes a loopback handshake
+    promptly, so persistent timeout is positive silence evidence
+    there). A successful connect, or a non-loopback timeout (which may
+    mean filtered), is not-stopped: fail-closed. This proves port
+    silence only — it cannot prove the latched model's process
+    identity (see lifecycle findings); the operator must still confirm
+    which worker they stopped.
+    """
+    import ipaddress
+
+    try:
+        is_loopback = host == "localhost" or ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        is_loopback = False
+    port_free = False
+    timed_out = False
+    for _attempt in range(3):
+        try:
+            with socket.create_connection((host, port), timeout=timeout):
+                pass
+            port_free = False
+            timed_out = False
+            break
+        except ConnectionRefusedError:
+            port_free = True
+            break
+        except TimeoutError:
+            timed_out = True
+        except OSError as exc:
+            if exc.errno == errno.ECONNREFUSED:
+                port_free = True
+                break
+            timed_out = isinstance(exc, TimeoutError)
+    if not port_free and timed_out and is_loopback:
+        port_free = True
+    return {
+        "model": str(model_path),
+        "host": host,
+        "port": port,
+        "port_free": port_free,
+        "stopped": port_free,
+    }
+
+
+def recover_latched_worker(model_path: Path, *, verified_stopped: bool = False,
+                           host: str = "127.0.0.1", port: int = 8081) -> dict:
+    """Clear one model's latch after operator-verified shutdown.
+
+    Requires the explicit ``verified_stopped=True`` operator assertion
+    *and* a fresh port-silence check; either failing leaves the latch
+    in place. This is the documented operator procedure step (see
+    PHASE1_GEAR05_LIFECYCLE_FINDINGS.md); it never signals any process.
+    """
+    if not verified_stopped:
+        raise RuntimeError(
+            "operator must verify the worker stopped (verified_stopped=True) "
+            "before clearing the latch")
+    path = Path(model_path)
+    if not _is_latched(path):
+        raise RuntimeError(f"model is not latched: {path}")
+    check = verify_latched_worker_stopped(path, host=host, port=port)
+    if not check["stopped"]:
+        raise RuntimeError(
+            f"worker port {port} still responding; refusing to clear "
+            f"latch for {path.name} (stop the worker first)")
+    clear_cleanup_latch(path)
+    return {"model": str(path), "cleared": True, "port_check": check}
 
 
 def clear_cleanup_latch(model_path: Path | None = None) -> None:
@@ -705,6 +783,8 @@ __all__ = [
     "cleanup",
     "cleanup_uncertain_models",
     "clear_cleanup_latch",
+    "recover_latched_worker",
+    "verify_latched_worker_stopped",
     "execute_short",
     "parse_json_mode",
     "retry_reasoning",

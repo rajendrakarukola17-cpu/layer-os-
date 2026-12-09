@@ -349,6 +349,63 @@ def test_gear05_prefers_strict_identity_over_lenient(monkeypatch):
     assert "chat" not in events
 
 
+def _free_port() -> int:
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def _latch_fixture_model():
+    FakeServer.cleanup = False
+    with pytest.raises(gear05.CleanupUnconfirmed):
+        invoke({"keep_alive": 0})
+    assert gear05.cleanup_uncertain_models()
+
+
+def test_operator_recovery_clears_latch_when_port_free():
+    _latch_fixture_model()
+    port = _free_port()
+    check = gear05.verify_latched_worker_stopped(Path("/fake/fixture.gguf"), port=port)
+    assert check["stopped"] is True and check["port_free"] is True
+    result = gear05.recover_latched_worker(
+        Path("/fake/fixture.gguf"), verified_stopped=True, port=port)
+    assert result["cleared"] is True
+    assert gear05.cleanup_uncertain_models() == []
+    FakeServer.cleanup = True
+    assert invoke({"keep_alive": 0}) == "fixture answer"  # service resumes
+
+
+def test_recovery_refused_while_port_still_listening():
+    import socket
+
+    _latch_fixture_model()
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(5)
+        port = int(listener.getsockname()[1])
+        check = gear05.verify_latched_worker_stopped(Path("/fake/fixture.gguf"), port=port)
+        assert check["stopped"] is False
+        with pytest.raises(RuntimeError, match="still responding"):
+            gear05.recover_latched_worker(
+                Path("/fake/fixture.gguf"), verified_stopped=True, port=port)
+    assert gear05.cleanup_uncertain_models()  # latch remains
+
+
+def test_recovery_requires_explicit_verification():
+    _latch_fixture_model()
+    with pytest.raises(RuntimeError, match="verified"):
+        gear05.recover_latched_worker(Path("/fake/fixture.gguf"), port=_free_port())
+    assert gear05.cleanup_uncertain_models()
+
+
+def test_recovery_unlatched_model_raises():
+    with pytest.raises(RuntimeError, match="not latched"):
+        gear05.recover_latched_worker(
+            Path("/fake/fixture.gguf"), verified_stopped=True, port=_free_port())
+
+
 def test_escalation_refuses_cleanup_uncertain_previous_response(monkeypatch):
     calls = []
     router = _stub_escalation(monkeypatch, calls)

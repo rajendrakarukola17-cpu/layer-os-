@@ -154,3 +154,26 @@ last-wins/first-wins behaviour pinned by characterization tests
 *within* an endpoint response; it does not bind the endpoint to the
 owned child (a swapped or lying endpoint can still assert the right
 name), so endpoint-to-child binding remains open as above.
+
+## Operator recovery procedure (latch, prototype helpers)
+
+When `gear05_status()` shows `cleanup_latched`, recovery is a manual
+operator procedure — no daemon command exists yet, and none of these
+helpers signals any process:
+
+1. Identify the latched model(s) from `cleanup_uncertain_models()`.
+2. Stop the corresponding worker yourself (service manager/operator
+   action outside this code) and confirm which worker you stopped.
+3. `verify_latched_worker_stopped(model, port=...)` must report the
+   worker port silent (explicit refusal, or repeated loopback
+   timeouts — some stacks drop SYNs to closed loopback ports; a
+   listening socket always completes a loopback handshake promptly).
+   A still-responding port or a non-loopback timeout is treated as
+   *not stopped*.
+4. `recover_latched_worker(model, verified_stopped=True, port=...)`
+   re-checks port silence and only then clears that model's latch;
+   without the explicit verification flag, or while the port still
+   responds, recovery refuses and the latch remains.
+
+Port silence proves no listener, not process identity — step 2’s
+operator confirmation is what binds the check to the right worker.
