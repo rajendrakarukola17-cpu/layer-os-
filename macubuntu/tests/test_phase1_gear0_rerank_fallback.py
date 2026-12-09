@@ -28,9 +28,10 @@ def test_status_labels_reranker_fallback_and_does_not_open_its_session(monkeypat
     status = gear0.backend_status()
     assert status["rerank"] == "fallback"
     assert gear0._RERANK_FILE not in calls
-    # The embedder was subsequently disabled the same way (see
-    # test_phase1_gear0_embed_fallback.py); extract remains untouched here.
-    assert gear0._BEKKO_FILE not in calls and gear0._GLINER_FILE in calls
+    # Embedder and extractor are likewise fallback-only (extract() never
+    # invokes ONNX); status must not open any of their sessions.
+    assert status["embed"] == "fallback" and status["extract"] == "fallback"
+    assert gear0._BEKKO_FILE not in calls and gear0._GLINER_FILE not in calls
 
 
 @pytest.mark.parametrize("docs", [[], ["", ""], ["one", "two", "three"]])

@@ -66,8 +66,10 @@ def test_status_labels_embed_fallback_and_does_not_open_bekko_session(monkeypatc
     status = gear0.backend_status()
     assert status["embed"] == "fallback"
     assert gear0._BEKKO_FILE not in calls
-    # The extract path is untouched by this increment.
-    assert gear0._GLINER_FILE in calls
+    # Extract is regex-only (never invokes ONNX): status must say so
+    # without opening the GLiNER session.
+    assert status["extract"] == "fallback"
+    assert gear0._GLINER_FILE not in calls
 
 
 def test_embed_empty_text_is_deterministic_fallback(monkeypatch):

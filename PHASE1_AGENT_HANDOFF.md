@@ -228,7 +228,13 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
    implemented (increment G; legacy rows ignored/untouched). Still open:
    admission-coordinated real-install rollout, operator-approved
    archive/deletion of the legacy table, VM evidence. Tokenizer
-   verification against a real Bekko artifact is still outstanding.
+   investigation complete: no ONNX artifacts exist locally, all three
+   Gear 0 models are BLOCKED/unpinned, zero tokenizer machinery in
+   code — contract is NOT VERIFIED and cannot be determined offline
+   (see `PHASE1_GEAR0_TOKENIZER_CONTRACT.md` for the exact evidence
+   protocol required before any neural path may be re-enabled); the
+   extract path's misleading `onnx` status is fixed (regex-only,
+   session never opened).
 4. **Release/admission (Workstream C, G02–G03):** the writer/child/service
    inventory is complete and machine-checked (coverage section in
    `PHASE1_ADMISSION_ENROLLMENT_CRASH.md` + `test_phase1_writer_inventory.py`:
@@ -345,6 +351,7 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
 | 2026-12-09 | (this series) | Non-cooperating-writer capture boundary proven: gate-ignoring subprocess mutates traces between per-store snapshots during gate capture (unblocked), signed-set build refuses the torn combination | Linux storage cluster **263 passed** |
 | 2026-12-09 | (this series) | Strict served-model identity: `LlamaServer.served_model_strict()` (duplicate-key rejection, conflicting-field and multi-model ambiguity refused) preferred by Gear 0.5 over lenient parsing, whose last-wins/first-wins behaviour is pinned by characterization tests | Windows strict+lifecycle 34 passed/4 skipped; Linux llama/gear05 suites **203 passed**; hygiene clean |
 | 2026-12-09 | (this series) | Latch operator recovery helpers: port-silence verification (refusal or repeated loopback timeout; non-loopback timeouts fail closed) + `recover_latched_worker` requiring explicit operator verification, procedure documented in findings | Windows lifecycle 29 passed/4 skipped; Linux llama/gear05 suites **207 passed** |
+| 2026-12-09 | (this series) | Gear 0 tokenizer-contract investigation: no ONNX artifacts locally, all 3 models BLOCKED/unpinned, zero tokenizer machinery; extract status/docstring corrected to regex-only truth (session never opened) | Windows gear0 fallback tests 11 passed; evidence protocol in `PHASE1_GEAR0_TOKENIZER_CONTRACT.md` |
 | 2026-12-09 | (this series) | Legacy migration planning prototype: read-only layout classification (legacy-only/partial/managed-only/mixed/neither + identities), step plan with cutover hard-disabled, publish-into-legacy refusal preserved (journal aborted-not-flipped, legacy byte-untouched) | Linux coordinator **37 passed**; release cluster **131 passed** |
 | 2026-12-09 | (this series) | Legacy retirement/cutover prototype behind explicit opt-in: identity-verified journaled move-aside + restore, `execute_legacy_migration` (retire → gate-serialized publish → auto-restore on failure), retirement recovery classifier | Linux coordinator **42 passed**; release cluster **136 passed**; hygiene clean |
 

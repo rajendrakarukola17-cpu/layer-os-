@@ -16,8 +16,8 @@ Warm-at-all-times policy: ONNX sessions are created lazily once and cached
 for the process lifetime (never re-loaded per call). If a model file or
 onnxruntime is unavailable, functions can degrade to local fallbacks (hashed
 embeddings / lexical rerank / rule router / regex NER). The unverified neural
-reranker and embedder are disabled regardless of model presence; their
-deterministic fallbacks are always used. (The embedder's ONNX path built
+reranker, embedder, and extractor are disabled regardless of model
+presence; their deterministic fallbacks are always used. (The embedder's ONNX path built
 token IDs from Python's randomized ``hash()``, so its vectors differed per
 process and are not comparable to fallback vectors; see ``embed()``.)
 `backend_status()` reports the selected paths, not model quality.
@@ -89,7 +89,7 @@ def backend_status() -> dict[str, str]:
     return {
         "embed": "fallback",  # tokenizer/input contract is not verified; session not opened
         "rerank": "fallback",  # tokenizer and model contract are not verified
-        "extract": "onnx" if _onnx_session(_GLINER_FILE) is not None else "fallback",
+        "extract": "fallback",  # regex-only path; GLiNER2 ONNX is never invoked
         "route": "gguf" if (MODELS_DIR / _ARCH_GGUF).exists() else "fallback",
     }
 
@@ -352,10 +352,13 @@ _LABEL_HINTS: dict[str, re.Pattern[str]] = {
 
 
 def extract(text: str, labels: list[str]) -> dict[str, Any]:
-    """Zero-shot extraction -> {entities: [{text,label}], pii: [{text,kind}]}.
+    """Extraction -> {entities: [{text,label}], pii: [{text,kind}]}.
 
-    Uses GLiNER2 ONNX when present; otherwise deterministic regex NER.
-    PII (emails, phones, amounts) is always separated into `pii`.
+    Deterministic regex NER only. The GLiNER2 ONNX file is never
+    invoked: its tokenizer/span-output contract is unverified (see
+    docs/PHASE1_GEAR0_TOKENIZER_CONTRACT.md), so claiming zero-shot
+    ONNX extraction would be false. PII (emails, phones, amounts) is
+    always separated into `pii`.
     """
     entities: list[dict[str, str]] = []
     pii: list[dict[str, str]] = []
