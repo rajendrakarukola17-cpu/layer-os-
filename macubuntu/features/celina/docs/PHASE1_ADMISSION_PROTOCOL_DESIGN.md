@@ -1,10 +1,25 @@
 # Proposed maintenance admission barrier — research model only
 
-**Status: not implemented, not approved for deployment, not a procedure.** The
-existing launcher and writer gate do not provide this barrier. No change in
-this note enables a real upgrade, restore, migration or service operation.
-The separate `maintenance_simulator` still has the stop-before-lock and
-unlock-before-restart races described in `PHASE1_MAINTENANCE_SIMULATION.md`.
+**Status: not implemented as a barrier, not approved for deployment, not a
+procedure.** The existing launcher and writer gate do not provide this
+barrier. No change in this note enables a real upgrade, restore, migration
+or service operation. The separate `maintenance_simulator` still has the
+stop-before-lock and unlock-before-restart races described in
+`PHASE1_MAINTENANCE_SIMULATION.md`.
+
+**Prototype update (2026-12-09):** `celina_pkg/admission_gate.py` implements
+the state machine below as a default-off, single-process prototype —
+enrollment, token admission, controller-claimed close, drain-gated
+(fictional) exclusion, maintenance completion, verified reopen, review
+state, and a checksummed JSON label record that recovers fail-closed
+(non-OPEN → REVIEW; other-boot or tampered records refused). It is not
+imported by any runtime path. Its process-local lock provides **no**
+cross-process atomicity, its exclusion is a label rather than the real
+install/writer flocks, and `verified` is a caller oracle — see the module
+docstring. Tests: `test_phase1_admission_gate_prototype.py` (10 tests).
+The inventory it would need to enroll is in
+`PHASE1_ADMISSION_ENROLLMENT_CRASH.md` (machine-checked by
+`test_phase1_writer_inventory.py`).
 
 ## Problem and proposed direction
 
