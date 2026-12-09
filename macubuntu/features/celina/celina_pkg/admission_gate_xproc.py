@@ -110,8 +110,31 @@ def _pid_alive(pid: object) -> bool:
 class SharedAdmissionGate:
     """Flock-guarded admission state machine shared across processes."""
 
-    def __init__(self, root: Path, *, boot_id: str) -> None:
+    def __init__(
+        self,
+        root: Path,
+        *,
+        boot_id: str,
+        expected_install_root: Path | None = None,
+    ) -> None:
         self._root = Path(root)
+        if expected_install_root is not None:
+            # Root reconciliation: the gate root, install lock, and
+            # writer lease must all live under the *same* directory the
+            # installer actually uses. A gate rooted elsewhere would
+            # coordinate locks nobody else takes — refuse it up front.
+            expected = Path(expected_install_root)
+            if not expected.is_absolute() or expected.is_symlink() or not expected.is_dir():
+                raise AdmissionError(
+                    "expected install root must be an existing absolute "
+                    f"non-symlink directory: {expected}"
+                )
+            if self._root.resolve() != expected.resolve():
+                raise AdmissionError(
+                    "gate root does not match installer root "
+                    f"({self._root.resolve()} != {expected.resolve()}); "
+                    "admission would coordinate locks nobody else takes"
+                )
         self._boot_id = boot_id
         self._root.mkdir(parents=True, exist_ok=True)
         self.state = OPEN

@@ -428,6 +428,90 @@ def test_maintenance_acquire_is_atomic_against_state_change(tmp_path):
                 proc.wait(timeout=10)
 
 
+SHARED_HOLDER = """
+import fcntl, os, time
+from pathlib import Path
+root = Path(os.environ["GATE_ROOT"])
+fd = os.open(root / ".install.lock", os.O_RDWR | os.O_CREAT, 0o600)
+fcntl.flock(fd, fcntl.LOCK_SH)
+Path(os.environ["READY_FILE"]).write_text("shared-held")
+while not Path(os.environ["RELEASE_FILE"]).exists():
+    time.sleep(0.05)
+os.close(fd)
+"""
+
+
+def test_root_mismatch_refused_at_construction(tmp_path):
+    gate_root = tmp_path / "gate"
+    install_root = tmp_path / "install"
+    install_root.mkdir()
+    with pytest.raises(ax.AdmissionError):
+        ax.SharedAdmissionGate(gate_root, boot_id="boot-test",
+                               expected_install_root=install_root)
+
+
+def test_root_match_accepted_symlink_and_relative_refused(tmp_path):
+    install_root = tmp_path / "install"
+    install_root.mkdir()
+    gate = ax.SharedAdmissionGate(install_root, boot_id="boot-test",
+                                  expected_install_root=install_root)
+    assert gate.refresh() == ax.OPEN
+    link = tmp_path / "link"
+    link.symlink_to(install_root, target_is_directory=True)
+    with pytest.raises(ax.AdmissionError):
+        ax.SharedAdmissionGate(tmp_path / "other", boot_id="boot-test",
+                               expected_install_root=link)
+    with pytest.raises(ax.AdmissionError):
+        ax.SharedAdmissionGate(tmp_path / "other2", boot_id="boot-test",
+                               expected_install_root=Path("relative/path"))
+
+
+def test_shared_install_holder_blocks_maintenance_until_exit(tmp_path):
+    """A launcher-style shared install lock (held for a service lifetime)
+    must block exclusive maintenance acquisition until the holder exits:
+    that is the drain dependency made visible."""
+    root, gate = _excluded_gate(tmp_path)
+    env = {**_env(root),
+           "READY_FILE": str(tmp_path / "shared-ready"),
+           "RELEASE_FILE": str(tmp_path / "shared-release")}
+    holder = subprocess.Popen([PY, "-c", SHARED_HOLDER], env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True)
+    try:
+        _wait_for(tmp_path / "shared-ready")
+        with pytest.raises(OSError):
+            with gate.maintenance_exclusion("maint-1"):
+                pass
+        (tmp_path / "shared-release").write_text("go")
+        holder.wait(timeout=15)
+        with gate.maintenance_exclusion("maint-1"):
+            assert not _install_lock_free(root)
+    finally:
+        if holder.poll() is None:
+            holder.kill()
+            holder.wait(timeout=10)
+
+
+def test_shared_restart_lock_possible_after_maintenance_while_closed(tmp_path):
+    """After maintenance releases the flocks the gate is still EXCLUSION:
+    a restarted service can take the shared install lock (launcher
+    compatible), but ordinary admission stays denied until reopen."""
+    root, gate = _excluded_gate(tmp_path)
+    gate.register_participant("svc")
+    with gate.maintenance_exclusion("maint-1"):
+        pass
+    gate.complete_maintenance("maint-1")
+    fd = os.open(root / ".install.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)  # restart-style shared hold
+        with pytest.raises(ax.AdmissionClosed):
+            gate.admit("svc")
+    finally:
+        os.close(fd)
+    gate.verify_and_reopen("maint-1", verified=True)
+    token = gate.admit("svc")
+    gate.done(token)
+
+
 def test_restart_resumes_closing_and_completes_lifecycle(tmp_path):
     root = tmp_path / "gate"
     gate = ax.SharedAdmissionGate(root, boot_id="boot-test")

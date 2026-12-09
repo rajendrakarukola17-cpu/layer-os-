@@ -58,7 +58,18 @@ inside acquisition blocks a concurrent `enter_review` from another
 process until acquisition completes). Remaining before production
 use: root reconciliation with the real installer root, launcher
 shared-lock interaction during controlled restart, and wiring
-approval.
+approval. **Update (2026-12-09):** root reconciliation is implemented
+in the prototype — `SharedAdmissionGate(..., expected_install_root=...)`
+refuses construction unless the gate root resolves to the same
+existing absolute non-symlink directory the installer uses (mismatch,
+symlink, or relative expected roots are refused). Launcher interaction
+is pinned by test: a shared install-lock holder (the launched-service
+lifetime pattern) blocks exclusive maintenance acquisition until it
+exits (the drain dependency), and after maintenance releases its
+flocks a shared restart-style lock can be taken while the gate is
+still EXCLUSION with ordinary admissions denied until verified
+reopen. Selective-restart *authorization* (who may restart, anti-replay)
+remains undesigned.
 The inventory it would need to enroll is in
 `PHASE1_ADMISSION_ENROLLMENT_CRASH.md` (machine-checked by
 `test_phase1_writer_inventory.py`).
