@@ -338,6 +338,119 @@ def test_commit_verify_checks_live_units(prepare_fixture, tmp_path):
     assert journal["phase"] == "committed"
 
 
+def _make_db(path, rows=("before",)):
+    import sqlite3
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path))
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("CREATE TABLE t (v TEXT)")
+    conn.executemany("INSERT INTO t VALUES (?)", [(r,) for r in rows])
+    conn.commit()
+    conn.close()
+    return path
+
+
+def _db_rows(path):
+    import sqlite3
+
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        return [r[0] for r in conn.execute("SELECT v FROM t ORDER BY v").fetchall()]
+    finally:
+        conn.close()
+
+
+def test_publish_with_data_snapshot_commits(prepare_fixture, tmp_path):
+    root, source, python, _log = prepare_fixture
+    _prepare(root, source, python, "old")
+    release_switch.activate(root, "old")
+    _prepare(root, source, python, "new")
+    data_dir = tmp_path / "data"
+    _make_db(data_dir / "memory.db")
+    journal = coord.publish(root, "new", txid="tx-d1", boot_id=BOOT,
+                            data_dir=data_dir, data_databases=["memory.db"])
+    assert journal["phase"] == "committed"
+    assert journal["data"][0]["name"] == "memory.db"
+    snapshot = root / "transactions" / "tx-d1.data-snapshot" / "memory.db"
+    assert snapshot.is_file()
+    assert _db_rows(snapshot) == ["before"]
+    status = coord.recover(root, "new", boot_id=BOOT)
+    assert status["status"] == "committed"
+    assert status["data_state"] == "snapshotted"
+
+
+def test_crash_after_data_snapshot_leaves_no_journal(prepare_fixture, tmp_path):
+    root, source, python, _log = prepare_fixture
+    _prepare(root, source, python, "old")
+    release_switch.activate(root, "old")
+    _prepare(root, source, python, "new")
+    data_dir = tmp_path / "data"
+    _make_db(data_dir / "memory.db")
+    with pytest.raises(SimulatedCrash):
+        coord.publish(root, "new", txid="tx-d2", boot_id=BOOT,
+                      data_dir=data_dir, data_databases=["memory.db"],
+                      crash_hook=_crash_at("after_data_snapshot"))
+    assert not (root / "transactions" / "tx-d2.json").exists()  # residue only
+    assert (root / "transactions" / "tx-d2.data-snapshot" / "memory.db").is_file()
+    assert _current_name(root) == "old"
+    assert _db_rows(data_dir / "memory.db") == ["before"]
+
+
+def test_rollback_does_not_restore_data(prepare_fixture, tmp_path):
+    root, source, python, _log = prepare_fixture
+    _prepare(root, source, python, "old")
+    release_switch.activate(root, "old")
+    _prepare(root, source, python, "new")
+    data_dir = tmp_path / "data"
+    db = _make_db(data_dir / "memory.db")
+    with pytest.raises(SimulatedCrash):
+        coord.publish(root, "new", txid="tx-d3", boot_id=BOOT,
+                      data_dir=data_dir, data_databases=["memory.db"],
+                      crash_hook=_crash_at("after_pointer"))
+    import sqlite3
+
+    conn = sqlite3.connect(str(db))  # live DB moved on; rollback must NOT undo it
+    conn.execute("INSERT INTO t VALUES ('after-snapshot')")
+    conn.commit()
+    conn.close()
+    coord.rollback(root, "new", boot_id=BOOT)
+    assert _current_name(root) == "old"
+    assert _db_rows(db) == ["after-snapshot", "before"]  # live data untouched by rollback
+    snapshot = root / "transactions" / "tx-d3.data-snapshot" / "memory.db"
+    assert _db_rows(snapshot) == ["before"]  # snapshot retained as evidence
+
+
+def test_tampered_snapshot_blocks_commit_verify(prepare_fixture, tmp_path):
+    root, source, python, _log = prepare_fixture
+    _prepare(root, source, python, "old")
+    release_switch.activate(root, "old")
+    _prepare(root, source, python, "new")
+    data_dir = tmp_path / "data"
+    _make_db(data_dir / "memory.db")
+    with pytest.raises(SimulatedCrash):
+        coord.publish(root, "new", txid="tx-d4", boot_id=BOOT,
+                      data_dir=data_dir, data_databases=["memory.db"],
+                      crash_hook=_crash_at("after_pointer"))
+    snapshot = root / "transactions" / "tx-d4.data-snapshot" / "memory.db"
+    snapshot.write_bytes(snapshot.read_bytes() + b"tamper")
+    status = coord.recover(root, "new", boot_id=BOOT)
+    assert status["data_state"] == "snapshot-diverged"
+    with pytest.raises(coord.InstallTxError):
+        coord.commit_verify(root, "new", boot_id=BOOT)
+
+
+def test_missing_data_database_refused_without_journal(prepare_fixture, tmp_path):
+    root, source, python, _log = prepare_fixture
+    _prepare(root, source, python, "new")
+    data_dir = tmp_path / "data"
+    data_dir.mkdir(parents=True)
+    with pytest.raises(coord.InstallTxError):
+        coord.publish(root, "new", txid="tx-d5", boot_id=BOOT,
+                      data_dir=data_dir, data_databases=["missing.db"])
+    assert not (root / "transactions" / "tx-d5.json").exists()
+
+
 def test_publish_refuses_incomplete_generation(prepare_fixture):
     root, source, python, _log = prepare_fixture
     with pytest.raises(Exception):

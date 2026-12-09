@@ -43,6 +43,12 @@ Explicit limitations (do not mistake this for a transactional installer):
   time, staged hashes are re-verified before applying, symlinked live
   units are refused, and no service is started/stopped/reloaded —
   activation timing vs. the pointer flip is the caller's wiring.
+- Optional data snapshots are evidence, not restore: listed databases
+  are copied with the WAL-safe online backup API into
+  ``transactions/<txid>.data-snapshot/`` at prepare time and verified
+  (hash + integrity_check) at commit, but rollback never restores
+  them and no live database is modified by snapshotting. Real
+  restore/migration remains disabled by design (G04).
 - ``crash_hook`` is a test fault-injection seam, not a runtime feature.
 
 Nothing in production imports this module.
@@ -53,8 +59,9 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from contextlib import nullcontext
+from contextlib import closing, nullcontext
 import re
+import sqlite3
 import tempfile
 import time
 from pathlib import Path
@@ -208,6 +215,66 @@ def _restore_units(root: Path, txid: str, units_dir: Path, meta: list[dict]) -> 
     _sync_dir(units_dir)
 
 
+_DB_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.db\Z")
+
+
+def _wal_safe_backup(src: Path, dest: Path) -> None:
+    """Online SQLite backup via the backup API (same bounded pattern as
+    gear0_storage._snapshot_db); never copies a live WAL file directly."""
+    deadline = time.monotonic() + 10.0
+
+    def progress(_status: int, _remaining: int, _total: int) -> None:
+        if time.monotonic() > deadline:
+            raise TimeoutError(f"SQLite snapshot timed out for {src.name}")
+
+    with closing(sqlite3.connect(src.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.05)) as src_conn:
+        with closing(sqlite3.connect(str(dest), timeout=0.05)) as dst_conn:
+            src_conn.backup(dst_conn, pages=128, progress=progress, sleep=0.05)
+
+
+def _snapshot_data(root: Path, txid: str, data_dir: Path,
+                   names: list[str]) -> list[dict]:
+    """Snapshot listed databases into transactions/<txid>.data-snapshot/."""
+    src_dir = Path(data_dir)
+    if src_dir.is_symlink() or not src_dir.is_dir():
+        raise InstallTxError(f"data source must be a non-symlink directory: {src_dir}")
+    if len(set(names)) != len(names):
+        raise InstallTxError("duplicate database in snapshot list")
+    snap_dir = root / "transactions" / f"{txid}.data-snapshot"
+    meta: list[dict] = []
+    for name in names:
+        if not _DB_NAME.fullmatch(name):
+            raise InstallTxError(f"invalid data database name: {name!r}")
+        src = src_dir / name
+        if src.is_symlink() or not src.is_file():
+            raise InstallTxError(f"listed data database missing or unsafe: {name}")
+        snap_dir.mkdir(parents=True, exist_ok=True)
+        dest = snap_dir / name
+        try:
+            _wal_safe_backup(src, dest)
+        except (OSError, sqlite3.Error, TimeoutError) as exc:
+            raise InstallTxError(f"data snapshot failed for {name}: {exc}") from exc
+        meta.append({"name": name, "sha256": _sha256_file(dest)})
+    return meta
+
+
+def _verify_data_snapshot(root: Path, txid: str, meta: list[dict]) -> str:
+    """Classify snapshot integrity: snapshotted/diverged/corrupt."""
+    snap_dir = root / "transactions" / f"{txid}.data-snapshot"
+    for entry in meta:
+        path = snap_dir / entry["name"]
+        if path.is_symlink() or not path.is_file() or _sha256_file(path) != entry["sha256"]:
+            return "snapshot-diverged"
+        try:
+            with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+                rows = conn.execute("PRAGMA integrity_check").fetchall()
+        except sqlite3.Error:
+            return "snapshot-corrupt"
+        if rows != [("ok",)]:
+            return "snapshot-corrupt"
+    return "snapshotted"
+
+
 def _live_units_match(units_dir: Path, meta: list[dict]) -> bool:
     for entry in meta:
         live_path = units_dir / entry["name"]
@@ -265,6 +332,23 @@ def _validate(payload: object) -> dict:
     payload.setdefault("units", [])
     payload.setdefault("units_applied", False)
     payload.setdefault("units_restored", False)
+    data = payload.get("data", [])
+    if not isinstance(data, list):
+        raise InstallTxError("transaction journal data malformed")
+    for entry in data:
+        valid_entry = (
+            isinstance(entry, dict)
+            and isinstance(entry.get("name"), str)
+            and _DB_NAME.fullmatch(entry["name"])
+            and isinstance(entry.get("sha256"), str)
+            and _HEX64.fullmatch(entry["sha256"])
+        )
+        if not valid_entry:
+            raise InstallTxError("transaction journal data entry malformed")
+    if payload.get("data_dir") is not None and not isinstance(payload.get("data_dir"), str):
+        raise InstallTxError("transaction journal data_dir malformed")
+    payload.setdefault("data", [])
+    payload.setdefault("data_dir", None)
     return payload
 
 
@@ -325,7 +409,8 @@ def _gate_context(root: Path, gate, controller_id):
 
 def publish(root: Path, name: str, *, txid: str, boot_id: str, crash_hook=None,
             gate=None, controller_id: str | None = None,
-            units_source: Path | None = None, units_dir: Path | None = None) -> dict:
+            units_source: Path | None = None, units_dir: Path | None = None,
+            data_dir: Path | None = None, data_databases: list[str] | None = None) -> dict:
     """Journal and publish one prepared generation, then commit it.
 
     Crash points (``crash_hook`` receives os-style point names):
@@ -368,6 +453,16 @@ def publish(root: Path, name: str, *, txid: str, boot_id: str, crash_hook=None,
             _snapshot_live_units(root, txid, Path(units_dir), staged_files)
             if staged_files else []
         )
+        if data_databases is not None and data_dir is None:
+            raise InstallTxError("data_dir is required with data_databases")
+        if data_dir is not None and not data_databases:
+            raise InstallTxError("data_databases is required with data_dir")
+        data_meta = (
+            _snapshot_data(root, txid, Path(data_dir), list(data_databases))
+            if data_databases else []
+        )
+        if data_meta:
+            _hook(crash_hook, "after_data_snapshot")
         record = {
             "txid": txid,
             "generation": candidate.name,
@@ -379,6 +474,8 @@ def publish(root: Path, name: str, *, txid: str, boot_id: str, crash_hook=None,
             "units_applied": False,
             "units_restored": False,
             "units_dir": str(Path(units_dir)) if staged_files else None,
+            "data": data_meta,
+            "data_dir": str(Path(data_dir)) if data_meta else None,
         }
         _write_journal(root, record)
         _hook(crash_hook, "after_journal")
@@ -401,6 +498,10 @@ def publish(root: Path, name: str, *, txid: str, boot_id: str, crash_hook=None,
         release_switch._release(root, name)  # re-validate before commit
         if staged_files and not _live_units_match(Path(units_dir), units_meta):
             raise InstallTxError("live units do not match staged units")
+        if data_meta:
+            snap_state = _verify_data_snapshot(root, txid, data_meta)
+            if snap_state != "snapshotted":
+                raise InstallTxError(f"data snapshot verification failed: {snap_state}")
         _hook(crash_hook, "before_commit")
         record["phase"] = "committed"
         return _write_journal(root, record)
@@ -427,6 +528,11 @@ def commit_verify(root: Path, name: str, *, boot_id: str,
             live_dir = Path(units_dir) if units_dir is not None else Path(journal.get("units_dir") or "")
             if not str(live_dir) or not _live_units_match(live_dir, meta):
                 raise InstallTxError("live units do not match staged units")
+        data_meta = journal.get("data") or []
+        if data_meta:
+            snap_state = _verify_data_snapshot(root, journal["txid"], data_meta)
+            if snap_state != "snapshotted":
+                raise InstallTxError(f"data snapshot verification failed: {snap_state}")
         journal["phase"] = "committed"
         return _write_journal(root, journal)
 
@@ -502,7 +608,7 @@ def recover(root: Path, name: str, *, boot_id: str,
     if journal is None:
         return {"status": "no-transaction", "txid": None, "generation": name,
                 "phase": None, "previous": None, "current": current,
-                "units_state": "absent"}
+                "units_state": "absent", "data_state": "absent"}
     meta = journal.get("units") or []
     if not meta:
         units_state = "absent"
@@ -517,9 +623,13 @@ def recover(root: Path, name: str, *, boot_id: str,
         units_state = "restored"
     else:
         units_state = "not-applied"
+    data_meta = journal.get("data") or []
+    data_state = (
+        _verify_data_snapshot(root, journal["txid"], data_meta) if data_meta else "absent"
+    )
     base = {"txid": journal["txid"], "generation": name, "phase": journal["phase"],
             "previous": journal["previous"], "current": current,
-            "units_state": units_state}
+            "units_state": units_state, "data_state": data_state}
     if journal["boot_id"] != boot_id:
         return {"status": "different-boot", **base}
     phase = journal["phase"]

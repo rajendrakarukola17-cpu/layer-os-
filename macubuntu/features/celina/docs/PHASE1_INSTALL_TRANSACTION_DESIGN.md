@@ -80,6 +80,25 @@ units-only abort without a pointer flip. No service is
 started/stopped/reloaded by this prototype; timing vs. service
 lifecycle is wiring work.
 
+## Data snapshots (prototype extension, 2026-12-09)
+
+`publish(..., data_dir=..., data_databases=[...])` optionally snapshots
+listed SQLite databases at prepare time using the WAL-safe online
+backup API (read-only source connection, bounded busy retries — the
+same pattern as `gear0_storage._snapshot_db`, never a live file copy)
+into `transactions/<txid>.data-snapshot/`, recording per-database
+SHA-256 hashes in the journal. A crash hook point `after_data_snapshot`
+sits between snapshotting and the first journal write, so a crash
+there leaves only a retained snapshot directory (no journal, pointer
+untouched) for manual review. Snapshots are re-verified (hash +
+`PRAGMA integrity_check`) before commit in both `publish` and
+`commit_verify`; tampering blocks commit. `recover` reports
+`data_state` (absent/snapshotted/snapshot-diverged/snapshot-corrupt).
+Snapshots are **evidence/backup only**: rollback never restores them
+and no live database is modified by snapshotting — real restore and
+migration remain disabled fail-closed protocols (G04), and any future
+restore must be a separately reviewed, admission-coordinated action.
+
 ## Gate serialization (prototype, 2026-12-09)
 
 `publish`/`rollback`/`commit_verify` accept `gate=` + `controller_id=`
@@ -98,11 +117,12 @@ wiring approval) before this serialization means anything in production.
 
 ## Explicit non-goals / limits
 
-- Services, timers as *schedules*, model downloads, and **data** are not
-  part of this transaction (unit *files* are covered by the extension
-  above; nothing starts/stops/reloads them). A generation flip does not
-  migrate or roll back data; schema/data compatibility and
-  backup/restore (G04) are separate protocols.
+- Services, timers as *schedules*, model downloads, and **data
+  mutation/restore** are not part of this transaction (unit *files* and
+  data *snapshots* are covered by the extensions above; nothing
+  starts/stops/reloads services and rollback never restores data). A
+  generation flip does not migrate or roll back data; schema/data
+  compatibility and backup/restore (G04) are separate protocols.
 - The legacy in-place installer journal is a different record in a
   different place (`<root>/.install-transaction.json`); the two journals
   must never be merged or confused during a future migration.

@@ -252,8 +252,10 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
    journal around the pointer flip, crash classification, pre-commit
    rollback, and gate-serialized publish under `maintenance_exclusion`
    via split `_activate_locked`; unit files now journaled/applied/
-   restored inside the transaction, services/data/schema remain
-   outside it, legacy migration + VM validation still required).
+   restored and data snapshots journaled/verified (never
+   auto-restored) inside the transaction; services, data mutation,
+   and schema remain outside it, legacy migration + VM validation
+   still required).
    Prototypes/models exist (`writer_gate.py`, `maintenance_simulator.py`,
    admission design docs) — none is integrated enforcement.
 5. **Data recovery (Workstream D, G04–G05):** apply paths intentionally
@@ -303,6 +305,7 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
 | 2026-12-09 | (this series) | Journaled install-publish coordinator prototype (`install_coordinator.py` + `PHASE1_INSTALL_TRANSACTION_DESIGN.md`): prepared→publishing→committed journal around pointer flip, read-only crash classification, pre-commit rollback only, other-boot fail-closed | Linux coordinator tests **7 passed** (incl. real subprocess kill after flip); release cluster **101 passed** (`phase1-linux-coord.log`, `phase1-linux-release-cluster.log`); hygiene scan clean |
 | 2026-12-09 | (this series) | Coordinator publish serialized under admission gate: `release_switch._activate_locked` split out; publish/rollback/commit_verify accept `gate=`+`controller_id=` (root-reconciled, journal+flip inside `maintenance_exclusion`); second publisher fails fast with no journal | Linux coordinator **11 passed**; release cluster **105 passed**; hygiene scan clean (181 files) |
 | 2026-12-09 | (this series) | Transaction unit publication: staged unit hashes + live backups at prepare, hash-reverified apply before flip, `units_applied` journaled, restore-on-rollback, live-hash check at commit, `units_state` in recovery classification | Linux coordinator **17 passed**; release cluster **111 passed**; hygiene scan clean |
+| 2026-12-09 | (this series) | Transaction data snapshots: WAL-safe online backups at prepare into `<txid>.data-snapshot/` (hashes journaled), crash-before-journal residue, hash+integrity verification at commit, rollback never restores data, `data_state` recovery classification | Linux coordinator **22 passed**; release cluster **116 passed**; hygiene scan clean |
 
 Working-tree SHA-256 at last update (not a candidate): `gear05.py`
 `9bcdd7745a977c828d9657d225f2a51aa31fc75f7341dc20bb7d4cfcd5da8c62`,
