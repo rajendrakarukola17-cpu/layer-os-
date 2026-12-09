@@ -205,6 +205,11 @@ fi
 
 if is_true "$ENABLE_WAYLAND_FRACTIONAL_SCALING"; then
     step "Enabling crisp Wayland fractional scaling, native XWayland HiDPI & Variable Refresh Rate (VRR)..."
+    if [[ "$DRY_RUN" == "1" ]]; then
+        # Echo only: computing the merge below would run a real
+        # `gsettings get` (command substitution) even under dry-run.
+        echo "      [dry-run] (user:$TARGET_USER) gsettings set org.gnome.mutter experimental-features [..., scale-monitor-framebuffer, xwayland-native-scaling, variable-refresh-rate]"
+    else
     # Idempotent merge: preserve features set by other stages (e.g. VRR) instead of clobbering
     run_as_user gsettings set org.gnome.mutter experimental-features \
         "$(python3 - "scale-monitor-framebuffer" "xwayland-native-scaling" "variable-refresh-rate" <<'PY'
@@ -227,6 +232,7 @@ for feat in sys.argv[1:]:
 print(repr(vals))
 PY
 )" 2>/dev/null || record_manual "Set org.gnome.mutter experimental-features via dconf-editor"
+    fi
 fi
 
 if [[ "$DRY_RUN" == "1" ]]; then
