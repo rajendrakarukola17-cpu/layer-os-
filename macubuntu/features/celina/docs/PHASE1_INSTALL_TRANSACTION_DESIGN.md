@@ -59,6 +59,27 @@ install lock serializes only the flip itself); serializing the whole
 publish under admission is wiring work, as is root reconciliation
 (gate root == installer root, already enforceable in the xproc gate).
 
+## Unit publication (prototype extension, 2026-12-09)
+
+`publish(..., units_source=..., units_dir=...)` optionally journals
+unit files into the same transaction: at prepare time each staged
+regular `*.service`/`*.timer`/`*.socket` file is hash-recorded and the
+current live contents are backed up under
+`transactions/<txid>.units-backup/` (symlinked live units refused).
+During publishing all staged hashes are re-verified before any live
+file is touched (mutation since journaling aborts cleanly), units are
+applied via per-file atomic replace, and `units_applied` is journaled
+before the `after_units` crash point — after the pointer flip the
+live hashes are verified again before commit, and `commit_verify`
+rechecks them. `recover` reports `units_state`
+(absent/not-applied/applied/diverged/restored) alongside the pointer
+status (`aborted-units-applied` when units landed but the flip did
+not). `rollback` restores backups (deleting files that did not exist
+before) before flipping the pointer back, and can conclude a
+units-only abort without a pointer flip. No service is
+started/stopped/reloaded by this prototype; timing vs. service
+lifecycle is wiring work.
+
 ## Gate serialization (prototype, 2026-12-09)
 
 `publish`/`rollback`/`commit_verify` accept `gate=` + `controller_id=`
@@ -77,9 +98,11 @@ wiring approval) before this serialization means anything in production.
 
 ## Explicit non-goals / limits
 
-- Units, services, timers, model downloads, and **data** are not part of
-  this transaction. A generation flip does not migrate or roll back data;
-  schema/data compatibility and backup/restore (G04) are separate protocols.
+- Services, timers as *schedules*, model downloads, and **data** are not
+  part of this transaction (unit *files* are covered by the extension
+  above; nothing starts/stops/reloads them). A generation flip does not
+  migrate or roll back data; schema/data compatibility and
+  backup/restore (G04) are separate protocols.
 - The legacy in-place installer journal is a different record in a
   different place (`<root>/.install-transaction.json`); the two journals
   must never be merged or confused during a future migration.

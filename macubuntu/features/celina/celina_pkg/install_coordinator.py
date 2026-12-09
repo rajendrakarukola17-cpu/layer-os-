@@ -36,6 +36,13 @@ Explicit limitations (do not mistake this for a transactional installer):
   ``release_prepare``); this module never builds, migrates legacy
   layouts, or touches services. ``activate`` still refuses legacy
   ``app``/``venv`` coexistence.
+- Optional unit publication covers only regular ``*.service`` /
+  ``*.timer`` / ``*.socket`` files in a flat staged directory applied
+  to a caller-supplied live units directory: previous contents are
+  backed up under ``transactions/<txid>.units-backup/`` at prepare
+  time, staged hashes are re-verified before applying, symlinked live
+  units are refused, and no service is started/stopped/reloaded —
+  activation timing vs. the pointer flip is the caller's wiring.
 - ``crash_hook`` is a test fault-injection seam, not a runtime feature.
 
 Nothing in production imports this module.
@@ -104,6 +111,113 @@ def _write_journal(root: Path, record: dict) -> dict:
     return payload
 
 
+_UNIT_NAME = re.compile(r"[A-Za-z0-9@._-]+\.(service|timer|socket)\Z")
+_HEX64 = re.compile(r"[0-9a-f]{64}\Z")
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _validated_staged_units(units_source: Path) -> list[Path]:
+    src = Path(units_source)
+    if src.is_symlink() or not src.is_dir():
+        raise InstallTxError(f"staged units source must be a non-symlink directory: {src}")
+    staged: list[Path] = []
+    for entry in sorted(src.iterdir()):
+        if entry.is_symlink() or not entry.is_file():
+            raise InstallTxError(f"staged unit is not a regular file: {entry.name}")
+        if not _UNIT_NAME.fullmatch(entry.name):
+            raise InstallTxError(f"staged unit has invalid unit name: {entry.name}")
+        staged.append(entry)
+    return staged
+
+
+def _snapshot_live_units(root: Path, txid: str, units_dir: Path,
+                         staged: list[Path]) -> list[dict]:
+    """Record staged hashes and back up current live unit contents."""
+    backup_dir = root / "transactions" / f"{txid}.units-backup"
+    meta: list[dict] = []
+    for staged_path in staged:
+        live_path = units_dir / staged_path.name
+        existed = os.path.lexists(live_path)
+        backup_sha = None
+        if existed:
+            if live_path.is_symlink() or not live_path.is_file():
+                raise InstallTxError(
+                    f"live unit is not a regular non-symlink file: {staged_path.name}")
+            backup_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+            data = live_path.read_bytes()
+            backup_sha = hashlib.sha256(data).hexdigest()
+            (backup_dir / staged_path.name).write_bytes(data)
+        meta.append({
+            "name": staged_path.name,
+            "staged_sha256": _sha256_file(staged_path),
+            "existed_before": existed,
+            "backup_sha256": backup_sha,
+        })
+    return meta
+
+
+def _write_live_unit(units_dir: Path, name: str, data: bytes) -> None:
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{name}.", suffix=".tmp", dir=units_dir)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp_name, units_dir / name)
+    finally:
+        try:
+            os.unlink(tmp_name)
+        except FileNotFoundError:
+            pass
+
+
+def _apply_units(units_dir: Path, staged_by_name: dict[str, Path],
+                 meta: list[dict]) -> None:
+    # Re-verify every staged hash before touching any live file.
+    for entry in meta:
+        actual = _sha256_file(staged_by_name[entry["name"]])
+        if actual != entry["staged_sha256"]:
+            raise InstallTxError(
+                f"staged unit changed since journal: {entry['name']}")
+    for entry in meta:
+        _write_live_unit(units_dir, entry["name"],
+                         staged_by_name[entry["name"]].read_bytes())
+    _sync_dir(units_dir)
+
+
+def _restore_units(root: Path, txid: str, units_dir: Path, meta: list[dict]) -> None:
+    backup_dir = root / "transactions" / f"{txid}.units-backup"
+    for entry in meta:
+        live_path = units_dir / entry["name"]
+        if entry["existed_before"]:
+            backup_path = backup_dir / entry["name"]
+            if not backup_path.is_file() or _sha256_file(backup_path) != entry["backup_sha256"]:
+                raise InstallTxError(f"unit backup missing or changed: {entry['name']}")
+            _write_live_unit(units_dir, entry["name"], backup_path.read_bytes())
+        elif os.path.lexists(live_path):
+            if live_path.is_symlink() or not live_path.is_file():
+                raise InstallTxError(f"live unit is not a regular file: {entry['name']}")
+            live_path.unlink()
+    _sync_dir(units_dir)
+
+
+def _live_units_match(units_dir: Path, meta: list[dict]) -> bool:
+    for entry in meta:
+        live_path = units_dir / entry["name"]
+        if live_path.is_symlink() or not live_path.is_file():
+            return False
+        if _sha256_file(live_path) != entry["staged_sha256"]:
+            return False
+    return True
+
+
 def _validate(payload: object) -> dict:
     if not isinstance(payload, dict) or payload.get("format") != _FORMAT:
         raise InstallTxError("transaction journal has wrong format")
@@ -126,6 +240,31 @@ def _validate(payload: object) -> dict:
         raise InstallTxError("transaction journal has invalid boot_id")
     if previous is not None and not (isinstance(previous, str) and _ID.fullmatch(previous)):
         raise InstallTxError("transaction journal has invalid previous")
+    # Units fields are optional for backward compatibility with journals
+    # written before unit publication existed (filled after checksum).
+    units = payload.get("units", [])
+    if not isinstance(units, list):
+        raise InstallTxError("transaction journal units malformed")
+    for entry in units:
+        valid_entry = (
+            isinstance(entry, dict)
+            and isinstance(entry.get("name"), str)
+            and _UNIT_NAME.fullmatch(entry["name"])
+            and isinstance(entry.get("staged_sha256"), str)
+            and _HEX64.fullmatch(entry["staged_sha256"])
+            and isinstance(entry.get("existed_before"), bool)
+            and (entry.get("backup_sha256") is None
+                 or (isinstance(entry.get("backup_sha256"), str)
+                     and _HEX64.fullmatch(entry["backup_sha256"])))
+        )
+        if not valid_entry:
+            raise InstallTxError("transaction journal unit entry malformed")
+    for flag in ("units_applied", "units_restored"):
+        if flag in payload and not isinstance(payload[flag], bool):
+            raise InstallTxError(f"transaction journal {flag} malformed")
+    payload.setdefault("units", [])
+    payload.setdefault("units_applied", False)
+    payload.setdefault("units_restored", False)
     return payload
 
 
@@ -185,13 +324,15 @@ def _gate_context(root: Path, gate, controller_id):
 
 
 def publish(root: Path, name: str, *, txid: str, boot_id: str, crash_hook=None,
-            gate=None, controller_id: str | None = None) -> dict:
+            gate=None, controller_id: str | None = None,
+            units_source: Path | None = None, units_dir: Path | None = None) -> dict:
     """Journal and publish one prepared generation, then commit it.
 
     Crash points (``crash_hook`` receives os-style point names):
-    ``after_journal``, ``after_journal_publishing``, ``after_pointer``,
-    ``before_commit``. Any hook exception propagates, leaving the
-    journal at the last completed phase for ``recover`` to classify.
+    ``after_journal``, ``after_journal_publishing``, ``after_units``,
+    ``after_pointer``, ``before_commit``. Any hook exception
+    propagates, leaving the journal at the last completed phase for
+    ``recover`` to classify.
 
     With ``gate`` (a SharedAdmissionGate) + ``controller_id``, every
     journal transition and the pointer flip run inside
@@ -199,6 +340,14 @@ def publish(root: Path, name: str, *, txid: str, boot_id: str, crash_hook=None,
     ``release_switch._activate_locked`` because the install lock is
     already held. Without a gate, ``activate`` takes that lock itself
     and journal transitions rely on the single-controller assumption.
+
+    With ``units_source``, staged unit files (regular ``*.service`` /
+    ``*.timer`` / ``*.socket`` only) are snapshotted against the live
+    ``units_dir`` at prepare time (previous contents backed up under
+    ``transactions/<txid>.units-backup/``), hash-reverified and
+    applied during publishing *before* the pointer flip, and their
+    applied flag is journaled before the ``after_units`` point.
+    Rollback restores the backups. Symlinked live units are refused.
     """
     root = release_switch._check_root(root)
     if not (isinstance(txid, str) and _TXID.fullmatch(txid)):
@@ -210,6 +359,15 @@ def publish(root: Path, name: str, *, txid: str, boot_id: str, crash_hook=None,
         previous = _current_name(root)
         if previous == name:
             raise InstallTxError(f"generation {name!r} is already current")
+        if units_source is not None and units_dir is None:
+            raise InstallTxError("units_dir is required with units_source")
+        staged_files = (
+            _validated_staged_units(Path(units_source)) if units_source is not None else []
+        )
+        units_meta = (
+            _snapshot_live_units(root, txid, Path(units_dir), staged_files)
+            if staged_files else []
+        )
         record = {
             "txid": txid,
             "generation": candidate.name,
@@ -217,12 +375,22 @@ def publish(root: Path, name: str, *, txid: str, boot_id: str, crash_hook=None,
             "phase": "prepared",
             "boot_id": boot_id,
             "created_at": time.time(),
+            "units": units_meta,
+            "units_applied": False,
+            "units_restored": False,
+            "units_dir": str(Path(units_dir)) if staged_files else None,
         }
         _write_journal(root, record)
         _hook(crash_hook, "after_journal")
         record["phase"] = "publishing"
         _write_journal(root, record)
         _hook(crash_hook, "after_journal_publishing")
+        if staged_files:
+            _apply_units(Path(units_dir),
+                         {p.name: p for p in staged_files}, units_meta)
+            record["units_applied"] = True
+            _write_journal(root, record)
+            _hook(crash_hook, "after_units")
         if gate is not None:
             release_switch._activate_locked(root, name)
         else:
@@ -231,13 +399,16 @@ def publish(root: Path, name: str, *, txid: str, boot_id: str, crash_hook=None,
         if _current_name(root) != name:
             raise InstallTxError("pointer did not move to the published generation")
         release_switch._release(root, name)  # re-validate before commit
+        if staged_files and not _live_units_match(Path(units_dir), units_meta):
+            raise InstallTxError("live units do not match staged units")
         _hook(crash_hook, "before_commit")
         record["phase"] = "committed"
         return _write_journal(root, record)
 
 
 def commit_verify(root: Path, name: str, *, boot_id: str,
-                  gate=None, controller_id: str | None = None) -> dict:
+                  gate=None, controller_id: str | None = None,
+                  units_dir: Path | None = None) -> dict:
     """Mark a flipped-but-unverified publish committed after validation."""
     root = release_switch._check_root(root)
     with _gate_context(root, gate, controller_id):
@@ -251,6 +422,11 @@ def commit_verify(root: Path, name: str, *, boot_id: str,
         if _current_name(root) != name:
             raise InstallTxError("pointer is not at the published generation")
         release_switch._release(root, name)
+        meta = journal.get("units") or []
+        if meta:
+            live_dir = Path(units_dir) if units_dir is not None else Path(journal.get("units_dir") or "")
+            if not str(live_dir) or not _live_units_match(live_dir, meta):
+                raise InstallTxError("live units do not match staged units")
         journal["phase"] = "committed"
         return _write_journal(root, journal)
 
@@ -269,8 +445,23 @@ def rollback(root: Path, name: str, *, boot_id: str,
             raise InstallTxError(
                 f"rollback is only allowed before commit (phase={journal['phase']}); "
                 "after commit use forward-fix, not pointer rollback")
+        meta = journal.get("units") or []
+        live_dir = Path(journal["units_dir"]) if meta and journal.get("units_dir") else None
         if _current_name(root) != name:
+            if meta and journal.get("units_applied"):
+                # Pointer never flipped, but units were applied: restore
+                # them and conclude the transaction as rolled back.
+                _restore_units(root, journal["txid"], live_dir, meta)
+                journal["units_applied"] = False
+                journal["units_restored"] = True
+                journal["phase"] = "rolled_back"
+                return _write_journal(root, journal)
             raise InstallTxError("pointer is not at the published generation; nothing to roll back")
+        if meta and journal.get("units_applied"):
+            _restore_units(root, journal["txid"], live_dir, meta)
+            journal["units_applied"] = False
+            journal["units_restored"] = True
+            _write_journal(root, journal)  # persist before pointer flip
         previous = journal["previous"]
         if previous is None:
             if gate is not None:
@@ -295,23 +486,54 @@ def rollback(root: Path, name: str, *, boot_id: str,
         return _write_journal(root, journal)
 
 
-def recover(root: Path, name: str, *, boot_id: str) -> dict:
-    """Classify a generation's transaction state. Read-only."""
+def recover(root: Path, name: str, *, boot_id: str,
+            units_dir: Path | None = None) -> dict:
+    """Classify a generation's transaction state. Read-only.
+
+    ``units_state`` reports unit publication separately: ``absent``
+    (transaction had no units), ``not-applied``, ``applied`` (live
+    hashes match staged, when ``units_dir`` is given — or the journal
+    applied flag otherwise), ``diverged`` (live hashes differ),
+    ``restored`` (rollback restored the backups).
+    """
     root = release_switch._check_root(root)
     current = _current_name(root)
     journal = _latest_journal(root, name)
     if journal is None:
         return {"status": "no-transaction", "txid": None, "generation": name,
-                "phase": None, "previous": None, "current": current}
+                "phase": None, "previous": None, "current": current,
+                "units_state": "absent"}
+    meta = journal.get("units") or []
+    if not meta:
+        units_state = "absent"
+    elif journal.get("units_applied"):
+        live_dir = Path(units_dir) if units_dir is not None else (
+            Path(journal["units_dir"]) if journal.get("units_dir") else None)
+        if live_dir is not None and not _live_units_match(live_dir, meta):
+            units_state = "diverged"
+        else:
+            units_state = "applied"
+    elif journal.get("units_restored"):
+        units_state = "restored"
+    else:
+        units_state = "not-applied"
     base = {"txid": journal["txid"], "generation": name, "phase": journal["phase"],
-            "previous": journal["previous"], "current": current}
+            "previous": journal["previous"], "current": current,
+            "units_state": units_state}
     if journal["boot_id"] != boot_id:
         return {"status": "different-boot", **base}
     phase = journal["phase"]
     if phase == "prepared":
         status = "needs-verify" if current == name else "prepared-not-published"
     elif phase == "publishing":
-        status = "needs-verify" if current == name else "aborted-not-flipped"
+        if current == name:
+            status = ("rollback-interrupted"
+                      if meta and journal.get("units_restored") and not journal.get("units_applied")
+                      else "needs-verify")
+        elif meta and journal.get("units_applied"):
+            status = "aborted-units-applied"
+        else:
+            status = "aborted-not-flipped"
     elif phase == "committed":
         status = "committed" if current == name else "committed-pointer-moved"
     else:  # rolled_back

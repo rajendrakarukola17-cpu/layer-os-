@@ -223,6 +223,121 @@ def test_rollback_under_gate_after_crash(prepare_fixture):
     assert _current_name(root) == "old"
 
 
+def _units_fixture(tmp_path):
+    staged = tmp_path / "staged-units"
+    staged.mkdir()
+    (staged / "celina-voice.service").write_text("[Service]\nExecStart=v2\n")
+    (staged / "celina-eventd.service").write_text("[Service]\nExecStart=new\n")
+    live = tmp_path / "live-units"
+    live.mkdir()
+    (live / "celina-voice.service").write_text("[Service]\nExecStart=v1\n")
+    return staged, live
+
+
+def test_publish_with_units_activates_and_commits(prepare_fixture, tmp_path):
+    root, source, python, _log = prepare_fixture
+    _prepare(root, source, python, "old")
+    release_switch.activate(root, "old")
+    _prepare(root, source, python, "new")
+    staged, live = _units_fixture(tmp_path)
+    journal = coord.publish(root, "new", txid="tx-u1", boot_id=BOOT,
+                            units_source=staged, units_dir=live)
+    assert journal["phase"] == "committed" and journal["units_applied"] is True
+    assert (live / "celina-voice.service").read_text() == "[Service]\nExecStart=v2\n"
+    assert (live / "celina-eventd.service").read_text() == "[Service]\nExecStart=new\n"
+    status = coord.recover(root, "new", boot_id=BOOT)
+    assert status["status"] == "committed" and status["units_state"] == "applied"
+
+
+def test_crash_after_units_rollback_restores_live_units(prepare_fixture, tmp_path):
+    root, source, python, _log = prepare_fixture
+    _prepare(root, source, python, "old")
+    release_switch.activate(root, "old")
+    _prepare(root, source, python, "new")
+    staged, live = _units_fixture(tmp_path)
+    with pytest.raises(SimulatedCrash):
+        coord.publish(root, "new", txid="tx-u2", boot_id=BOOT,
+                      units_source=staged, units_dir=live,
+                      crash_hook=_crash_at("after_units"))
+    assert _current_name(root) == "old"  # pointer not flipped yet
+    assert (live / "celina-voice.service").read_text() == "[Service]\nExecStart=v2\n"
+    status = coord.recover(root, "new", boot_id=BOOT)
+    assert status["status"] == "aborted-units-applied"
+    assert status["units_state"] == "applied"
+    journal = coord.rollback(root, "new", boot_id=BOOT)
+    assert journal["phase"] == "rolled_back"
+    assert (live / "celina-voice.service").read_text() == "[Service]\nExecStart=v1\n"
+    assert not (live / "celina-eventd.service").exists()
+    assert _current_name(root) == "old"
+
+
+def test_crash_after_pointer_rollback_restores_units_and_pointer(prepare_fixture, tmp_path):
+    root, source, python, _log = prepare_fixture
+    _prepare(root, source, python, "old")
+    release_switch.activate(root, "old")
+    _prepare(root, source, python, "new")
+    staged, live = _units_fixture(tmp_path)
+    with pytest.raises(SimulatedCrash):
+        coord.publish(root, "new", txid="tx-u3", boot_id=BOOT,
+                      units_source=staged, units_dir=live,
+                      crash_hook=_crash_at("after_pointer"))
+    assert _current_name(root) == "new"
+    coord.rollback(root, "new", boot_id=BOOT)
+    assert _current_name(root) == "old"
+    assert (live / "celina-voice.service").read_text() == "[Service]\nExecStart=v1\n"
+    assert not (live / "celina-eventd.service").exists()
+
+
+def test_staged_unit_mutation_after_journal_refused_before_apply(prepare_fixture, tmp_path):
+    root, source, python, _log = prepare_fixture
+    _prepare(root, source, python, "old")
+    release_switch.activate(root, "old")
+    _prepare(root, source, python, "new")
+    staged, live = _units_fixture(tmp_path)
+
+    def mutate(point):
+        if point == "after_journal":
+            (staged / "celina-voice.service").write_text("[Service]\nExecStart=TAMPERED\n")
+
+    with pytest.raises(coord.InstallTxError, match="changed"):
+        coord.publish(root, "new", txid="tx-u4", boot_id=BOOT,
+                      units_source=staged, units_dir=live, crash_hook=mutate)
+    assert (live / "celina-voice.service").read_text() == "[Service]\nExecStart=v1\n"
+    assert _current_name(root) == "old"
+
+
+def test_symlink_staged_unit_refused_without_journal(prepare_fixture, tmp_path):
+    root, source, python, _log = prepare_fixture
+    _prepare(root, source, python, "new")
+    staged, live = _units_fixture(tmp_path)
+    target = tmp_path / "innocent.txt"
+    target.write_text("x")
+    (staged / "celina-evil.service").symlink_to(target)
+    with pytest.raises(coord.InstallTxError):
+        coord.publish(root, "new", txid="tx-u5", boot_id=BOOT,
+                      units_source=staged, units_dir=live)
+    assert not (root / "transactions" / "tx-u5.json").exists()
+    assert (live / "celina-voice.service").read_text() == "[Service]\nExecStart=v1\n"
+
+
+def test_commit_verify_checks_live_units(prepare_fixture, tmp_path):
+    root, source, python, _log = prepare_fixture
+    _prepare(root, source, python, "old")
+    release_switch.activate(root, "old")
+    _prepare(root, source, python, "new")
+    staged, live = _units_fixture(tmp_path)
+    with pytest.raises(SimulatedCrash):
+        coord.publish(root, "new", txid="tx-u6", boot_id=BOOT,
+                      units_source=staged, units_dir=live,
+                      crash_hook=_crash_at("after_pointer"))
+    (live / "celina-voice.service").write_text("[Service]\nExecStart=TAMPERED\n")
+    with pytest.raises(coord.InstallTxError):
+        coord.commit_verify(root, "new", boot_id=BOOT)
+    (live / "celina-voice.service").write_text("[Service]\nExecStart=v2\n")
+    journal = coord.commit_verify(root, "new", boot_id=BOOT)
+    assert journal["phase"] == "committed"
+
+
 def test_publish_refuses_incomplete_generation(prepare_fixture):
     root, source, python, _log = prepare_fixture
     with pytest.raises(Exception):
