@@ -1,0 +1,134 @@
+"""Signed backup manifests: HMAC identity over snapshot evidence.
+
+A manifest binds store name + snapshot SHA-256 + integrity/probe
+results under a caller-held key file. Verification recomputes the
+signature and re-validates the snapshot; tampering with either the
+manifest or the snapshot (or verifying under the wrong key) fails.
+Restore remains disabled — this is verification only.
+"""
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from celina_pkg import backup_validation as bv
+
+
+def _key_file(tmp_path: Path, name="key.bin", seed=b"\x01" * 32) -> Path:
+    key = tmp_path / name
+    key.write_bytes(seed)
+    if os.name == "posix":
+        key.chmod(0o600)
+    return key
+
+
+def _snapshot(tmp_path: Path, db_name="memory.db") -> Path:
+    live = tmp_path / "live" / db_name
+    live.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(live))
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("CREATE TABLE probe (v TEXT)")
+    conn.execute("INSERT INTO probe VALUES ('before')")
+    conn.commit()
+    conn.close()
+    snapshot = tmp_path / "snapshots" / db_name
+    snapshot.parent.mkdir(parents=True, exist_ok=True)
+    bv.snapshot_database(live, snapshot)
+    return snapshot
+
+
+def test_sign_and_verify_happy_path(tmp_path):
+    snapshot = _snapshot(tmp_path)
+    key = _key_file(tmp_path)
+    manifest = bv.build_signed_manifest(snapshot, key, store_name="memory.db")
+    assert manifest["store"] == "memory.db"
+    assert manifest["sha256"]
+    assert key.read_bytes().hex() not in json.dumps(manifest)
+    result = bv.verify_signed_manifest(manifest, key)
+    assert result["ok"] is True, result
+    assert result["signature_valid"] is True
+    assert result["hash_match"] is True
+
+
+def test_tampered_snapshot_fails_verification(tmp_path):
+    snapshot = _snapshot(tmp_path)
+    key = _key_file(tmp_path)
+    manifest = bv.build_signed_manifest(snapshot, key, store_name="memory.db")
+    data = bytearray(snapshot.read_bytes())
+    data[len(data) // 2] ^= 0xFF
+    snapshot.write_bytes(bytes(data))
+    result = bv.verify_signed_manifest(manifest, key)
+    assert result["ok"] is False
+    assert result["hash_match"] is False
+
+
+def test_tampered_manifest_fails_signature(tmp_path):
+    snapshot = _snapshot(tmp_path)
+    key = _key_file(tmp_path)
+    manifest = bv.build_signed_manifest(snapshot, key, store_name="memory.db")
+    manifest["probe_rows"] = 999
+    result = bv.verify_signed_manifest(manifest, key)
+    assert result["ok"] is False
+    assert result["signature_valid"] is False
+
+
+def test_wrong_key_fails_verification(tmp_path):
+    snapshot = _snapshot(tmp_path)
+    key = _key_file(tmp_path)
+    other = _key_file(tmp_path, name="other.bin", seed=b"\x02" * 32)
+    manifest = bv.build_signed_manifest(snapshot, key, store_name="memory.db")
+    result = bv.verify_signed_manifest(manifest, other)
+    assert result["ok"] is False
+    assert result["signature_valid"] is False
+
+
+def test_missing_and_weak_key_files_refused(tmp_path):
+    snapshot = _snapshot(tmp_path)
+    with pytest.raises(bv.BackupValidationError):
+        bv.build_signed_manifest(snapshot, tmp_path / "absent.bin", store_name="memory.db")
+    weak = _key_file(tmp_path, name="weak.bin", seed=b"short")
+    with pytest.raises(bv.BackupValidationError):
+        bv.build_signed_manifest(snapshot, weak, store_name="memory.db")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="key mode bits are POSIX-only")
+def test_world_readable_key_refused(tmp_path):
+    snapshot = _snapshot(tmp_path)
+    key = _key_file(tmp_path)
+    key.chmod(0o644)
+    with pytest.raises(bv.BackupValidationError):
+        bv.build_signed_manifest(snapshot, key, store_name="memory.db")
+
+
+VERIFY_CHILD = """
+import json, os, sys
+from pathlib import Path
+from celina_pkg import backup_validation as bv
+manifest = json.loads(Path(os.environ["MANIFEST_FILE"]).read_text(encoding="utf-8"))
+result = bv.verify_signed_manifest(manifest, Path(os.environ["KEY_FILE"]))
+print("OK" if result["ok"] else "FAIL:" + ",".join(result["errors"]))
+sys.exit(0 if result["ok"] else 7)
+"""
+
+
+def test_verify_in_separate_process(tmp_path):
+    snapshot = _snapshot(tmp_path)
+    key = _key_file(tmp_path)
+    manifest = bv.build_signed_manifest(snapshot, key, store_name="memory.db")
+    manifest_file = tmp_path / "manifest.json"
+    manifest_file.write_text(json.dumps(manifest), encoding="utf-8")
+    env = {**os.environ,
+           "PYTHONPATH": str(Path(bv.__file__).resolve().parents[1]),
+           "MANIFEST_FILE": str(manifest_file), "KEY_FILE": str(key)}
+    good = subprocess.run([sys.executable, "-c", VERIFY_CHILD], env=env,
+                          capture_output=True, text=True, timeout=30)
+    assert good.returncode == 0 and "OK" in good.stdout, good.stdout + good.stderr
+    wrong = _key_file(tmp_path, name="wrong.bin", seed=b"\x03" * 32)
+    bad = subprocess.run([sys.executable, "-c", VERIFY_CHILD],
+                         env={**env, "KEY_FILE": str(wrong)},
+                         capture_output=True, text=True, timeout=30)
+    assert bad.returncode == 7 and "FAIL" in bad.stdout, bad.stdout + bad.stderr

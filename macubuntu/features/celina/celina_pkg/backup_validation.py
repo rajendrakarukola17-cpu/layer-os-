@@ -11,12 +11,25 @@ snapshot back over a live store requires the separate, still-disabled
 restore protocol (see docs/PHASE1_STORAGE_OWNERSHIP.md). Corrupt or
 mismatched snapshots fail closed (``ok=False``); nothing here writes
 to any source database.
+
+Signed manifests bind identity to that evidence: ``build_signed_manifest``
+requires a currently-valid snapshot and HMAC-signs its store/hash/
+integrity/probe record with a caller-held key file (16-1024 bytes,
+never stored with the snapshot; group/world-readable keys refused on
+POSIX). ``verify_signed_manifest`` recomputes the signature and
+re-validates the snapshot, failing closed on tampering with either.
+A valid signature proves *who signed*, not that the snapshot contents
+are safe to restore — restore remains a separate disabled protocol.
 """
 
 from __future__ import annotations
 
 import hashlib
+import hmac
+import json
+import os
 import sqlite3
+import stat
 import time
 from contextlib import closing
 from pathlib import Path
@@ -107,8 +120,104 @@ def validate_snapshot(path: Path, *, expected_sha256: str | None = None,
     return report
 
 
+_MANIFEST_FORMAT = "celina.backup-manifest.prototype.v1"
+
+
+def _load_key(key_path: Path) -> bytes:
+    path = Path(key_path)
+    if path.is_symlink() or not path.is_file():
+        raise BackupValidationError(f"signing key file missing or unsafe: {path}")
+    if os.name == "posix" and (stat.S_IMODE(path.stat().st_mode) & 0o077):
+        raise BackupValidationError(
+            "signing key file must not be group/world-readable (mode & 077 == 0)")
+    key = path.read_bytes()
+    if not (16 <= len(key) <= 1024):
+        raise BackupValidationError("signing key must be 16..1024 bytes")
+    return key
+
+
+def _signature(key: bytes, payload: dict) -> str:
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    return hmac.new(key, canonical, hashlib.sha256).hexdigest()
+
+
+def build_signed_manifest(snapshot_path: Path, key_path: Path, *, store_name: str,
+                          probe_table: str = "probe") -> dict:
+    """Sign a currently-valid snapshot's validation record.
+
+    Refuses to sign snapshots that do not validate (hash is computed
+    here, integrity must pass, probe table must be countable).
+    Returns the manifest dict including ``signature``; persist it
+    separately from the key. The key itself is never included.
+    """
+    if not isinstance(store_name, str) or not store_name:
+        raise BackupValidationError("store_name must be a non-empty string")
+    key = _load_key(Path(key_path))
+    snapshot_path = Path(snapshot_path)
+    report = validate_snapshot(snapshot_path, expected_sha256=None, probe_table=probe_table)
+    if not report["ok"]:
+        raise BackupValidationError(f"refusing to sign invalid snapshot: {report}")
+    manifest = {
+        "format": _MANIFEST_FORMAT,
+        "store": store_name,
+        "snapshot_path": str(snapshot_path),
+        "sha256": report["sha256"],
+        "size_bytes": snapshot_path.stat().st_size,
+        "integrity": report["integrity"],
+        "probe_rows": report["probe_rows"],
+        "probe_table": probe_table,
+        "created_at": time.time(),
+    }
+    manifest["signature"] = _signature(key, manifest)
+    return manifest
+
+
+def verify_signed_manifest(manifest: dict, key_path: Path, *,
+                           probe_table: str | None = None) -> dict:
+    """Fail-closed verification: signature + fresh snapshot validation."""
+    result: dict = {
+        "ok": False,
+        "signature_valid": False,
+        "hash_match": None,
+        "integrity": None,
+        "probe_rows": None,
+        "errors": [],
+    }
+    if not isinstance(manifest, dict) or manifest.get("format") != _MANIFEST_FORMAT:
+        result["errors"].append("wrong manifest format")
+        return result
+    try:
+        key = _load_key(Path(key_path))
+    except BackupValidationError as exc:
+        result["errors"].append(str(exc))
+        return result
+    body = {k: v for k, v in manifest.items() if k != "signature"}
+    signature = manifest.get("signature")
+    result["signature_valid"] = isinstance(signature, str) and hmac.compare_digest(
+        signature, _signature(key, body))
+    if not result["signature_valid"]:
+        result["errors"].append("signature invalid")
+    snapshot_path = manifest.get("snapshot_path")
+    if not isinstance(snapshot_path, str) or not snapshot_path:
+        result["errors"].append("manifest missing snapshot_path")
+        return result
+    probe = probe_table or manifest.get("probe_table") or "probe"
+    report = validate_snapshot(Path(snapshot_path),
+                                expected_sha256=manifest.get("sha256"),
+                                probe_table=probe if isinstance(probe, str) else "probe")
+    result["hash_match"] = report["hash_match"]
+    result["integrity"] = report["integrity"]
+    result["probe_rows"] = report["probe_rows"]
+    if not report["ok"]:
+        result["errors"].append("snapshot validation failed")
+    result["ok"] = result["signature_valid"] and report["ok"]
+    return result
+
+
 __all__ = [
     "BackupValidationError",
+    "build_signed_manifest",
     "snapshot_database",
     "validate_snapshot",
+    "verify_signed_manifest",
 ]
