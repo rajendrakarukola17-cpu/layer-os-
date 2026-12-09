@@ -69,7 +69,19 @@ exits (the drain dependency), and after maintenance releases its
 flocks a shared restart-style lock can be taken while the gate is
 still EXCLUSION with ordinary admissions denied until verified
 reopen. Selective-restart *authorization* (who may restart, anti-replay)
-remains undesigned.
+remains undesigned. **Update (2026-12-09):** a prototype authorization
+mechanism now exists in the xproc module — after maintenance completes,
+the claimed controller issues single-use tokens bound to service +
+generation + boot + expiry (only SHA-256 hashes persist in
+`restart_tokens.json`); the restarted service redeems its token at
+startup (`consume_restart_token`, recording its pid), wrong-service /
+expired / replayed / unknown tokens are refused, and
+`verify_and_reopen` is blocked while any token is outstanding until
+consumed or controller-revoked via `revoke_restart_token`. Remaining
+production gaps: protected token delivery channel to the service
+manager, binding consumption to the *actual* designated service
+process/launcher (currently: whoever presents the token and names the
+service), and health evidence beyond the oracle flag.
 The inventory it would need to enroll is in
 `PHASE1_ADMISSION_ENROLLMENT_CRASH.md` (machine-checked by
 `test_phase1_writer_inventory.py`).

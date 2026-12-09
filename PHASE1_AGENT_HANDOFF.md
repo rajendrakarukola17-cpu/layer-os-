@@ -241,9 +241,11 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
    death; subprocess tests pass on Linux). Still open: production wiring
    incl. pre-import enrollment (protected `config.py` change needs
    approval), durable controller ownership/crash recovery beyond the
-   label record, selective-restart authorization (root reconciliation
-   and launcher shared-lock drain/restart semantics implemented +
-   tested in the prototype; restart *authorization* still undesigned),
+   label record, selective-restart production authorization (prototype
+   single-use service/generation/boot/expiry-bound restart tokens
+   implemented + tested, reopen gated on outstanding tokens; protected
+   token delivery + service binding still undesigned; root
+   reconciliation and launcher shared-lock semantics implemented),
    recoverable installer transaction across app+venv+units+services+data.
    Prototypes/models exist (`writer_gate.py`, `maintenance_simulator.py`,
    admission design docs) — none is integrated enforcement.
@@ -290,6 +292,7 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
 | 2026-12-09 | (this series) | Xproc lock ordering: `maintenance_exclusion()` holds real install→writer flocks (nonblocking, reverse unwind, no re-entry), inventory doc updated for the new lease participant | Linux xproc+V1+inventory **25 passed**; admission cluster regression **165 passed** (`phase1-linux-xproc2.log`) |
 | 2026-12-09 | (this series) | Xproc acquisition atomicity: admission flock held across state-check + install/writer acquisition (released before maintenance body); fault-injection subprocess test proves concurrent `enter_review` cannot interleave into the gap | Linux xproc+V1+inventory **27 passed**; admission cluster regression **165 passed**; hygiene scan clean (180 files) |
 | 2026-12-09 | (this series) | Xproc root reconciliation + launcher shared-lock semantics: `expected_install_root` gate-root equality enforced at construction; shared-holder blocks maintenance until exit; shared restart lock available after maintenance while gate still EXCLUSION | Linux xproc+V1+inventory **31 passed**; admission cluster regression **165 passed** (`phase1-linux-xproc2.log`) |
+| 2026-12-09 | (this series) | Selective-restart authorization prototype: single-use restart tokens (service+generation+boot+expiry bound, hashes only on disk), consume/revoke, reopen gated on outstanding tokens | Linux xproc+V1+inventory **36 passed**; admission cluster regression **165 passed** (`phase1-linux-xproc2.log`) |
 
 Working-tree SHA-256 at last update (not a candidate): `gear05.py`
 `9bcdd7745a977c828d9657d225f2a51aa31fc75f7341dc20bb7d4cfcd5da8c62`,

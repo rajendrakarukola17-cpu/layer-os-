@@ -9,6 +9,8 @@ cooperating processes:
 - ``record.json``       state label (same checksummed format as V1)
 - ``participants.json`` enrolled participant ids
 - ``active.json``       admission tokens -> {participant, pid, boot_id}
+- ``restart_tokens.json`` restart-token hashes -> {service, generation,
+  boot_id, expiry, status} (raw tokens are never persisted)
 
 Explicit limitations (do not mistake this for a barrier):
 - Only cooperating processes using this module and the same root/boot
@@ -26,11 +28,19 @@ Explicit limitations (do not mistake this for a barrier):
   never resumes an interrupted close or reopens implicitly. A live
   recorded controller pid blocks both takeover and recovery.
 - ``verified`` remains a caller oracle. ``maintenance_exclusion``
-  holds the real install + writer flocks in that order (see its
-  docstring), but the state check and lock acquisition are not one
-  atomic cross-process step, roots must match the installer's, and
-  production wiring must still reconcile the launcher's shared install
-  lock and restart paths before any real use.
+  holds the real install + writer flocks in that order with the
+  admission flock held across check+acquire (see its docstring);
+  roots must match the installer's, and production wiring must still
+  reconcile the launcher's shared install lock and restart paths
+  before any real use.
+- Selective restart: after maintenance completes, the controller
+  issues single-use tokens bound to service + generation + boot +
+  expiry (only hashes persist). The restarted service presents its
+  token at startup; reopening is blocked while any token is
+  outstanding (issued, unconsumed, unrevoked — including expired).
+  This authenticates *that the controller issued this restart*, not
+  service health; production wiring still needs a protected channel
+  for token delivery and health evidence beyond the oracle flag.
 - Pre-import enrollment (the config.py import-side-effects gap) is not
   addressed here; that needs a protected-file change with approval.
 - Directory fsync is best-effort; same-boot rollback to an older valid
@@ -42,6 +52,7 @@ Nothing in production imports this module.
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
 import os
 import secrets
@@ -68,7 +79,12 @@ from .admission_gate import (
 _RECORD = "record.json"
 _PARTICIPANTS = "participants.json"
 _ACTIVE = "active.json"
+_TOKENS = "restart_tokens.json"
 _LOCK = ".admission.lock"
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
 
 
 def _read_json(path: Path) -> dict:
@@ -216,6 +232,19 @@ class SharedAdmissionGate:
 
     def _save_active_locked(self, tokens: dict) -> None:
         _write_json_atomic(self._root / _ACTIVE, {"tokens": tokens})
+
+    def _load_restart_tokens_locked(self) -> dict:
+        path = self._root / _TOKENS
+        if not path.exists():
+            return {}
+        data = _read_json(path)
+        tokens = data.get("tokens")
+        if not isinstance(tokens, dict):
+            raise StaleOrCorruptRecord("restart token record malformed")
+        return tokens
+
+    def _save_restart_tokens_locked(self, tokens: dict) -> None:
+        _write_json_atomic(self._root / _TOKENS, {"tokens": tokens})
 
     def _current_locked(self) -> tuple[dict, set[str], dict]:
         """Load fresh shared state as-is (no recovery conversion here:
@@ -423,6 +452,77 @@ class SharedAdmissionGate:
                                 "generation": payload.get("generation", 0),
                                 "maintenance_done": True})
 
+    def issue_restart_token(self, controller_id: str, service_id: str, *, ttl_s: float = 300) -> str:
+        """Issue a single-use restart token for one designated service.
+
+        Requires EXCLUSION state with maintenance completed. Only the
+        token's SHA-256 hash is persisted, bound to service, generation,
+        boot, and expiry. The raw token is returned once for delivery
+        to the restarting service through whatever protected channel
+        production wiring provides (not modeled here).
+        """
+        if ttl_s <= 0:
+            raise ValueError("restart token ttl must be positive")
+        with self._locked():
+            payload, _parts, _active = self._current_locked()
+            self._require_controller(payload, controller_id)
+            if payload["state"] != EXCLUSION:
+                raise AdmissionError(
+                    f"restart tokens require EXCLUSION state, got {payload['state']}")
+            if not payload.get("maintenance_done"):
+                raise AdmissionError("maintenance has not been completed under exclusion")
+            token = secrets.token_hex(32)
+            now = time.time()
+            tokens = self._load_restart_tokens_locked()
+            tokens[_token_hash(token)] = {
+                "service": service_id,
+                "generation": payload.get("generation", 0),
+                "boot_id": self._boot_id,
+                "controller_id": controller_id,
+                "issued_at": now,
+                "expires_at": now + float(ttl_s),
+                "status": "issued",
+                "consumed_pid": None,
+            }
+            self._save_restart_tokens_locked(tokens)
+            return token
+
+    def consume_restart_token(self, service_id: str, token: str) -> bool:
+        """Redeem a restart token at service startup (single-use)."""
+        with self._locked():
+            self._load_record_locked()
+            tokens = self._load_restart_tokens_locked()
+            entry = tokens.get(_token_hash(token))
+            if not isinstance(entry, dict):
+                raise AdmissionError("unknown restart token")
+            if entry.get("service") != service_id:
+                raise AdmissionError("restart token service mismatch")
+            if entry.get("boot_id") != self._boot_id:
+                raise AdmissionError("restart token boot mismatch")
+            if entry.get("status") != "issued":
+                raise AdmissionError(f"restart token already {entry.get('status')}")
+            if time.time() > float(entry.get("expires_at", 0)):
+                raise AdmissionError("restart token expired")
+            entry["status"] = "consumed"
+            entry["consumed_pid"] = os.getpid()
+            entry["consumed_at"] = time.time()
+            self._save_restart_tokens_locked(tokens)
+            return True
+
+    def revoke_restart_token(self, controller_id: str, token: str) -> None:
+        """Controller-only revocation of an unconsumed restart token."""
+        with self._locked():
+            payload, _parts, _active = self._current_locked()
+            self._require_controller(payload, controller_id)
+            tokens = self._load_restart_tokens_locked()
+            entry = tokens.get(_token_hash(token))
+            if not isinstance(entry, dict):
+                raise AdmissionError("unknown restart token")
+            if entry.get("status") != "issued":
+                raise AdmissionError(f"restart token already {entry.get('status')}")
+            entry["status"] = "revoked"
+            self._save_restart_tokens_locked(tokens)
+
     def verify_and_reopen(self, controller_id: str, *, verified: bool) -> None:
         with self._locked():
             payload, _parts, active = self._current_locked()
@@ -433,6 +533,13 @@ class SharedAdmissionGate:
                 raise AdmissionError("cannot reopen with active participants")
             if payload["state"] == EXCLUSION and not payload.get("maintenance_done"):
                 raise AdmissionError("maintenance has not been completed under exclusion")
+            outstanding = sum(
+                1 for e in self._load_restart_tokens_locked().values()
+                if isinstance(e, dict) and e.get("status") == "issued"
+            )
+            if outstanding:
+                raise AdmissionError(
+                    f"restart tokens outstanding: {outstanding} unconsumed/unrevoked")
             if payload["state"] not in (EXCLUSION, REVIEW):
                 raise AdmissionError(f"cannot reopen from state {payload['state']}")
             self._save_record({"state": OPEN,

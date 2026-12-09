@@ -512,6 +512,93 @@ def test_shared_restart_lock_possible_after_maintenance_while_closed(tmp_path):
     gate.done(token)
 
 
+def _maintained_gate(tmp_path):
+    root, gate = _excluded_gate(tmp_path)
+    gate.complete_maintenance("maint-1")
+    return root, gate
+
+
+def test_restart_token_issue_consume_single_use(tmp_path):
+    root, gate = _maintained_gate(tmp_path)
+    token = gate.issue_restart_token("maint-1", "celina-eventd", ttl_s=60)
+    stored = (root / "restart_tokens.json").read_text(encoding="utf-8")
+    assert token not in stored  # only the hash is persisted
+    assert gate.consume_restart_token("celina-eventd", token) is True
+    with pytest.raises(ax.AdmissionError, match="already"):
+        gate.consume_restart_token("celina-eventd", token)
+
+
+def test_reopen_blocked_while_restart_token_outstanding(tmp_path):
+    root, gate = _maintained_gate(tmp_path)
+    token = gate.issue_restart_token("maint-1", "celina-eventd", ttl_s=60)
+    with pytest.raises(ax.AdmissionError, match="outstanding"):
+        gate.verify_and_reopen("maint-1", verified=True)
+    with pytest.raises(ax.AdmissionError, match="service"):
+        gate.consume_restart_token("celina-daemon", token)
+    assert gate.consume_restart_token("celina-eventd", token) is True
+    gate.verify_and_reopen("maint-1", verified=True)
+    assert gate.state == ax.OPEN
+
+
+def test_expired_restart_token_cannot_consume_and_blocks_reopen(tmp_path):
+    root, gate = _maintained_gate(tmp_path)
+    token = gate.issue_restart_token("maint-1", "celina-eventd", ttl_s=0.2)
+    time.sleep(0.35)
+    with pytest.raises(ax.AdmissionError, match="expired"):
+        gate.consume_restart_token("celina-eventd", token)
+    with pytest.raises(ax.AdmissionError, match="outstanding"):
+        gate.verify_and_reopen("maint-1", verified=True)
+    gate.revoke_restart_token("maint-1", token)
+    gate.verify_and_reopen("maint-1", verified=True)
+    assert gate.state == ax.OPEN
+
+
+def test_restart_token_requires_maintenance_and_controller(tmp_path):
+    root, gate = _excluded_gate(tmp_path)  # EXCLUSION but maintenance not done
+    with pytest.raises(ax.AdmissionError):
+        gate.issue_restart_token("maint-1", "celina-eventd", ttl_s=60)
+    gate.complete_maintenance("maint-1")
+    with pytest.raises(ax.WrongController):
+        gate.issue_restart_token("maint-2", "celina-eventd", ttl_s=60)
+    with pytest.raises(ax.AdmissionError, match="unknown"):
+        gate.consume_restart_token("celina-eventd", "deadbeef" * 8)
+
+
+RESTART_CONSUMER = """
+import os, sys
+from pathlib import Path
+from celina_pkg.admission_gate_xproc import SharedAdmissionGate
+root = Path(os.environ["GATE_ROOT"])
+gate = SharedAdmissionGate(root, boot_id=os.environ["BOOT_ID"])
+try:
+    gate.consume_restart_token(os.environ["RESTART_SERVICE"], os.environ["RESTART_TOKEN"])
+except Exception as exc:
+    print(type(exc).__name__ + ": " + str(exc))
+    sys.exit(7)
+Path(os.environ["CONSUMED_FILE"]).write_text(str(os.getpid()))
+"""
+
+
+def test_restart_token_consumed_by_restarted_process(tmp_path):
+    root, gate = _maintained_gate(tmp_path)
+    token = gate.issue_restart_token("maint-1", "celina-eventd", ttl_s=120)
+    base_env = {**_env(root), "RESTART_SERVICE": "celina-eventd",
+                "CONSUMED_FILE": str(tmp_path / "consumed")}
+    # A restarted service presenting a tampered token is refused.
+    bad = subprocess.run([PY, "-c", RESTART_CONSUMER],
+                         env={**base_env, "RESTART_TOKEN": token[:-2] + "ff"},
+                         capture_output=True, text=True, timeout=20)
+    assert bad.returncode == 7 and "AdmissionError" in bad.stdout, bad.stdout
+    # The real restarted service consumes it in its own process.
+    good = subprocess.run([PY, "-c", RESTART_CONSUMER],
+                          env={**base_env, "RESTART_TOKEN": token},
+                          capture_output=True, text=True, timeout=20)
+    assert good.returncode == 0, good.stdout + good.stderr
+    assert (tmp_path / "consumed").read_text(encoding="utf-8").isdigit()
+    gate.verify_and_reopen("maint-1", verified=True)
+    assert gate.state == ax.OPEN
+
+
 def test_restart_resumes_closing_and_completes_lifecycle(tmp_path):
     root = tmp_path / "gate"
     gate = ax.SharedAdmissionGate(root, boot_id="boot-test")
