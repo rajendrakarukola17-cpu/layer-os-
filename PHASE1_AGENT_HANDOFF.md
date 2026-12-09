@@ -224,12 +224,16 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
    admission-coordinated real-install rollout, operator-approved
    archive/deletion of the legacy table, VM evidence. Tokenizer
    verification against a real Bekko artifact is still outstanding.
-4. **Release/admission (Workstream C, G02–G03):** increment C narrows the
-   source race in an unintegrated prototype only. Still open: complete
-   writer/child/service inventory, durable admission + crash recovery,
-   recoverable installer transaction across app+venv+units+services+data.
-   Prototypes/models exist (`writer_gate.py`, `maintenance_simulator.py`,
-   admission design docs) — none is integrated enforcement.
+4. **Release/admission (Workstream C, G02–G03):** the writer/child/service
+   inventory is complete and machine-checked (coverage section in
+   `PHASE1_ADMISSION_ENROLLMENT_CRASH.md` + `test_phase1_writer_inventory.py`:
+   35 DB openers, only `dbus_service`/`os_events` lease participants, 14
+   spawners, all systemd units by launch path), and increment C narrows the
+   source race in an unintegrated prototype only. Still open: durable
+   admission + crash recovery, recoverable installer transaction across
+   app+venv+units+services+data. Prototypes/models exist (`writer_gate.py`,
+   `maintenance_simulator.py`, admission design docs) — none is integrated
+   enforcement.
 5. **Data recovery (Workstream D, G04–G05):** apply paths intentionally
    remain disabled/fail-closed. Ownership map, authenticated backups,
    tested restores/migrations on disposable datasets still required.
@@ -266,6 +270,7 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
 | 2026-12-09 | (this series) | WSL2 + Ubuntu 26.04 installed (user-requested); DNS stub fixed (public resolvers); Linux verification of increments A–C/D/G relevant suites | Release 28 passed; combined 341 passed/1 skipped; `test_control` 11 passed (Linux logs `phase1-linux-*.log`) |
 | 2026-12-09 | (this series) | Broader Linux regression: full 39-file Phase 1 fileset as non-root `tester` (jq + PYTHONPATH harness fixes; first run 646/33 all env-caused, clean rerun single pass) | **679 passed, 0 failed** (`phase1-linux-phase1suite-clean.log`) |
 | 2026-12-09 | (this series) | Whole-repo Linux suite + fixes: hygiene `BaseException`→`finally` (db_migration/gear0_storage/state_ops/gear05/release_prepare + subprocess timeouts), bwrap tmpfs-root remount-ro, audit clipboard/compose doubles, export-output paths, privilege-test absolute source path | Final run **6648 passed, 17 skipped, 2 failed** (both pass isolated: PATH harness + lock flake); logs `phase1-linux-{fullsuite,affected-rerun,bwrap-rerun,two-rerun}.log` |
+| 2026-12-09 | (this series) | Admission writer inventory completed + machine-checked guard test (DB/lease/spawn signal scan, all systemd units, launch-path grouping; stale `celina.service` row corrected) | New inventory test 5 passed (Windows + Linux); admission cluster on Linux **125 passed** (`phase1-linux-inventory.log`) |
 
 Working-tree SHA-256 at last update (not a candidate): `gear05.py`
 `9bcdd7745a977c828d9657d225f2a51aa31fc75f7341dc20bb7d4cfcd5da8c62`,

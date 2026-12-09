@@ -40,7 +40,7 @@ other modules and explicit APIs may have side effects. Only the exact string
 | `state_ops`, `gear0_storage`, `db_migration` | Export and checkpoint can snapshot; low-level SQLite copy still writes; restore/import apply and cutover apply are disabled. Undo has its own coordination. | Account for readers and writers as appropriate, export/checkpoint destinations and multi-file consistency; do not treat disabled high-level APIs as preventing direct or older callers. |
 | `install.sh`, Stage 70, ops pip, experimental `release_prepare`/`release_switch` | Cooperating install operations use an exclusive install lock. The release prototype functions acquire their own lock internally. | Define controller ownership, lock ordering and nonrecursive integration; optional pip and nonparticipants still require review. Existing journal covers only parts of the legacy install, not admission. |
 | `system/systemd/celina-approval-broker.service` and `.socket` | Source service invokes a venv Python directly and the socket can activate it. This is distinct from the wrapper allowlist. | Review the broker's trust boundary, resources and activation before deciding how to coordinate; do not introduce a claimed environment-variable bypass. |
-| Root `celina.service` | A separate source unit has a direct `venv/bin/celina` `ExecStart`; unlike the updated templates it does not use the standalone launcher. | Determine whether this or an older/custom unit is installed and what it runs. The source listing alone cannot determine deployment. |
+| Root `celina.service` | Source unit now uses the wrapper (`ExecStart=%h/.local/bin/celina-dbus --daemon`), identical to `celina-daemon.service`. Earlier source had a direct `venv/bin/celina` exec. | Determine which of the two same-command units (or an older/custom unit) is installed/enabled on a host; both enabled would start two daemons. Source listing alone cannot determine deployment. |
 | `tools/celina-borg-backup.sh` and unit/timer | Source reads a selected SQLite DB using its own Python backup and can write a temporary snapshot; its dry-run check occurs after that snapshot step. | Review backup consistency and lifecycle. Neither the script nor its dry-run should be assumed side-effect-free or enrolled in the writer gate. |
 | `system/systemd/user/celina-vmtouch.{service,timer}` | Source starts a shell cache warmer; it creates a cache pinlist and its fixed candidates are binaries/shared objects, not SQLite files. | Determine whether cache/model/runtime access needs coordination and how deployed scripts differ; it is not evidence of a DB writer. |
 | `system/ebpf/celina-ebpf-sensor.service` | Source loads a BPF program and removes its pin path on stop; it is a system-scope actor, not a normal Celina Python wrapper. | Determine actual event consumers, state dependencies and scope; do not automatically classify it as a DB writer or alter it. |
@@ -57,6 +57,92 @@ readers, old binaries, fork/exec and detached children still need real inventory
 and independent review. `TARGET_HOME`, `HOME`, XDG and explicit storage
 arguments can select different roots; coordination is invalid if participants
 choose different identities or lock inodes.
+
+## Machine-checked coverage inventory (2026-12-09 static scan)
+
+`tests/test_phase1_writer_inventory.py` enforces this section: every file
+under `celina_pkg/` matching a writer signal below, and every systemd
+unit basename under `system/systemd/`, must be named in this document.
+Update this inventory (and the test needs no change) when adding writers,
+process spawners, or units. Signals are text patterns — `sqlite3.connect`
+or `init_production_db` (DB), `writer_lease`/`maintenance_lease` (LEASE),
+`subprocess.Popen`/`os.fork`/`os.exec*` (SPAWN) — so the lists are
+conservative leads, not proof of runtime reachability. Installed state
+on any host remains unverified.
+
+**Lease participation is the exception, not the norm.** Of all DB-opening
+modules below, only `dbus_service.py` and `os_events.py` take a
+`writer_lease` (the gate itself is `writer_gate.py`). Every other module
+— including all Gear 0 satellite stores — opens SQLite without admission.
+Install-lock participation is separate: shell `features/celina/install.sh`,
+root `install.sh`, `ops/lib/common.sh` (ops pip), and
+`stages/70-feature-celina.sh` use the `.install.lock` flock in shell;
+in Python only `release_switch.py` takes it (`_install_lock`, used by the
+release prototype). The launcher's inherited shared install lock covers
+only its 19 allowlisted modules in `runtime_launcher.py` when launched
+through installed wrappers.
+
+### DB-opening modules (sqlite3.connect / init_production_db)
+
+Core stores and shared plumbing: `gear0.py`, `l0_cache.py`, `memory.py`,
+`memory_tiers.py`, `telemetry.py`, `sqlite_utils.py`, `cache.py`,
+`graph_store.py`, `bitemporal_kg.py`, `kg_promoter.py`, `self_model.py`,
+`spotlight_index.py`, `token_speed.py`, `app_intents.py`, `island_ui.py`,
+`macos_glue.py`, `self_heal.py`.
+Gear 0 satellite stores (separate DBs/roots, not L1/L0): `gear0_brain.py`,
+`gear0_contacts.py`, `gear0_context.py`, `gear0_graph.py`,
+`gear0_ledger.py`, `gear0_lists.py`, `gear0_memory.py`,
+`gear0_routines.py`.
+Plugins and subpackages: `plugins/data_oracle.py`, `plugins/habit_engine.py`,
+`plugins/self_heal.py`, `planner/task_graph.py`, `security/mcp_guard.py`,
+`selfimprove/l4/store.py`, `selfimprove/wiring/_token_store.py`.
+Already covered above: `state_ops.py`, `gear0_storage.py`, `db_migration.py`.
+Each opener may use a different root/override (`config` paths,
+`CELINA_STORAGE_DIR`, explicit `db_path` arguments); a barrier must enroll
+per effective root, not per module name.
+
+### Process spawners and children (Popen / fork / exec)
+
+`llama_server.py` (owned llama-server child — see Gear 0.5 findings),
+`voice.py` (speech subprocesses), `continuity.py` and `ios_ancs.py`
+(device bridges), `edge0_inference.py`, `documents.py` (document
+converters), `artemis_bridge.py`, `autonomy/mcp_loader.py` and
+`mcp_client.py` (MCP server children), `release_launch.py` (release
+switch child), `self_heal.py`, `spotlight_index.py` (indexer child),
+`gear0_contacts.py`, `tools/process.py` (`run_capture` broker seams).
+Child lifetimes, descriptor inheritance (the writer gate uses
+`O_CLOEXEC`), and grandchildren are part of the remaining design work;
+a lease held by a parent does not automatically cover children that
+survive exec or outlive the lease.
+
+### Systemd units (activation sources)
+
+Wrapper-launched via `~/.local/bin/celina-*` (runtime-launcher allowlist
+when the updated bootstrap is installed): `celina-daemon.service`,
+`celina.service` (same command as daemon — see stale-row note above),
+`celina-eventd.service`, `celina-memory.service` (kg-promoter),
+`celina-router.service`, `celina-autonomy.service`,
+`celina-proactive.service`, `celina-self-improve.service` (+ `.timer`),
+`celina-voice.service`, `celina-web-watch@.service` (+ `.timer`),
+`celina-npu-inference.service`, `celina-npu@.service`,
+`user/celina-vmtouch.service` (+ `.timer`).
+Direct venv Python (outside the launcher allowlist):
+`celina-approval-broker.service` with socket activation
+`celina-approval-broker.socket`.
+Host scripts under `/usr/share/macubuntu` or `/usr/lib/macubuntu`:
+`celina-auto-theme.service` (+ `.timer`), `celina-borg-backup.service`
+(+ `.timer`), `macubuntu-ram-change.service`, `macubuntu-hw-probe.service`.
+External binaries (not Celina Python writers, but activation/coordination
+neighbours): `celina-mcp-n8n.service` (`env npx -y n8n`, unversioned),
+`deskflow-user.service`, `shairport-sync-user.service`, `uxplay-user.service`,
+`ydotoold.service`. Resource slices with no `ExecStart`:
+`celina-ai.slice`, `celina-sandbox.slice`, `local-inference.slice`.
+
+Timers and sockets are activation sources: a barrier design must account
+for `celina-borg-backup.timer`, `celina-auto-theme.timer`,
+`celina-self-improve.timer`, `celina-web-watch@.timer`,
+`user/celina-vmtouch.timer`, and broker socket activation starting work
+outside any daemon loop's lease.
 
 ## Crash-persistence thought experiment
 
