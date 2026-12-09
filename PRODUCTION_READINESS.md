@@ -97,7 +97,8 @@ data-loss risks under a documented support policy.
   latch (331 passed, 1 skipped in the same Windows fixture scope) and a
   release-prototype copy re-list check (Linux-verified in WSL Ubuntu 26.04:
   release suites 28 passed, combined relevant suite 341 passed/1 skipped,
-  `test_control` 11 passed — see `phase1-linux-*.log`);
+  `test_control` 11 passed, full 39-file Phase 1 fileset **679 passed, 0
+  failed** as non-root tester — see `phase1-linux-*.log`);
   see `PHASE1_AGENT_HANDOFF.md` for the maintained done/remaining record.
 - Existing [`docs/RELEASE_READINESS.md`](docs/RELEASE_READINESS.md),
   [`docs/STATUS.md`](docs/STATUS.md), [`docs/RC1_RELEASE_CHECKLIST.md`](docs/RC1_RELEASE_CHECKLIST.md)

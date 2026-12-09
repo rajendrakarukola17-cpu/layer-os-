@@ -177,6 +177,7 @@ network service, hardware, installer execution, live data, or commit.
 | Release source safety + prepare (C) | **Linux: WSL Ubuntu 26.04.1, Py 3.14.4, pytest 9.0.3** | **28 passed**, 3 warnings | `../Work_Notes/phase1-linux-release.log` |
 | Combined relevant suite (A+B+D+G) | **Linux (same WSL env)** | **341 passed, 1 skipped**, 3 warnings | `../Work_Notes/phase1-linux-green.log` |
 | `test_control.py` | **Linux (same WSL env)** | **11 passed**, 3 warnings (real `flock`; Windows shim exclusion resolved) | session output 2026-12-09 |
+| Full Phase 1 fileset (39 files: `test_phase1_*.py` + `test_*phase1*.py`), non-root `tester` user, `jq` installed, `PYTHONPATH=macubuntu/features/celina` exported | **Linux (same WSL env)** | **679 passed, 0 failed**, 3 warnings (single clean run; first attempt 646/33 all harness-env: missing `jq`/`PYTHONPATH` for subprocess tests, rerun of affected files 191 passed) | `../Work_Notes/phase1-linux-phase1suite-clean.log` |
 
 The 1 skip is an opt-in real-model test. The combined suite is:
 lifecycle, gear05 short/json/tool/synthesis, gear0 embed + rerank fallback,
@@ -201,14 +202,15 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
 
 ## What is NOT done — remaining Phase 1 backlog (priority order)
 
-1. **Broader Linux regression beyond the relevant suites** (full selected
-   suite from earlier increments + full CI on an exact candidate).
-   Relevant-suite Linux verification is done (table above; WSL Ubuntu
-   26.04, venv at `/root/venv`, disposable copy at `/root/rt/RayanOS` —
-   recreate if wiped; DNS fix applied: `/etc/resolv.conf` →
-   8.8.8.8/1.1.1.1 with `generateResolvConf=false`). Still missing
-   everywhere in Phase 1: exact-candidate full CI, VM/hardware checks,
-   signed artifacts (G10–G12, G14, G16).
+1. **Full-repo Linux regression + exact-candidate CI.** Done: relevant
+   suites and the full 39-file Phase 1 fileset pass on Linux (679 passed;
+   WSL Ubuntu 26.04, tester user, venv `/root/venv` shared, disposable
+   copies at `/root/rt/RayanOS` and `/home/tester/work/RayanOS` — recreate
+   if wiped; harness needs `jq` + exported `PYTHONPATH` for subprocess
+   tests; DNS fix is a regular-file `/etc/resolv.conf` →
+   8.8.8.8/1.1.1.1). Still missing: whole-`macubuntu/tests` run, CI on an
+   exact candidate SHA, VM/hardware checks, signed artifacts
+   (G10–G12, G14, G16).
 2. **Gear 0.5 residuals:** endpoint-to-child binding is only a
    basename/path assertion (needs a mechanism the pinned server actually
    supports); latch is now visible in `gear05_status()` but recovery is
@@ -260,6 +262,7 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
 | 2026-12-09 | (this series) | User directed: commit all Phase 1 changes directly to local `main` (no separate branches, no push). Entire dirty tree committed onto `main` | See git log on `main` for the commit SHA; verify with `git status` (clean) + focused tests |
 | 2026-12-09 | (this series) | Increment G (L1 v2 by `EMBEDDER_ID`; smolLM blocked while Gear 0.5 cleanup latched), committed directly to local `main`, not pushed | 341 passed, 1 skipped (Windows fixtures, `phase1-l1v2-smollm-win-green.log`); `test_control.py::test_set_persists_via_atomic_writer` excluded on Windows (real `flock` vs loud shim) |
 | 2026-12-09 | (this series) | WSL2 + Ubuntu 26.04 installed (user-requested); DNS stub fixed (public resolvers); Linux verification of increments A–C/D/G relevant suites | Release 28 passed; combined 341 passed/1 skipped; `test_control` 11 passed (Linux logs `phase1-linux-*.log`) |
+| 2026-12-09 | (this series) | Broader Linux regression: full 39-file Phase 1 fileset as non-root `tester` (jq + PYTHONPATH harness fixes; first run 646/33 all env-caused, clean rerun single pass) | **679 passed, 0 failed** (`phase1-linux-phase1suite-clean.log`) |
 
 Working-tree SHA-256 at last update (not a candidate): `gear05.py`
 `b7caf76d934631139db43900662db32c190e520ad7bb09a0016da4d45f1edcb1`,
