@@ -131,6 +131,76 @@ def test_killed_holder_pruned_by_controller_only(tmp_path):
     assert gate.acquire_exclusion("maint-1") is True
 
 
+CONTROLLER_HOLDER = """
+import os, time
+from pathlib import Path
+from celina_pkg.admission_gate_xproc import SharedAdmissionGate
+root = Path(os.environ["GATE_ROOT"])
+gate = SharedAdmissionGate(root, boot_id=os.environ["BOOT_ID"])
+gate.claim_controller("maint-1")
+gate.begin_close("maint-1")
+Path(os.environ["READY_FILE"]).write_text("closing")
+while True:
+    time.sleep(0.05)
+"""
+
+CLAIMER_ONLY = """
+import os
+from pathlib import Path
+from celina_pkg.admission_gate_xproc import SharedAdmissionGate
+root = Path(os.environ["GATE_ROOT"])
+gate = SharedAdmissionGate(root, boot_id=os.environ["BOOT_ID"])
+gate.claim_controller("maint-1")
+Path(os.environ["READY_FILE"]).write_text("claimed")
+"""
+
+
+def test_controller_crash_mid_close_recovers_to_review(tmp_path):
+    root = tmp_path / "gate"
+    gate = ax.SharedAdmissionGate(root, boot_id="boot-test")
+    env = {**_env(root), "READY_FILE": str(tmp_path / "ready")}
+    controller = subprocess.Popen([PY, "-c", CONTROLLER_HOLDER], env=env,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        _wait_for(tmp_path / "ready")
+        assert gate.refresh() == ax.CLOSING
+        assert gate.state == ax.CLOSING
+        # Live controller: neither takeover nor recovery is allowed.
+        with pytest.raises(ax.WrongController):
+            gate.claim_controller("maint-2")
+        with pytest.raises(ax.WrongController):
+            gate.recover_controller("maint-2")
+        controller.kill()
+        controller.wait(timeout=15)
+        # Dead controller mid-close: recovery lands in REVIEW, never OPEN.
+        gate.recover_controller("maint-2")
+        assert gate.state == ax.REVIEW
+        assert gate.recovered_closed is True
+        gate.register_participant("svc")
+        with pytest.raises(ax.AdmissionClosed):
+            gate.admit("svc")
+        gate.verify_and_reopen("maint-2", verified=True)
+        assert gate.state == ax.OPEN
+    finally:
+        if controller.poll() is None:
+            controller.kill()
+            controller.wait(timeout=10)
+
+
+def test_dead_controller_open_state_allows_takeover_claim(tmp_path):
+    root = tmp_path / "gate"
+    env = {**_env(root), "READY_FILE": str(tmp_path / "ready")}
+    claimer = subprocess.Popen([PY, "-c", CLAIMER_ONLY], env=env,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    _wait_for(tmp_path / "ready")
+    claimer.wait(timeout=15)
+    gate = ax.SharedAdmissionGate(root, boot_id="boot-test")
+    gate.claim_controller("maint-2")  # previous controller is dead, gate OPEN
+    assert gate.state == ax.OPEN
+    gate.register_participant("svc")
+    assert gate.admit("svc")
+
+
 def test_restart_resumes_closing_and_completes_lifecycle(tmp_path):
     root = tmp_path / "gate"
     gate = ax.SharedAdmissionGate(root, boot_id="boot-test")

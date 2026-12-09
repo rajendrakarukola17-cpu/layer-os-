@@ -19,6 +19,12 @@ Explicit limitations (do not mistake this for a barrier):
   make a dead holder look alive (fail-closed: exclusion stays denied)
   and a reused PID that happens to be dead-looking is not expected;
   pruning is a controller-authorized manual action, never automatic.
+- Controller ownership records the claimant pid (``controller_pid``).
+  A dead controller in OPEN state may be taken over via
+  ``claim_controller``; a dead controller mid-close (non-OPEN) must go
+  through ``recover_controller``, which lands in REVIEW — recovery
+  never resumes an interrupted close or reopens implicitly. A live
+  recorded controller pid blocks both takeover and recovery.
 - ``verified`` remains a caller oracle, and exclusion remains a label,
   not the real install/writer flocks. Lock *ordering* with those flocks
   is future integration work required before any production use.
@@ -83,6 +89,20 @@ def _write_json_atomic(path: Path, payload: dict) -> None:
     tmp.replace(path)
 
 
+def _pid_alive(pid: object) -> bool:
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True  # exists, owned by someone else
+    except OSError:
+        return False
+    return True
+
+
 class SharedAdmissionGate:
     """Flock-guarded admission state machine shared across processes."""
 
@@ -92,6 +112,7 @@ class SharedAdmissionGate:
         self._root.mkdir(parents=True, exist_ok=True)
         self.state = OPEN
         self.recovered_closed = False
+        self._controller_pid = 0
         with self._locked():
             if not (self._root / _RECORD).exists():
                 self._save_record(
@@ -131,6 +152,8 @@ class SharedAdmissionGate:
             raise StaleOrCorruptRecord("admission record is from a different boot; refusing")
         if payload.get("state") not in (OPEN, CLOSING, EXCLUSION, REVIEW):
             raise StaleOrCorruptRecord(f"unknown admission state {payload.get('state')!r}")
+        pid = payload.get("controller_pid")
+        self._controller_pid = pid if isinstance(pid, int) else 0
         return payload
 
     def _save_record(self, state_fields: dict) -> None:
@@ -138,6 +161,7 @@ class SharedAdmissionGate:
             "format": _FORMAT,
             "boot_id": self._boot_id,
             "written_at": time.time(),
+            "controller_pid": self._controller_pid,
             **state_fields,
         }
         payload["checksum"] = _checksum(payload)
@@ -220,20 +244,72 @@ class SharedAdmissionGate:
             self._load_record_locked()
             return len(self._load_active_locked())
 
+    def refresh(self) -> str:
+        """Reload shared state from disk and return the current state.
+
+        ``self.state`` is a mirror updated by this instance's own
+        operations; other processes may have moved the gate since, so
+        callers must not trust the mirror across processes without
+        refreshing (or performing an operation, which reloads).
+        """
+        with self._locked():
+            payload, _parts, _active = self._current_locked()
+            return payload["state"]
+
     # -- controller side -------------------------------------------------------
 
     def claim_controller(self, controller_id: str) -> None:
+        """Claim controller ownership with this process's pid recorded.
+
+        Takeover rules: an unclaimed gate, the same controller id, or a
+        *dead* previous controller while the gate is OPEN may claim.
+        A dead controller mid-close (non-OPEN) must go through
+        ``recover_controller`` (which lands in REVIEW), and a live
+        duplicate controller process is always refused.
+        """
         with self._locked():
             payload = self._load_record_locked()
             owner = payload.get("controller_id") or ""
+            owner_pid = self._controller_pid
+            if owner and owner_pid and owner_pid != os.getpid() and _pid_alive(owner_pid):
+                raise WrongController(f"controller already claimed by live {owner!r}")
             if owner and owner != controller_id:
-                raise WrongController(f"controller already claimed by {owner!r}")
-            payload["controller_id"] = controller_id
+                if payload["state"] != OPEN:
+                    raise WrongController(
+                        f"controller already claimed by {owner!r}; "
+                        "use recover_controller after verifying it stopped"
+                    )
+                if owner_pid and _pid_alive(owner_pid):
+                    raise WrongController(f"controller already claimed by live {owner!r}")
+            self._controller_pid = os.getpid()
             self._save_record({k: payload[k] for k in
                                 ("state", "generation", "maintenance_done") if k in payload}
                                | {"controller_id": controller_id,
                                   "generation": payload.get("generation", 0),
                                   "maintenance_done": bool(payload.get("maintenance_done"))})
+
+    def recover_controller(self, controller_id: str) -> None:
+        """Recover ownership after the recorded controller process died.
+
+        Refused while the recorded controller pid is alive. On success
+        the gate lands in REVIEW (fail closed) unless it was OPEN, the
+        caller becomes controller with its own pid recorded, and no
+        admission is reopened implicitly.
+        """
+        with self._locked():
+            payload = self._load_record_locked()
+            owner_pid = self._controller_pid
+            if owner_pid and owner_pid != os.getpid() and _pid_alive(owner_pid):
+                raise WrongController("recorded controller is still alive; recovery refused")
+            was_state = payload["state"]
+            new_state = REVIEW if was_state != OPEN else OPEN
+            self._controller_pid = os.getpid()
+            self._save_record({"state": new_state,
+                                "controller_id": controller_id,
+                                "generation": payload.get("generation", 0),
+                                "maintenance_done": False})
+            self.state = new_state
+            self.recovered_closed = was_state != OPEN
 
     def begin_close(self, controller_id: str) -> None:
         with self._locked():
@@ -315,18 +391,7 @@ class SharedAdmissionGate:
             for token, entry in active.items():
                 if not isinstance(entry, dict) or entry.get("boot_id") != self._boot_id:
                     stale.append(token)
-                    continue
-                pid = entry.get("pid")
-                if not isinstance(pid, int):
-                    stale.append(token)
-                    continue
-                try:
-                    os.kill(pid, 0)
-                except ProcessLookupError:
-                    stale.append(token)
-                except PermissionError:
-                    pass  # exists, owned by someone else: still alive
-                except OSError:
+                elif not _pid_alive(entry.get("pid")):
                     stale.append(token)
             for token in stale:
                 del active[token]

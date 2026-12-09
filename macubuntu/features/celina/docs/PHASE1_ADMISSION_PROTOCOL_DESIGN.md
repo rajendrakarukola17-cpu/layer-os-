@@ -26,11 +26,17 @@ cooperating processes. Construction resumes the durable state as-is
 (a participant joining during a live CLOSING sees CLOSING and is denied;
 REVIEW is an explicit controller action). Killed holders leak tokens
 until the claimed controller calls `prune_stale` (pid-liveness check;
-PID-reuse caveat in the module docstring). Still not wired into runtime
-paths; no real install/writer flock ordering, oracle verify, or
-pre-import enrollment. Tests: `test_phase1_admission_xproc_prototype.py`
+PID-reuse caveat in the module docstring). Controller ownership records
+the claimant pid: a dead controller in OPEN state can be taken over via
+`claim_controller`, while a dead controller mid-close requires
+`recover_controller`, which lands fail-closed in REVIEW (never resumes
+an interrupted close, never reopens implicitly); a live recorded pid
+blocks both takeover and recovery. Still not wired into runtime paths;
+no real install/writer flock ordering, oracle verify, or pre-import
+enrollment. Tests: `test_phase1_admission_xproc_prototype.py`
 (real subprocesses: cross-process denial + drain, killed-holder prune,
-restart resume).
+restart resume, controller-kill recovery to REVIEW, dead-controller
+OPEN takeover).
 The inventory it would need to enroll is in
 `PHASE1_ADMISSION_ENROLLMENT_CRASH.md` (machine-checked by
 `test_phase1_writer_inventory.py`).

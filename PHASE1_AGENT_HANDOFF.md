@@ -236,11 +236,13 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
    a cross-process flock-guarded prototype also exists
    (`admission_gate_xproc.py`: shared record/participants/active-token
    files, atomic admit across cooperating processes, resumable durable
-   CLOSING, controller-only stale-token pruning; subprocess tests pass
-   on Linux). Still open: production wiring incl. pre-import enrollment
-   (protected `config.py` change needs approval), durable controller
-   ownership/crash recovery beyond the label record, selective-restart
-   authorization, lock ordering with real install/writer flocks,
+   CLOSING, controller-only stale-token pruning, pid-tracked controller
+   ownership with fail-closed `recover_controller` after controller
+   death; subprocess tests pass on Linux). Still open: production wiring
+   incl. pre-import enrollment (protected `config.py` change needs
+   approval), durable controller ownership/crash recovery beyond the
+   label record, selective-restart authorization, lock ordering with
+   real install/writer flocks,
    recoverable installer transaction across app+venv+units+services+data.
    Prototypes/models exist (`writer_gate.py`, `maintenance_simulator.py`,
    admission design docs) — none is integrated enforcement.
@@ -283,6 +285,7 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
 | 2026-12-09 | (this series) | Admission writer inventory completed + machine-checked guard test (DB/lease/spawn signal scan, all systemd units, launch-path grouping; stale `celina.service` row corrected) | New inventory test 5 passed (Windows + Linux); admission cluster on Linux **125 passed** (`phase1-linux-inventory.log`) |
 | 2026-12-09 | (this series) | Default-off admission-gate prototype (`celina_pkg/admission_gate.py`): enrollment/tokens, controller-claimed close, drain-gated fictional exclusion, verified reopen, review state, checksummed record recovering fail-closed; not imported by runtime paths | Prototype tests 10 passed (Windows + Linux); Linux admission+hygiene cluster **165 passed** (`phase1-linux-admission2.log`) |
 | 2026-12-09 | (this series) | Cross-process admission prototype V2 (`admission_gate_xproc.py`): flock-guarded shared record/participants/active tokens, atomic admit across processes, resumable CLOSING (no auto-REVIEW on join), controller-only `prune_stale` for killed holders; readiness G03/G10/G14 evidence refreshed | Linux real-subprocess tests: xproc 3 + V1 10 + inventory 5 = **18 passed** (`phase1-linux-xproc.log`); Windows skips xproc (fcntl) |
+| 2026-12-09 | (this series) | Xproc controller-crash hardening: pid-tracked ownership, dead-controller OPEN takeover via claim, mid-close death recovery to REVIEW via `recover_controller` (live pid blocks both), `refresh()` for cross-process state mirror | Linux xproc+V1+inventory **20 passed**; admission cluster regression **165 passed** (`phase1-linux-xproc2.log`, `phase1-linux-admission2.log`) |
 
 Working-tree SHA-256 at last update (not a candidate): `gear05.py`
 `9bcdd7745a977c828d9657d225f2a51aa31fc75f7341dc20bb7d4cfcd5da8c62`,
