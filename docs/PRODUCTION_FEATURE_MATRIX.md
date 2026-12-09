@@ -60,12 +60,12 @@ NOT VERIFIED (no clean-install evidence on a candidate).
 | `30-input-typography.sh` | Input physics & typography | `ENABLE_EXPERIMENTAL_UINPUT` (experimental gate), `ENABLE_WAYLAND_TEXT_INJECTION` | Continue-on-error default |
 | `32-low-latency-kernel.sh` | Low-latency kernel (XanMod/Liquorix) | `ENABLE_LOW_LATENCY_KERNEL`, `ENABLE_SCHED_EXT` | Continue-on-error default; kernel/bootloader-class change — reboot implications NOT VERIFIED |
 | `33-preload.sh` | Predictive app preloading | `ENABLE_PRELOAD`, `SKIP_PRELOAD` (incl. known NVMe-transport skip) | Continue-on-error default |
-| `34-snap-removal.sh` | Replace snaps with native packages | `ENABLE_SNAP_REMOVAL` | Continue-on-error default; destructive-class stage — dry-run tests only |
+| `34-snap-removal.sh` | Replace snaps with native packages | `ENABLE_SNAP_REMOVAL` (default **true**) | Continue-on-error default; destructive-class stage. **Dry-run verified**: fixture dry-run under default-on toggle fires no mutating stub, HOME byte-identical; opt-out without dry-run also fires no dangerous stub (`test_phase1_destructive_stages_dryrun.py`) |
 | `35-memory-zram.sh` | ZRAM swap & VM sysctl tuning | Many (zram, MGLRU, sched-ext, BBR, noatime, fstrim, …) | Continue-on-error default |
 | `40-continuity-audio.sh` | Continuity & audio hub | `ENABLE_AIRPLAY_VIDEO`/`ENABLE_ANDROID_MIRROR` (default-off per registry), syncthing, universal-control, … | Continue-on-error default |
 | `45-apps-backups-search.sh` | Launcher/Finder tools, backups | `ENABLE_BTRFS_SNAPPER`, `ENABLE_KEEPASSXC`, `ENABLE_DISTROBOX`, … | Continue-on-error default |
 | `46-browser-tuning.sh` | Firefox performance tuning | `ENABLE_FIREFOX_TUNING`, `ENABLE_CHROME_OZONE_WAYLAND` | Continue-on-error default |
-| `49-cpu-mitigations-off.sh` | Disable Spectre/Meltdown mitigations for speed | `ENABLE_CPU_MITIGATIONS_OFF` | Continue-on-error default; security-relevant opt-in — reversal/reboot semantics NOT VERIFIED |
+| `49-cpu-mitigations-off.sh` | Disable Spectre/Meltdown mitigations for speed | `ENABLE_CPU_MITIGATIONS_OFF` (default **false**, opt-in) | Continue-on-error default; security-relevant opt-in. **Dry-run verified**: opted-in dry-run echoes mitigations + update-grub and fires no mutating stub; default-off without dry-run refuses cleanly (`test_phase1_destructive_stages_dryrun.py`). Reversal/reboot semantics still NOT VERIFIED |
 | `50-power.sh` | Power management, battery charge limits | `ENABLE_BATTERY_CHARGE_LIMIT`, `ENABLE_SAFE_SLEEP`, `ENABLE_S0IX_SLEEP`, … | Continue-on-error default |
 | `55-security-biometrics.sh` | Hardware security, TPM 2.0 advisory | `ENABLE_BIOMETRICS`, `ENABLE_DNS_FILTER`, `ENABLE_PARENTAL_CONTROLS` | Continue-on-error default |
 | `60-extras.sh` | Extras (tiling, flameshot, screen recorder) | `ENABLE_TILING`, `ENABLE_FLAMESHOT`, `ENABLE_MACOS_CMD_KEYS`, … | Continue-on-error default; stage file delegates every mutation to dry-run-aware `common.sh` helpers — **verified**: fixture dry-run with all toggles on fires no stubbed mutating command and leaves HOME byte-identical (`test_phase1_stage60_dryrun.py`) |
@@ -78,9 +78,10 @@ Evidence: header/toggle trace of all 19 stage files plus
 (dry-run zero-side-effects, installer journal, ops safety — Linux
 whole-suite runs). Guard: `test_phase1_stage_matrix.py` fails if a
 stage file exists that this matrix does not name. Next evidence:
-per-toggle defaults audit inside `init_defaults`, clean-install and
-interrupted-run VM evidence per stage class (destructive stages
-34/49/32 first). Stage 60 dry-run safety is now fixture-verified (see its row).
+per-toggle defaults audit inside `init_defaults` (now done, below),
+clean-install and interrupted-run VM evidence per stage class
+(destructive stage 32 kernel-class next; 34/49 dry-run paths and
+Stage 60 dry-run safety are now fixture-verified, see their rows).
 
 ### Toggle defaults (traced 2026-12-09, machine-checked)
 
