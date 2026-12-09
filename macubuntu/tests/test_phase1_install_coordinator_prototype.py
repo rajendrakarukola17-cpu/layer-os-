@@ -29,6 +29,17 @@ def _prepare(root, source, python, name):
     return release_prepare.prepare(root, name, source, python_executable=python)
 
 
+def _wait_for_file(path, timeout=15.0):
+    import time
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if path.exists() and path.read_text(encoding="utf-8").strip():
+            return path.read_text(encoding="utf-8").strip()
+        time.sleep(0.05)
+    raise AssertionError(f"timed out waiting for {path}")
+
+
 def _current_name(root):
     active = release_switch.resolve_active(root)
     return active.name if active else None
@@ -449,6 +460,115 @@ def test_missing_data_database_refused_without_journal(prepare_fixture, tmp_path
         coord.publish(root, "new", txid="tx-d5", boot_id=BOOT,
                       data_dir=data_dir, data_databases=["missing.db"])
     assert not (root / "transactions" / "tx-d5.json").exists()
+
+
+PARTICIPANT_HOLDER = """
+import os, time
+from pathlib import Path
+from celina_pkg.admission_gate_xproc import SharedAdmissionGate
+gate = SharedAdmissionGate(Path(os.environ["GATE_ROOT"]), boot_id=os.environ["BOOT_ID"])
+token = gate.admit("celina-eventd")
+Path(os.environ["READY_FILE"]).write_text(token)
+while not Path(os.environ["RELEASE_FILE"]).exists():
+    time.sleep(0.05)
+gate.done(token)
+Path(os.environ["DONE_FILE"]).write_text("done")
+"""
+
+RESTART_CONSUMER = """
+import os, sys
+from pathlib import Path
+from celina_pkg.admission_gate_xproc import SharedAdmissionGate
+gate = SharedAdmissionGate(Path(os.environ["GATE_ROOT"]), boot_id=os.environ["BOOT_ID"])
+try:
+    gate.consume_restart_token(os.environ["RESTART_SERVICE"], os.environ["RESTART_TOKEN"])
+except Exception as exc:
+    print(type(exc).__name__ + ": " + str(exc))
+    sys.exit(7)
+Path(os.environ["CONSUMED_FILE"]).write_text(str(os.getpid()))
+"""
+
+
+def test_full_rehearsal_admission_publish_restart_reopen(prepare_fixture, tmp_path):
+    """Whole protocol chain on disposable fixtures: enroll+admit ->
+    close -> drain -> gate-serialized publish (units+data) ->
+    restart tokens -> restarted-process consumption -> verified reopen."""
+    import time as _time
+
+    from celina_pkg import admission_gate_xproc as ax
+
+    root, source, python, _log = prepare_fixture
+    _prepare(root, source, python, "old")
+    release_switch.activate(root, "old")
+    _prepare(root, source, python, "new")
+    staged, live = _units_fixture(tmp_path)
+    data_dir = tmp_path / "data"
+    _make_db(data_dir / "memory.db")
+
+    gate = ax.SharedAdmissionGate(root, boot_id=BOOT)
+    gate.claim_controller("maint-1")
+    gate.register_participant("celina-eventd")
+    gate.register_participant("celina-voice")
+    env = {**os.environ,
+           "PYTHONPATH": str(Path(coord.__file__).resolve().parents[1]),
+           "GATE_ROOT": str(root), "BOOT_ID": BOOT,
+           "READY_FILE": str(tmp_path / "participant-ready"),
+           "RELEASE_FILE": str(tmp_path / "participant-release"),
+           "DONE_FILE": str(tmp_path / "participant-done")}
+    participant = subprocess.Popen([sys.executable, "-c", PARTICIPANT_HOLDER], env=env,
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        _wait_for_file(tmp_path / "participant-ready")
+        gate.begin_close("maint-1")
+        assert gate.acquire_exclusion("maint-1") is False  # participant still active
+        (tmp_path / "participant-release").write_text("go")
+        _wait_for_file(tmp_path / "participant-done")
+        participant.wait(timeout=15)
+        deadline = _time.monotonic() + 15
+        while not gate.acquire_exclusion("maint-1"):
+            assert _time.monotonic() < deadline
+            _time.sleep(0.05)
+
+        journal = coord.publish(
+            root, "new", txid="tx-rehearsal", boot_id=BOOT,
+            gate=gate, controller_id="maint-1",
+            units_source=staged, units_dir=live,
+            data_dir=data_dir, data_databases=["memory.db"],
+        )
+        assert journal["phase"] == "committed" and journal["units_applied"] is True
+        assert _current_name(root) == "new"
+        assert (live / "celina-voice.service").read_text() == "[Service]\nExecStart=v2\n"
+        snapshot = root / "transactions" / "tx-rehearsal.data-snapshot" / "memory.db"
+        assert _db_rows(snapshot) == ["before"]
+
+        gate.complete_maintenance("maint-1")
+        token_eventd = gate.issue_restart_token("maint-1", "celina-eventd", ttl_s=120)
+        token_voice = gate.issue_restart_token("maint-1", "celina-voice", ttl_s=120)
+        # Reopen is blocked while restart tokens are outstanding.
+        with pytest.raises(ax.AdmissionError, match="outstanding"):
+            gate.verify_and_reopen("maint-1", verified=True)
+        # The restarted eventd service consumes its token in its own process.
+        consumed = subprocess.run(
+            [sys.executable, "-c", RESTART_CONSUMER],
+            env={**env, "RESTART_SERVICE": "celina-eventd", "RESTART_TOKEN": token_eventd,
+                 "CONSUMED_FILE": str(tmp_path / "eventd-consumed")},
+            capture_output=True, text=True, timeout=20)
+        assert consumed.returncode == 0, consumed.stdout + consumed.stderr
+        # Voice service never restarted: controller revokes its token
+        # (operator decision), then verified reopen succeeds.
+        gate.revoke_restart_token("maint-1", token_voice)
+        gate.verify_and_reopen("maint-1", verified=True)
+        assert gate.state == ax.OPEN
+        token = gate.admit("celina-eventd")  # ordinary admissions work again
+        gate.done(token)
+        status = coord.recover(root, "new", boot_id=BOOT)
+        assert status["status"] == "committed"
+        assert status["units_state"] == "applied"
+        assert status["data_state"] == "snapshotted"
+    finally:
+        if participant.poll() is None:
+            participant.kill()
+            participant.wait(timeout=10)
 
 
 def test_publish_refuses_incomplete_generation(prepare_fixture):

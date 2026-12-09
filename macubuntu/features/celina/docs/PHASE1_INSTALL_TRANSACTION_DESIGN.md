@@ -115,6 +115,19 @@ outside the transaction, legacy-layout migration is separate, and the
 gate must be enrolled by the real installer/controller (production
 wiring approval) before this serialization means anything in production.
 
+## End-to-end rehearsal (prototype, 2026-12-09)
+
+`test_full_rehearsal_admission_publish_restart_reopen` exercises the
+whole chain on disposable fixtures with real subprocesses: participant
+enrolls/admits in a child process → controller closes admission →
+child drains → gate-serialized publish (units + data snapshot,
+committed) → restart tokens issued → restarted service consumes its
+token in its own process (the second designated service never restarts;
+its token is controller-revoked) → verified reopen → ordinary admission
+works again. This is a protocol rehearsal only: no real service is
+stopped/restarted, no production path is wired, and VM/power-loss
+validation remains required.
+
 ## Explicit non-goals / limits
 
 - Services, timers as *schedules*, model downloads, and **data
