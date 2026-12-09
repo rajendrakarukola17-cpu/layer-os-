@@ -11,9 +11,9 @@ answer and reports `cleanup_uncertain`/`can_retry_main_brain=False`.
 Still open: endpoint-to-child binding is only a basename/path assertion (no
 cryptographic proof), other `_run_inner` micro/smolLM paths are
 untouched, and no real pinned server/hardware evidence exists. A
-process-lifetime cleanup latch was subsequently added (`clear_cleanup_latch`
-is the operator recovery action; see `PHASE1_AGENT_HANDOFF.md`), but there
-is still no operator procedure/UI around it. Warm reuse
+disk-backed cleanup latch was subsequently added (survives restart;
+`python3 -m celina_pkg gear05-latch` is the operator recovery surface —
+procedure at the end of this document). Warm reuse
 of a pre-existing endpoint and `keep_alive>0`-keeps-process behavior were
 intentionally removed; servers reporting no model identity are refused.
 Investigation used source inspection and fake objects; no server, model,
@@ -134,11 +134,16 @@ red tests were adopted as `macubuntu/tests/test_phase1_gear05_lifecycle.py`
 translate `CleanupUnconfirmed` into an empty failure carrying
 `cleanup_uncertain=True` and `can_retry_main_brain=False`.
 `router._model_retry_blocked` treats `cleanup_uncertain is True` as blocking
-even without the no-retry flag. A process-lifetime latch was then added:
+even without the no-retry flag. A cleanup latch was then added:
 unconfirmed cleanup latches the model path so later requests fail closed
-without starting a server until `gear05.clear_cleanup_latch(path)` is
-called after operator verification (restart also clears it, with the
-port-check backstop above). Endpoint-to-child binding remains an
+without starting a server until the latch is cleared after operator
+verification. It was originally process-lifetime only (restart cleared
+it, with the port-check backstop above); it is now also persisted to
+`gear05_latch.json` (atomic replace; a corrupt file fails closed with a
+block-everything sentinel until an operator quarantines it), so the
+latch survives restart and a separate operator CLI process sees/clears
+the same set the daemon enforces — every check re-reads the file.
+Endpoint-to-child binding remains an
 assertion, not proof, and real pinned-runtime verification is still
 outstanding. Production remains **NO-GO**.
 
@@ -155,25 +160,34 @@ last-wins/first-wins behaviour pinned by characterization tests
 owned child (a swapped or lying endpoint can still assert the right
 name), so endpoint-to-child binding remains open as above.
 
-## Operator recovery procedure (latch, prototype helpers)
+## Operator recovery procedure (latch CLI)
 
 When `gear05_status()` shows `cleanup_latched`, recovery is a manual
-operator procedure — no daemon command exists yet, and none of these
-helpers signals any process:
+operator procedure using the latch CLI — it never signals any process
+and deliberately has no raw-clear subcommand:
 
-1. Identify the latched model(s) from `cleanup_uncertain_models()`.
+1. `python3 -m celina_pkg gear05-latch status` — JSON with latched
+   models, the persistent record path, and corrupt flag (exit 0 clean,
+   1 latched, 2 corrupt). The same file is what the running daemon
+   enforces, so recovering here unblocks it without a restart.
 2. Stop the corresponding worker yourself (service manager/operator
    action outside this code) and confirm which worker you stopped.
-3. `verify_latched_worker_stopped(model, port=...)` must report the
-   worker port silent (explicit refusal, or repeated loopback
-   timeouts — some stacks drop SYNs to closed loopback ports; a
-   listening socket always completes a loopback handshake promptly).
-   A still-responding port or a non-loopback timeout is treated as
-   *not stopped*.
-4. `recover_latched_worker(model, verified_stopped=True, port=...)`
+3. `gear05-latch check <model> --port <n>` must report the worker port
+   silent (explicit refusal, or repeated loopback timeouts — some
+   stacks drop SYNs to closed loopback ports; a listening socket always
+   completes a loopback handshake promptly). A still-responding port
+   or a non-loopback timeout is treated as *not stopped*.
+4. `gear05-latch recover <model> --verified-stopped --port <n>`
    re-checks port silence and only then clears that model's latch;
    without the explicit verification flag, or while the port still
-   responds, recovery refuses and the latch remains.
+   responds, recovery refuses (exit 2/1) and the latch remains.
+
+If `status` reports the latch file corrupt (Gear 0.5 fails closed for
+every model), inspect the file, then
+`gear05-latch reset-corrupt --verified-inspection` quarantines it to a
+`.corrupt-<epoch>` backup and clears the block. In-process callers keep
+`recover_latched_worker()` / `clear_cleanup_latch()` (trusted code
+only; the raw clear is not exposed on the CLI).
 
 Port silence proves no listener, not process identity — step 2’s
 operator confirmation is what binds the check to the right worker.

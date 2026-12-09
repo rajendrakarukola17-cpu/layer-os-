@@ -62,7 +62,7 @@ class FakeServer:
 
 
 @pytest.fixture(autouse=True)
-def fake_server(monkeypatch):
+def fake_server(monkeypatch, tmp_path):
     FakeServer.instances = []
     FakeServer.reported = "fixture.gguf"
     FakeServer.start_error = None
@@ -70,6 +70,8 @@ def fake_server(monkeypatch):
     FakeServer.chat_error = None
     FakeServer.live = True
     monkeypatch.setattr(llama_server, "LlamaServer", FakeServer)
+    # Latch now persists to disk; keep every test on a throwaway record.
+    monkeypatch.setenv("CELINA_GEAR05_LATCH_FILE", str(tmp_path / "gear05_latch.json"))
     if hasattr(gear05, "clear_cleanup_latch"):
         gear05.clear_cleanup_latch()
     yield

@@ -34,6 +34,8 @@ import logging
 import os
 import re
 import socket
+import sys
+import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
@@ -161,14 +163,101 @@ def _cleanup_blocked(
     )
 
 
-# Persistent (process-lifetime) cleanup latch: once cleanup for a model path
-# is unconfirmed, later requests for that model fail closed -- without
-# starting a server -- until an operator verifies the worker actually
-# stopped and calls clear_cleanup_latch(). A process restart also clears
-# it, which is safe only because a still-resident worker then fails the
-# next load() port check instead of being trusted.
+# Cleanup latch: once cleanup for a model path is unconfirmed, later
+# requests for that model fail closed -- without starting a server --
+# until an operator verifies the worker actually stopped and clears the
+# latch. The latch lives in memory AND in a small persistent record file
+# (gear05_latch.json), so it survives restart and a separate operator
+# CLI process (``python -m celina_pkg gear05-latch``) sees and clears the
+# same set the daemon enforces: every check re-reads the file, so an
+# operator recovery takes effect without a daemon restart. A corrupt or
+# unreadable latch file fails CLOSED (sentinel blocks every model) until
+# an operator inspects it and runs ``reset-corrupt``. Persistence is
+# best-effort: if the write fails, the in-process latch still protects
+# this process. (Previously restart alone cleared the latch, relying on
+# the next load() port check as backstop; persistence is strictly more
+# fail-closed.)
 _CLEANUP_UNCERTAIN: set[str] = set()
 _CLEANUP_LATCH_LOCK = threading.Lock()
+
+_LATCH_FILE_VERSION = 1
+_LATCH_CORRUPT_SENTINEL = "*"
+
+
+def _latch_file() -> Path:
+    """Resolve at call time so tests/CLI can redirect via environment."""
+    override = os.environ.get("CELINA_GEAR05_LATCH_FILE")
+    if override:
+        return Path(override)
+    root = Path(os.environ.get("CELINA_STORAGE_DIR", Path.home() / ".celina" / "storage"))
+    return root / "gear05_latch.json"
+
+
+def _read_persistent_latch() -> tuple[set[str], bool]:
+    """Return (latched model paths, corrupt). Absent file is clean-empty;
+    an unreadable/malformed file is corrupt and yields the sentinel."""
+    path = _latch_file()
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return set(), False
+    except OSError:
+        logger.warning("gear05: latch file %s unreadable; failing closed", path, exc_info=True)
+        return {_LATCH_CORRUPT_SENTINEL}, True
+    try:
+        data = json.loads(text)
+        if not isinstance(data, dict) or data.get("version") != _LATCH_FILE_VERSION:
+            raise ValueError("latch file version/shape mismatch")
+        latched = data.get("latched")
+        if not isinstance(latched, dict):
+            raise ValueError("latch file 'latched' must be an object")
+        return {str(name) for name in latched}, False
+    except (ValueError, TypeError):
+        logger.warning("gear05: latch file %s corrupt; failing closed", path, exc_info=True)
+        return {_LATCH_CORRUPT_SENTINEL}, True
+
+
+def _write_persistent_latch(models: set[str]) -> None:
+    """Atomically replace the latch file (empty set deletes it).
+
+    Best-effort: failures are logged, never raised -- the in-process
+    latch still protects this process. Mirrors gear0_storage's atomic
+    backend-state write (mkstemp + fsync + os.replace)."""
+    path = _latch_file()
+    try:
+        if not models:
+            path.unlink(missing_ok=True)
+            return
+        payload = json.dumps(
+            {
+                "version": _LATCH_FILE_VERSION,
+                "latched": {
+                    name: {"latched_at": time.time(), "reason": "cleanup_unconfirmed"}
+                    for name in sorted(models)
+                },
+            },
+            indent=2,
+            sort_keys=True,
+        )
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+        temp_path = Path(name)
+        published = False
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                fd = -1  # the file object owns the descriptor now
+                handle.write(payload)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temp_path, path)
+            published = True
+        finally:
+            if not published:
+                if fd >= 0:
+                    os.close(fd)
+                temp_path.unlink(missing_ok=True)
+    except OSError:
+        logger.warning("gear05: could not persist latch to %s", path, exc_info=True)
 
 
 def _latch_key(model_path: Path) -> str:
@@ -177,18 +266,49 @@ def _latch_key(model_path: Path) -> str:
 
 def _is_latched(model_path: Path) -> bool:
     with _CLEANUP_LATCH_LOCK:
-        return _latch_key(model_path) in _CLEANUP_UNCERTAIN
+        if _latch_key(model_path) in _CLEANUP_UNCERTAIN:
+            return True
+    persistent, corrupt = _read_persistent_latch()
+    return corrupt or _latch_key(model_path) in persistent
 
 
 def _latch_cleanup_uncertain(model_path: Path) -> None:
     with _CLEANUP_LATCH_LOCK:
         _CLEANUP_UNCERTAIN.add(_latch_key(model_path))
+        memory = set(_CLEANUP_UNCERTAIN)
+    persistent, corrupt = _read_persistent_latch()
+    if corrupt:
+        # Preserve the corrupt file for operator inspection; the
+        # in-process latch above still blocks this model here.
+        logger.warning("gear05: latch file corrupt; new latch kept in memory only")
+        return
+    _write_persistent_latch(persistent | memory)
 
 
 def cleanup_uncertain_models() -> list[str]:
-    """Model paths whose worker cleanup is currently latched unconfirmed."""
+    """Model paths whose worker cleanup is latched unconfirmed.
+
+    Union of the in-process latch and the persistent record. A corrupt
+    latch file contributes the "*" sentinel (unknown models, blocked).
+    """
     with _CLEANUP_LATCH_LOCK:
-        return sorted(_CLEANUP_UNCERTAIN)
+        memory = set(_CLEANUP_UNCERTAIN)
+    persistent, _corrupt = _read_persistent_latch()
+    return sorted(memory | persistent)
+
+
+def latch_file_status() -> dict:
+    """Diagnostics for the persistent latch record (CLI + router status)."""
+    with _CLEANUP_LATCH_LOCK:
+        memory = set(_CLEANUP_UNCERTAIN)
+    persistent, corrupt = _read_persistent_latch()
+    return {
+        "file": str(_latch_file()),
+        "corrupt": corrupt,
+        "persistent_models": sorted(persistent),
+        "memory_models": sorted(memory),
+        "latched_models": sorted(memory | persistent),
+    }
 
 
 def verify_latched_worker_stopped(model_path: Path, *, host: str = "127.0.0.1",
@@ -272,12 +392,108 @@ def clear_cleanup_latch(model_path: Path | None = None) -> None:
 
     Operator action only: call this after verifying the worker process has
     actually stopped. This never signals or kills any process itself.
+    Clears both the in-process latch and the persistent record. If the
+    persistent record is corrupt it is left untouched for inspection
+    (the sentinel keeps failing closed; see the ``reset-corrupt`` CLI).
     """
     with _CLEANUP_LATCH_LOCK:
         if model_path is None:
             _CLEANUP_UNCERTAIN.clear()
         else:
             _CLEANUP_UNCERTAIN.discard(_latch_key(model_path))
+        memory = set(_CLEANUP_UNCERTAIN)
+    persistent, corrupt = _read_persistent_latch()
+    if corrupt:
+        logger.warning("gear05: latch file corrupt; clear left it untouched for inspection")
+        return
+    remaining = set() if model_path is None else (persistent - {_latch_key(model_path)})
+    _write_persistent_latch(remaining | memory)
+
+
+# ---------------------------------------------------------------------------
+# Operator CLI: python -m celina_pkg gear05-latch status|check|recover|reset-corrupt
+#
+# Operates on the persistent latch record, so it works from a separate
+# process while the daemon keeps running (the daemon re-reads the file
+# on every latch check). It never signals any process. There is
+# deliberately NO raw "clear" subcommand: clearing requires the same
+# verified-stopped assertion + fresh port-silence check as
+# recover_latched_worker().
+# ---------------------------------------------------------------------------
+
+def main(argv: list[str] | None = None) -> int:
+    """Gear 0.5 cleanup-latch operator CLI. Returns a process exit code."""
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        prog="gear05-latch",
+        description=(
+            "Inspect/recover Gear 0.5 cleanup latches. Never signals any "
+            "process; recover requires --verified-stopped plus a fresh "
+            "port-silence check."
+        ),
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("status", help="print latch state as JSON (exit 0 clean, 1 latched, 2 corrupt)")
+    check_p = sub.add_parser("check", help="port-silence check only; mutates nothing")
+    check_p.add_argument("model", help="latched model path")
+    check_p.add_argument("--host", default="127.0.0.1")
+    check_p.add_argument("--port", type=int, default=8081)
+    recover_p = sub.add_parser("recover", help="clear one latch after verified shutdown")
+    recover_p.add_argument("model", help="latched model path")
+    recover_p.add_argument("--verified-stopped", action="store_true",
+                           help="assert you stopped the worker and confirmed its identity")
+    recover_p.add_argument("--host", default="127.0.0.1")
+    recover_p.add_argument("--port", type=int, default=8081)
+    reset_p = sub.add_parser("reset-corrupt",
+                             help="quarantine a corrupt latch file (kept as .corrupt-* backup)")
+    reset_p.add_argument("--verified-inspection", action="store_true",
+                         help="assert you inspected the corrupt latch file")
+    args = parser.parse_args(argv)
+
+    if args.command == "status":
+        status = latch_file_status()
+        print(json.dumps(status, indent=2, sort_keys=True))
+        if status["corrupt"]:
+            return 2
+        return 1 if status["latched_models"] else 0
+
+    if args.command == "check":
+        result = verify_latched_worker_stopped(Path(args.model), host=args.host, port=args.port)
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return 0 if result["stopped"] else 1
+
+    if args.command == "recover":
+        if not args.verified_stopped:
+            print("refusing: pass --verified-stopped after stopping the worker "
+                  "yourself and confirming which worker you stopped", file=sys.stderr)
+            return 2
+        try:
+            result = recover_latched_worker(
+                Path(args.model), verified_stopped=True, host=args.host, port=args.port)
+        except RuntimeError as exc:
+            print(f"refusing: {exc}", file=sys.stderr)
+            return 1
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return 0
+
+    if args.command == "reset-corrupt":
+        if not args.verified_inspection:
+            print("refusing: pass --verified-inspection after inspecting the "
+                  "corrupt latch file", file=sys.stderr)
+            return 2
+        _models, corrupt = _read_persistent_latch()
+        path = _latch_file()
+        if not corrupt:
+            print(f"refusing: latch file is not corrupt ({path})", file=sys.stderr)
+            return 1
+        backup = path.with_name(f"{path.name}.corrupt-{int(time.time())}")
+        path.replace(backup)
+        print(json.dumps({"reset": True, "backup": str(backup)}, indent=2, sort_keys=True))
+        return 0
+
+    parser.error(f"unknown command {args.command!r}")  # unreachable: required=True
+    return 2
 
 
 # ---------------------------------------------------------------------------
@@ -783,6 +999,7 @@ __all__ = [
     "cleanup",
     "cleanup_uncertain_models",
     "clear_cleanup_latch",
+    "latch_file_status",
     "recover_latched_worker",
     "verify_latched_worker_stopped",
     "execute_short",

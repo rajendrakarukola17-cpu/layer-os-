@@ -38,6 +38,10 @@ if __name__ == "__main__":
         from .tail import main as tail_main
 
         tail_main(sys.argv[2:])
+    elif len(sys.argv) > 1 and sys.argv[1] == "gear05-latch":
+        from .gear05 import main as latch_main
+
+        raise SystemExit(latch_main(sys.argv[2:]))
     else:
         from .router import main
 

@@ -4888,6 +4888,10 @@ def gear05_status() -> dict[str, Any]:
     this never signals or clears anything itself.
     """
     latched = _gear05.cleanup_uncertain_models()
+    try:
+        latch_info = _gear05.latch_file_status()
+    except Exception:  # diagnostics must never break a reply
+        latch_info = {"file": None, "corrupt": True}
     return {
         "workers": _gear05.backend_status(),
         "voice": _agent3_voice.select_backends().summary(),
@@ -4895,6 +4899,8 @@ def gear05_status() -> dict[str, Any]:
         "shapes": sorted(_gear05.GEAR05_TASK_SHAPES),
         "cleanup_latched": bool(latched),
         "cleanup_uncertain_models": latched,
+        "latch_file": latch_info["file"],
+        "latch_file_corrupt": latch_info["corrupt"],
     }
 
 
