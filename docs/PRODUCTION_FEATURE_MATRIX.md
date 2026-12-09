@@ -36,6 +36,52 @@ availability, and NOT VERIFIED are recorded separately.
 | n8n MCP unit | OPTIONAL / EXPERIMENTAL | `system/systemd/celina-mcp-n8n.service` (default-off per earlier review) | Off (to re-verify on candidate) | Uses unversioned `npx -y n8n` — supply-chain risk flagged | Source trace (earlier review) | Pin/version the command or keep disabled; independent review |
 | Models (all shipped/enabled artifacts) | CORE dependency / BLOCKED | `models/pins.proposed.json` (32 BLOCKED, null SHA-256, unverified licenses); `populate_models.sh` | Nothing may be downloaded/enabled from the proposed manifest | Fail-closed expectation; presence of a file ≠ verified healthy model | Manifest inspection only | Trusted source + digest + license per artifact (G07), then real load/inference evidence |
 
+## Installer stages (Tier A baseline) — v2 audit (2026-12-09)
+
+Orchestration (`macubuntu/install.sh`): stages run in glob order from
+`stages/*.sh`; `--from/--only/--skip` select by prefix/name;
+`PROFILE` defaults to `default-8gb` (`macos-only`/`power-user` also
+accepted); `DRY_RUN=1` is exported to stages; **Stage 00 failure always
+hard-aborts**; every other stage failure continues when
+`CONTINUE_ON_ERROR=true` (the default) and the pipeline exits 1 at the
+end listing failed stages with a `--only <nums>` retry hint, or aborts
+immediately under `--fail-fast`. Per-toggle defaults live in each stage
+and `core/common.sh` `init_defaults` — only the orchestration defaults
+above were traced in this pass; individual toggle defaults are
+**NOT VERIFIED** here. Runtime availability for every stage remains
+NOT VERIFIED (no clean-install evidence on a candidate).
+
+| Stage | Purpose (from stage header) | Notable toggles | Failure behavior |
+|---|---|---|---|
+| `00-preflight.sh` | Pre-flight introspection & safety gates | `MACUBUNTU_SKIP_GATES` (logged override) | **Hard abort on any failure**, even under `--continue-on-error`; also serves `--locale` audit mode |
+| `10-base-deps.sh` | Base dependencies, Flathub, extension CLI | `ENABLE_EXPERIMENTAL_UINPUT`, `ENABLE_SCREEN_RECORDER` | Continue-on-error default; exit 1 at end |
+| `20-appearance.sh` | macOS appearance (theme/fonts/blur) | `DISABLE_PER_FRAME_BLUR`, `ENABLE_HIDPI_FONTS`, `ENABLE_SAFARI_FIREFOX`, … | Continue-on-error default |
+| `25-desktop-dock.sh` | Desktop extensions, floating dock | `ENABLE_CLIPBOARD_HISTORY`, `ENABLE_DYNAMIC_ISLAND_EXT`, `ENABLE_DESKTOP_ICONS`, … | Continue-on-error default |
+| `30-input-typography.sh` | Input physics & typography | `ENABLE_EXPERIMENTAL_UINPUT` (experimental gate), `ENABLE_WAYLAND_TEXT_INJECTION` | Continue-on-error default |
+| `32-low-latency-kernel.sh` | Low-latency kernel (XanMod/Liquorix) | `ENABLE_LOW_LATENCY_KERNEL`, `ENABLE_SCHED_EXT` | Continue-on-error default; kernel/bootloader-class change — reboot implications NOT VERIFIED |
+| `33-preload.sh` | Predictive app preloading | `ENABLE_PRELOAD`, `SKIP_PRELOAD` (incl. known NVMe-transport skip) | Continue-on-error default |
+| `34-snap-removal.sh` | Replace snaps with native packages | `ENABLE_SNAP_REMOVAL` | Continue-on-error default; destructive-class stage — dry-run tests only |
+| `35-memory-zram.sh` | ZRAM swap & VM sysctl tuning | Many (zram, MGLRU, sched-ext, BBR, noatime, fstrim, …) | Continue-on-error default |
+| `40-continuity-audio.sh` | Continuity & audio hub | `ENABLE_AIRPLAY_VIDEO`/`ENABLE_ANDROID_MIRROR` (default-off per registry), syncthing, universal-control, … | Continue-on-error default |
+| `45-apps-backups-search.sh` | Launcher/Finder tools, backups | `ENABLE_BTRFS_SNAPPER`, `ENABLE_KEEPASSXC`, `ENABLE_DISTROBOX`, … | Continue-on-error default |
+| `46-browser-tuning.sh` | Firefox performance tuning | `ENABLE_FIREFOX_TUNING`, `ENABLE_CHROME_OZONE_WAYLAND` | Continue-on-error default |
+| `49-cpu-mitigations-off.sh` | Disable Spectre/Meltdown mitigations for speed | `ENABLE_CPU_MITIGATIONS_OFF` | Continue-on-error default; security-relevant opt-in — reversal/reboot semantics NOT VERIFIED |
+| `50-power.sh` | Power management, battery charge limits | `ENABLE_BATTERY_CHARGE_LIMIT`, `ENABLE_SAFE_SLEEP`, `ENABLE_S0IX_SLEEP`, … | Continue-on-error default |
+| `55-security-biometrics.sh` | Hardware security, TPM 2.0 advisory | `ENABLE_BIOMETRICS`, `ENABLE_DNS_FILTER`, `ENABLE_PARENTAL_CONTROLS` | Continue-on-error default |
+| `60-extras.sh` | Extras (tiling, flameshot, screen recorder) | `ENABLE_TILING`, `ENABLE_FLAMESHOT`, `ENABLE_MACOS_CMD_KEYS`, … | Continue-on-error default; **stage file itself does not reference `DRY_RUN`** — per-stage dry-run safety NOT VERIFIED (pipeline-level dry-run tests pass because helpers in `core/common.sh` gate most effects) |
+| `61-recovery-polish.sh` | Recovery & polish (timeshift, btrfs-only) | `ENABLE_TIMESNAP`, `ENABLE_BTRFS_SNAPPER`, `ENABLE_SELF_HEAL` | Continue-on-error default |
+| `70-feature-celina.sh` | Built-in Celina AI feature | `ENABLE_CELINA`, `ENABLE_VOICE_PIPELINE_UPGRADE` | Continue-on-error default; see Celina rows above for runtime evidence |
+| `99-verify.sh` | Strict post-install security/OS verification | Mirrors the `ENABLE_*` toggles it verifies | Failure surfaces in pipeline summary/exit 1 under default policy |
+
+Evidence: header/toggle trace of all 19 stage files plus
+`install.sh` orchestration (2026-12-09); existing fixture suites
+(dry-run zero-side-effects, installer journal, ops safety — Linux
+whole-suite runs). Guard: `test_phase1_stage_matrix.py` fails if a
+stage file exists that this matrix does not name. Next evidence:
+per-toggle defaults audit inside `init_defaults`, clean-install and
+interrupted-run VM evidence per stage class (destructive stages
+34/49/32 first), and Stage 60 dry-run verification.
+
 ## How to maintain this matrix
 
 - Update a row only with traced entry-point/config changes or new evidence;
