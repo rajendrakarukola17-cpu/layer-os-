@@ -58,7 +58,15 @@ inside acquisition blocks a concurrent `enter_review` from another
 process until acquisition completes). Remaining before production
 use: root reconciliation with the real installer root, launcher
 shared-lock interaction during controlled restart, and wiring
-approval. **Update (2026-12-09):** root reconciliation is implemented
+approval. **Controller-death update (2026-12-09):** killing the
+controller process mid-maintenance and mid-acquisition (real
+subprocesses, SIGKILL) is covered: OS flock release frees both real
+locks, a new controller recovers fail-closed to REVIEW via
+`recover_controller` (live pid blocks recovery/takeover), and a fresh
+gate-serialized publish then succeeds under the new controller. Note
+the admission flock itself blocks gate construction/refresh while a
+holder is paused inside acquisition — callers must not construct a
+gate mid-acquisition from another process expecting a snapshot. **Update (2026-12-09):** root reconciliation is implemented
 in the prototype — `SharedAdmissionGate(..., expected_install_root=...)`
 refuses construction unless the gate root resolves to the same
 existing absolute non-symlink directory the installer uses (mismatch,

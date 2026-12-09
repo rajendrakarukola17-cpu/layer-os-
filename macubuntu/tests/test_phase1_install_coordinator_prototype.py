@@ -656,6 +656,129 @@ def test_crash_matrix_subprocess_kill_points(prepare_fixture, tmp_path, point, e
         assert (live / "celina-voice.service").read_text() == "[Service]\nExecStart=v2\n"
 
 
+MAINT_HOLDER = """
+import os, time
+from pathlib import Path
+from celina_pkg.admission_gate_xproc import SharedAdmissionGate
+gate = SharedAdmissionGate(Path(os.environ["GATE_ROOT"]), boot_id=os.environ["BOOT_ID"])
+gate.claim_controller("maint-1")
+gate.begin_close("maint-1")
+assert gate.acquire_exclusion("maint-1") is True
+with gate.maintenance_exclusion("maint-1"):
+    Path(os.environ["READY_FILE"]).write_text("holding")
+    while True:
+        time.sleep(0.05)
+"""
+
+ACQ_HOLDER = """
+import os, time
+from contextlib import contextmanager
+from pathlib import Path
+from celina_pkg import admission_gate_xproc as axmod
+from celina_pkg import release_switch
+
+real_install_lock = release_switch._install_lock
+
+@contextmanager
+def pausing_install_lock(root):
+    Path(os.environ["INGAP_FILE"]).write_text("in-gap")
+    while True:
+        time.sleep(0.05)
+    yield  # pragma: no cover
+
+release_switch._install_lock = pausing_install_lock
+gate = axmod.SharedAdmissionGate(Path(os.environ["GATE_ROOT"]), boot_id=os.environ["BOOT_ID"])
+gate.claim_controller("maint-1")
+gate.begin_close("maint-1")
+assert gate.acquire_exclusion("maint-1") is True
+with gate.maintenance_exclusion("maint-1"):
+    pass
+"""
+
+
+def test_controller_killed_during_maintenance_recovers_and_republishes(prepare_fixture, tmp_path):
+    from celina_pkg import admission_gate_xproc as ax
+
+    root, source, python, _log = prepare_fixture
+    _prepare(root, source, python, "old")
+    release_switch.activate(root, "old")
+    _prepare(root, source, python, "new")
+    env = {**os.environ,
+           "PYTHONPATH": str(Path(coord.__file__).resolve().parents[1]),
+           "GATE_ROOT": str(root), "BOOT_ID": BOOT,
+           "READY_FILE": str(tmp_path / "maint-ready")}
+    holder = subprocess.Popen([sys.executable, "-c", MAINT_HOLDER], env=env,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        _wait_for_file(tmp_path / "maint-ready")
+        gate = ax.SharedAdmissionGate(root, boot_id=BOOT)
+        assert gate.refresh() == ax.EXCLUSION
+        with pytest.raises(ax.WrongController):
+            gate.claim_controller("maint-2")
+        # Both real locks are held by the dying controller right now.
+        fd = os.open(root / ".install.lock", os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        finally:
+            os.close(fd)
+        holder.kill()
+        holder.wait(timeout=15)
+        # OS released the flocks with the process; gate recovers fail-closed.
+        gate.recover_controller("maint-2")
+        assert gate.state == ax.REVIEW
+        gate.verify_and_reopen("maint-2", verified=True)
+        assert gate.state == ax.OPEN
+        # A fresh publisher under the new controller succeeds end to end.
+        gate.begin_close("maint-2")
+        assert gate.acquire_exclusion("maint-2") is True
+        journal = coord.publish(root, "new", txid="tx-after-crash", boot_id=BOOT,
+                                gate=gate, controller_id="maint-2")
+        assert journal["phase"] == "committed"
+        assert _current_name(root) == "new"
+    finally:
+        if holder.poll() is None:
+            holder.kill()
+            holder.wait(timeout=10)
+
+
+def test_controller_killed_during_acquisition_releases_everything(prepare_fixture, tmp_path):
+    from celina_pkg import admission_gate_xproc as ax
+
+    root, source, python, _log = prepare_fixture
+    _prepare(root, source, python, "new")
+    env = {**os.environ,
+           "PYTHONPATH": str(Path(coord.__file__).resolve().parents[1]),
+           "GATE_ROOT": str(root), "BOOT_ID": BOOT,
+           "INGAP_FILE": str(tmp_path / "ingap")}
+    gate = ax.SharedAdmissionGate(root, boot_id=BOOT)  # before holder grabs the admission lock
+    holder = subprocess.Popen([sys.executable, "-c", ACQ_HOLDER], env=env,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        _wait_for_file(tmp_path / "ingap")
+        # Holder is paused inside acquisition holding the admission lock:
+        # read the record directly (any gate op would block on that flock).
+        import json as _json
+
+        assert _json.loads((root / "record.json").read_text(encoding="utf-8"))["state"] == "exclusion"
+        # Paused before the real install lock: nothing taken yet.
+        fd = os.open(root / ".install.lock", os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)  # free: must succeed
+        finally:
+            os.close(fd)
+        holder.kill()
+        holder.wait(timeout=15)
+        gate.recover_controller("maint-2")
+        assert gate.state == ax.REVIEW
+        gate.verify_and_reopen("maint-2", verified=True)
+        assert gate.state == ax.OPEN
+    finally:
+        if holder.poll() is None:
+            holder.kill()
+            holder.wait(timeout=10)
+
+
 def test_publish_refuses_incomplete_generation(prepare_fixture):
     root, source, python, _log = prepare_fixture
     with pytest.raises(Exception):
