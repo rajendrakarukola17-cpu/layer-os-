@@ -274,8 +274,10 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
    Still required: production key custody/delivery, in-place restore/
    migration protocol + disposable-dataset rehearsals of it, WAL/SHM +
    cross-file consistency (signed snapshot *sets* with referential
-   link checks now detect drift; coordinated point-in-time capture
-   across stores still does not exist).
+   link checks now detect drift, and capture can run under admission
+   exclusion with cooperating writers refused during capture;
+   coordinated point-in-time capture across stores — incl.
+   non-cooperating writers — still does not exist).
 6. **Security/supply chain (Workstream E, G06–G07):** keep broker/approval
    fail-closed; `models/pins.proposed.json` (32 BLOCKED, null hashes) still
    needs trusted provenance before any download/use. Independent review
@@ -330,6 +332,7 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
 | 2026-12-09 | (this series) | HMAC-signed snapshot manifests: caller-held key file (16–1024 bytes, POSIX mode-checked, never stored with snapshot), tampered snapshot/manifest/wrong-key all fail verification, separate-process verify | Linux storage cluster **248 passed** (incl. manifest tests + POSIX world-readable-key refusal) |
 | 2026-12-09 | (this series) | Sandbox restore rehearsal (`restore_snapshot_to_sandbox`): verified signed snapshot copied to separate sandbox (existing-destination refusal), restored copy re-validated, live store byte-identical; in-place restore still disabled | Linux storage cluster **251 passed** |
 | 2026-12-09 | (this series) | Signed multi-store snapshot sets: per-store manifests + declared cross-store probe references, build-time inconsistency refusal, verify-time link re-checks (valid-signature drift detected), tampered member/wrong-key failures | Linux storage cluster **255 passed** |
+| 2026-12-09 | (this series) | Gate-bound snapshot capture (`capture_snapshot_set`): live snapshots + set signing only inside `maintenance_exclusion`; pausing-holder subprocess proves cooperating writers refused during capture; wrong-state/wrong-controller refused before any snapshot | Linux storage cluster **258 passed**; Windows manifest tests 13 passed/4 skipped (POSIX-only gate tests) |
 
 Working-tree SHA-256 at last update (not a candidate): `gear05.py`
 `9bcdd7745a977c828d9657d225f2a51aa31fc75f7341dc20bb7d4cfcd5da8c62`,

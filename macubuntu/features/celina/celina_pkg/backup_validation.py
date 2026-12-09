@@ -33,6 +33,13 @@ to-store), refusing inconsistent sets at build time;
 every link against current snapshot files — catching a validly-signed
 but referentially drifted combination (e.g. traces snapshotted after
 newer tasks than the tasks snapshot contains).
+``capture_snapshot_set`` ties capture to the admission gate: live
+databases are snapshotted and signed only inside
+``maintenance_exclusion`` (real install+writer flocks held), so
+cooperating writers are refused for the whole capture window.
+Non-cooperating writers are unaffected by the gate — capture does not
+make snapshots point-in-time across stores unless every writer is
+enrolled and drained.
 """
 
 from __future__ import annotations
@@ -389,10 +396,43 @@ def verify_snapshot_set(manifest: dict, key_path: Path, *,
     return result
 
 
+def capture_snapshot_set(gate, controller_id: str, live_databases: dict[str, Path],
+                         snapshot_dir: Path, key_path: Path, *,
+                         set_name: str, links=(), probe_table: str = "probe") -> dict:
+    """Snapshot live databases and sign the set under admission exclusion.
+
+    ``gate`` is a ``SharedAdmissionGate`` rooted at the install root;
+    capture runs inside ``gate.maintenance_exclusion(controller_id)``
+    (which enforces EXCLUSION state and controller identity and holds
+    the real install+writer flocks), so cooperating writers are
+    refused (``WriterGateBusy`` / ``AdmissionClosed``) for the whole
+    capture. Each store name must equal its live file's basename;
+    snapshots land in ``snapshot_dir/<basename>`` (existing files are
+    refused by ``snapshot_database``). Non-cooperating writers can
+    still mutate sources between per-store snapshots — the signed
+    link check detects resulting drift after the fact; it does not
+    make capture atomic point-in-time.
+    """
+    snapshot_dir = Path(snapshot_dir)
+    with gate.maintenance_exclusion(controller_id):
+        snapshots: dict[str, Path] = {}
+        for store, live_path in live_databases.items():
+            live_path = Path(live_path)
+            if store != live_path.name:
+                raise BackupValidationError(
+                    f"store name must equal live database basename: {store!r} != {live_path.name!r}")
+            dest = snapshot_dir / live_path.name
+            snapshot_database(live_path, dest)
+            snapshots[store] = dest
+        return build_snapshot_set(snapshots, key_path, set_name=set_name,
+                                  links=links, probe_table=probe_table)
+
+
 __all__ = [
     "BackupValidationError",
     "build_signed_manifest",
     "build_snapshot_set",
+    "capture_snapshot_set",
     "restore_snapshot_to_sandbox",
     "snapshot_database",
     "validate_snapshot",
