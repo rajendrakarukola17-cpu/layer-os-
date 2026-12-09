@@ -58,6 +58,8 @@ import time
 from contextlib import closing
 from pathlib import Path
 
+from .sqlite_utils import init_production_db
+
 
 class BackupValidationError(RuntimeError):
     """Snapshot/validation refusal (fail closed)."""
@@ -92,8 +94,13 @@ def snapshot_database(src: Path, dest: Path) -> str:
 
     try:
         with closing(sqlite3.connect(src.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.05)) as src_conn:
-            with closing(sqlite3.connect(str(dest), timeout=0.05)) as dst_conn:
+            # Destination goes through the shared helper (no raw writable
+            # connects); journal mode is converted back to DELETE below so
+            # the snapshot stays a single rollback-journal evidence file
+            # with no -wal/-shm sidecars outliving the hashed artifact.
+            with closing(init_production_db(dest, timeout=0.05)) as dst_conn:
                 src_conn.backup(dst_conn, pages=128, progress=progress, sleep=0.05)
+                dst_conn.execute("PRAGMA journal_mode=DELETE;")
     except (OSError, sqlite3.Error, TimeoutError) as exc:
         raise BackupValidationError(f"snapshot failed for {src.name}: {exc}") from exc
     return _sha256_file(dest)

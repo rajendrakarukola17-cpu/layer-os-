@@ -67,6 +67,7 @@ import time
 from pathlib import Path
 
 from . import release_switch
+from .sqlite_utils import init_production_db
 
 _FORMAT = "celina.install-tx.prototype.v1"
 _PHASES = {"prepared", "publishing", "committed", "rolled_back"}
@@ -228,8 +229,11 @@ def _wal_safe_backup(src: Path, dest: Path) -> None:
             raise TimeoutError(f"SQLite snapshot timed out for {src.name}")
 
     with closing(sqlite3.connect(src.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.05)) as src_conn:
-        with closing(sqlite3.connect(str(dest), timeout=0.05)) as dst_conn:
+        # Destination via the shared helper; convert back to DELETE so the
+        # evidence snapshot is a single rollback-journal file (no sidecars).
+        with closing(init_production_db(dest, timeout=0.05)) as dst_conn:
             src_conn.backup(dst_conn, pages=128, progress=progress, sleep=0.05)
+            dst_conn.execute("PRAGMA journal_mode=DELETE;")
 
 
 def _snapshot_data(root: Path, txid: str, data_dir: Path,

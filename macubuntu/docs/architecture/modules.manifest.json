@@ -4,9 +4,9 @@
   "package": "celina_pkg",
   "root": "features/celina/celina_pkg",
   "counts": {
-    "total": 292,
+    "total": 296,
     "core": 38,
-    "optional": 136,
+    "optional": 140,
     "experimental": 118
   },
   "core_roots": [
@@ -31,9 +31,17 @@
   "modules": {
     "celina_pkg": {
       "class": "core",
-      "inbound": 105
+      "inbound": 107
     },
     "celina_pkg.__main__": {
+      "class": "optional",
+      "inbound": 0
+    },
+    "celina_pkg.admission_gate": {
+      "class": "optional",
+      "inbound": 1
+    },
+    "celina_pkg.admission_gate_xproc": {
       "class": "optional",
       "inbound": 0
     },
@@ -124,6 +132,10 @@
     "celina_pkg.autonomy.supervisor": {
       "class": "experimental",
       "inbound": 2
+    },
+    "celina_pkg.backup_validation": {
+      "class": "optional",
+      "inbound": 0
     },
     "celina_pkg.biometric_anim": {
       "class": "optional",
@@ -315,7 +327,7 @@
     },
     "celina_pkg.gear05": {
       "class": "core",
-      "inbound": 4
+      "inbound": 5
     },
     "celina_pkg.gear0_5_1_mirage": {
       "class": "experimental",
@@ -446,6 +458,10 @@
       "inbound": 2
     },
     "celina_pkg.inference_adaptive": {
+      "class": "optional",
+      "inbound": 0
+    },
+    "celina_pkg.install_coordinator": {
       "class": "optional",
       "inbound": 0
     },
@@ -1071,7 +1087,7 @@
     },
     "celina_pkg.sqlite_utils": {
       "class": "core",
-      "inbound": 11
+      "inbound": 13
     },
     "celina_pkg.state_ops": {
       "class": "optional",

@@ -7,7 +7,7 @@
 
 ## Why this file exists
 
-`celina_pkg` is 292 modules. Nothing said which of them the
+`celina_pkg` is 296 modules. Nothing said which of them the
 daemon actually needs. Without that, an experimental subsystem can become a
 hard dependency of startup and no test notices.
 
@@ -17,7 +17,7 @@ hard dependency of startup and no test notices.
 | --- | --- | --- |
 | core | 38 | reachable from a daemon entry point without
  passing through an experimental module |
-| optional | 136 | only reachable from a feature entry point;
+| optional | 140 | only reachable from a feature entry point;
  safe to be absent |
 | experimental | 118 | default-off subsystem |
 
@@ -37,12 +37,12 @@ Ordered by inbound imports (how much of the package depends on them).
 
 | Module | Inbound |
 | --- | --- |
-| `celina_pkg` | 105 |
-| `celina_pkg.sqlite_utils` | 11 |
+| `celina_pkg` | 107 |
+| `celina_pkg.sqlite_utils` | 13 |
 | `celina_pkg.approval` | 9 |
 | `celina_pkg.connectors.base` | 7 |
+| `celina_pkg.gear05` | 5 |
 | `celina_pkg.model_integrity` | 5 |
-| `celina_pkg.gear05` | 4 |
 | `celina_pkg.model_selector` | 4 |
 | `celina_pkg.world_model` | 3 |
 | `celina_pkg.harness` | 2 |
@@ -223,6 +223,7 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.main_brain` (inbound 2)
 - `celina_pkg.shortcuts.engine` (inbound 2)
 - `celina_pkg.tools.system` (inbound 2)
+- `celina_pkg.admission_gate` (inbound 1)
 - `celina_pkg.approval_coordinator` (inbound 1)
 - `celina_pkg.command_runner` (inbound 1)
 - `celina_pkg.download_models` (inbound 1)
@@ -243,6 +244,7 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.voice` (inbound 1)
 - `celina_pkg.web_scraper` (inbound 1)
 - `celina_pkg.__main__` (inbound 0)
+- `celina_pkg.admission_gate_xproc` (inbound 0)
 - `celina_pkg.api_actuators` (inbound 0)
 - `celina_pkg.app_intents` (inbound 0)
 - `celina_pkg.approval_broker_daemon` (inbound 0)
@@ -250,6 +252,7 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.approval_review` (inbound 0)
 - `celina_pkg.approval_worker` (inbound 0)
 - `celina_pkg.artifact_studio` (inbound 0)
+- `celina_pkg.backup_validation` (inbound 0)
 - `celina_pkg.biometric_anim` (inbound 0)
 - `celina_pkg.bitemporal_kg` (inbound 0)
 - `celina_pkg.brain_harness` (inbound 0)
@@ -284,6 +287,7 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.graph_store` (inbound 0)
 - `celina_pkg.guardrails` (inbound 0)
 - `celina_pkg.inference_adaptive` (inbound 0)
+- `celina_pkg.install_coordinator` (inbound 0)
 - `celina_pkg.ios_ancs` (inbound 0)
 - `celina_pkg.island_ui` (inbound 0)
 - `celina_pkg.keychain_login` (inbound 0)
