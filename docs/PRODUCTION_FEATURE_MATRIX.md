@@ -53,7 +53,7 @@ NOT VERIFIED (no clean-install evidence on a candidate).
 
 | Stage | Purpose (from stage header) | Notable toggles | Failure behavior |
 |---|---|---|---|
-| `00-preflight.sh` | Pre-flight introspection & safety gates | `MACUBUNTU_SKIP_GATES` (logged override) | **Hard abort on any failure**, even under `--continue-on-error`; also serves `--locale` audit mode |
+| `00-preflight.sh` | Pre-flight introspection & safety gates | `MACUBUNTU_SKIP_GATES` (logged override) | **Hard abort on any failure**, even under `--continue-on-error`; also serves `--locale` audit mode. **Fixture-verified** (`test_phase1_stages_00_99_gates_verify.py`): gates run before `init_runtime_state` (read-only probes only); forced ARCH failure exits 1 before the section/parity/probe blocks with zero mutations; all-gates-skipped pass run shows every override announced on stderr and the real 7-way parity gate passing; fake Python 3.11 fails the PYTHON gate exit 1, and `PYTHON` in `MACUBUNTU_SKIP_GATES` is a logged override that continues |
 | `10-base-deps.sh` | Base dependencies, Flathub, extension CLI | `ENABLE_EXPERIMENTAL_UINPUT`, `ENABLE_SCREEN_RECORDER` | Continue-on-error default; exit 1 at end. **Dry-run verified** (`test_phase1_stages_10_20_25_dryrun.py`): apt/flatpak/pipx all echo-only, zero stubs fire, HOME unchanged |
 | `20-appearance.sh` | macOS appearance (theme/fonts/blur) | `DISABLE_PER_FRAME_BLUR`, `ENABLE_HIDPI_FONTS`, `ENABLE_SAFARI_FIREFOX`, … | Continue-on-error default. **Dry-run verified**: pinned-repo clones, theme installs, island copy, HiDPI branch all echo-only with zero stubs firing and HOME unchanged (incl. opt-in HiDPI run) |
 | `25-desktop-dock.sh` | Desktop extensions, floating dock | `ENABLE_CLIPBOARD_HISTORY`, `ENABLE_DYNAMIC_ISLAND_EXT`, `ENABLE_DESKTOP_ICONS`, … | Continue-on-error default. **Dry-run verified**: extension installs, all `gset` settings, shortcuts, EasyEffects branch echo-only, zero stubs fire, HOME unchanged. Includes a fix: fractional-scaling branch previously ran a real `gsettings get` under dry-run via command substitution — now echo-only |
@@ -71,7 +71,7 @@ NOT VERIFIED (no clean-install evidence on a candidate).
 | `60-extras.sh` | Extras (tiling, flameshot, screen recorder) | `ENABLE_TILING`, `ENABLE_FLAMESHOT`, `ENABLE_MACOS_CMD_KEYS`, … | Continue-on-error default; stage file delegates every mutation to dry-run-aware `common.sh` helpers — **verified**: fixture dry-run with all toggles on fires no stubbed mutating command and leaves HOME byte-identical (`test_phase1_stage60_dryrun.py`) |
 | `61-recovery-polish.sh` | Recovery & polish (timeshift, btrfs-only) | `ENABLE_TIMESNAP`, `ENABLE_BTRFS_SNAPPER`, `ENABLE_SELF_HEAL` | Continue-on-error default. **Dry-run verified**: timeshift opt-in skips on non-btrfs root (rsync mode intentionally never enabled) and yields to Snapper when both on; Snapper verification warn-only off-btrfs; sysext status read-only; self-heal opt-in echoes; final polish (fc-cache/desktop-db/ldconfig) proven unreachable under dry-run; zero stubs fire |
 | `70-feature-celina.sh` | Built-in Celina AI feature | `ENABLE_CELINA`, `ENABLE_VOICE_PIPELINE_UPGRADE` | Continue-on-error default; see Celina rows above for runtime evidence |
-| `99-verify.sh` | Strict post-install security/OS verification | Mirrors the `ENABLE_*` toggles it verifies | Failure surfaces in pipeline summary/exit 1 under default policy |
+| `99-verify.sh` | Strict post-install security/OS verification | Mirrors the `ENABLE_*` toggles it verifies | Failure surfaces in pipeline summary/exit 1 under default policy. **Fixture-verified** (non-dry never run in tests): read-only probes only (command/service/file/permission checks, sysctl reads, python unit blocks, /tmp .mubundle self-test); under dry-run it echoes the state.json would-write, suppresses the failure banner, and exits 0 with `[DRY-RUN PREVIEW COMPLETE]` even with required components missing; nonzero exit + `VERIFICATION FAILED` banner exist only in non-dry mode |
 
 Evidence: header/toggle trace of all 19 stage files plus
 `install.sh` orchestration (2026-12-09); existing fixture suites
@@ -80,8 +80,9 @@ whole-suite runs). Guard: `test_phase1_stage_matrix.py` fails if a
 stage file exists that this matrix does not name. Next evidence:
 per-toggle defaults audit inside `init_defaults` (now done, below),
 clean-install and interrupted-run VM evidence per stage class
-(dry-run paths for stages 32/34/49/60 are now fixture-verified, see
-their rows; real kernel/bootloader effects remain VM-only).
+(dry-run paths for stages 00/10/20/25/30/32/33/34/35/40/45/46/49/50/55/60/61/99
+are fixture-verified, see their rows; Stage 70 is covered by its own suites; real
+kernel/bootloader/hardware effects remain VM-only).
 
 ### Toggle defaults (traced 2026-12-09, machine-checked)
 
