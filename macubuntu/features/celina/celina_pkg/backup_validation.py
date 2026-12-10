@@ -52,6 +52,7 @@ import hashlib
 import hmac
 import json
 import os
+import secrets
 import sqlite3
 import stat
 import time
@@ -167,6 +168,45 @@ def _load_key(key_path: Path) -> bytes:
     return key
 
 
+def key_fingerprint(key: bytes) -> str:
+    """Stable public identifier for a signing key (SHA-256 of the key bytes).
+
+    Recorded as ``key_id`` (first 16 hex chars) in signed manifests so
+    operators can tell which key signed what — the prerequisite for
+    rotation/revocation (see PHASE1_KEY_CUSTODY.md). The fingerprint
+    reveals nothing usable about the key itself."""
+    return hashlib.sha256(key).hexdigest()
+
+
+def generate_key_file(key_path: Path, *, size: int = 32) -> Path:
+    """Generate a fresh random signing key file (create-exclusive).
+
+    Refuses to overwrite anything (rotation means a NEW path), refuses
+    symlinked targets, creates parents as needed, and on POSIX creates
+    the file 0600. Never derive keys via `echo` (trailing newline
+    silently becomes part of the key)."""
+    if not isinstance(size, int) or isinstance(size, bool) or not (16 <= size <= 1024):
+        raise BackupValidationError("signing key size must be an int in 16..1024 bytes")
+    path = Path(key_path)
+    if path.is_symlink() or path.exists():
+        raise BackupValidationError(f"refusing to overwrite key file: {path}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    key = secrets.token_bytes(size)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            fd = -1
+            handle.write(key)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except BaseException:
+        if fd >= 0:
+            os.close(fd)
+        path.unlink(missing_ok=True)
+        raise
+    return path
+
+
 def _signature(key: bytes, payload: dict) -> str:
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
     return hmac.new(key, canonical, hashlib.sha256).hexdigest()
@@ -190,6 +230,7 @@ def build_signed_manifest(snapshot_path: Path, key_path: Path, *, store_name: st
         raise BackupValidationError(f"refusing to sign invalid snapshot: {report}")
     manifest = {
         "format": _MANIFEST_FORMAT,
+        "key_id": key_fingerprint(key)[:16],
         "store": store_name,
         "snapshot_path": str(snapshot_path),
         "sha256": report["sha256"],
@@ -347,6 +388,7 @@ def build_snapshot_set(snapshots: dict[str, Path], key_path: Path, *,
         raise BackupValidationError(f"inconsistent snapshot set: {errors[0]}")
     payload = {
         "format": _SET_FORMAT,
+        "key_id": key_fingerprint(key)[:16],
         "set": set_name,
         "created_at": time.time(),
         "links": link_list,
@@ -505,6 +547,8 @@ __all__ = [
     "build_signed_manifest",
     "build_snapshot_set",
     "capture_snapshot_set",
+    "generate_key_file",
+    "key_fingerprint",
     "restore_snapshot_set_to_sandbox",
     "restore_snapshot_to_sandbox",
     "snapshot_database",

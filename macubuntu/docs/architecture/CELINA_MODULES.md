@@ -7,7 +7,7 @@
 
 ## Why this file exists
 
-`celina_pkg` is 296 modules. Nothing said which of them the
+`celina_pkg` is 297 modules. Nothing said which of them the
 daemon actually needs. Without that, an experimental subsystem can become a
 hard dependency of startup and no test notices.
 
@@ -17,7 +17,7 @@ hard dependency of startup and no test notices.
 | --- | --- | --- |
 | core | 38 | reachable from a daemon entry point without
  passing through an experimental module |
-| optional | 140 | only reachable from a feature entry point;
+| optional | 141 | only reachable from a feature entry point;
  safe to be absent |
 | experimental | 118 | default-off subsystem |
 
@@ -37,8 +37,8 @@ Ordered by inbound imports (how much of the package depends on them).
 
 | Module | Inbound |
 | --- | --- |
-| `celina_pkg` | 107 |
-| `celina_pkg.sqlite_utils` | 13 |
+| `celina_pkg` | 108 |
+| `celina_pkg.sqlite_utils` | 14 |
 | `celina_pkg.approval` | 9 |
 | `celina_pkg.connectors.base` | 7 |
 | `celina_pkg.gear05` | 5 |
@@ -292,6 +292,7 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.island_ui` (inbound 0)
 - `celina_pkg.keychain_login` (inbound 0)
 - `celina_pkg.kg_promoter` (inbound 0)
+- `celina_pkg.l1_retirement` (inbound 0)
 - `celina_pkg.libreoffice_uno` (inbound 0)
 - `celina_pkg.llm.lifecycle_router` (inbound 0)
 - `celina_pkg.llm.neural_backends` (inbound 0)
