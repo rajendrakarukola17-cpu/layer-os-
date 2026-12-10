@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from . import config
+from . import gear05
 from .model_integrity import ModelIntegrityError, verify_model_hash_strict as verify_model_hash
 
 # ---------------------------------------------------------------------------
@@ -158,6 +159,13 @@ class SmolLMRunner:
         if not self._available:
             return None, "smolLM not available (llama.cpp binary or GGUF model missing)"
 
+        model_path = Path(self._model_path)
+        if gear05._is_latched(model_path):
+            return None, (
+                "smolLM blocked: cleanup unconfirmed for model; verify the "
+                "worker stopped and clear the latch"
+            )
+
         cmd = [
             self._bin_path,
             "-m",
@@ -185,7 +193,10 @@ class SmolLMRunner:
                 stdin=subprocess.DEVNULL,
             )
         except subprocess.TimeoutExpired:
-            return None, f"smolLM timeout after {timeout_sec}s"
+            # A timeout leaves the child subprocess potentially resident:
+            # cleanup is uncertain, so fail closed and latch the model.
+            gear05._latch_cleanup_uncertain(model_path)
+            return None, f"smolLM timeout after {timeout_sec}s (cleanup uncertain, model latched)"
         except Exception as exc:
             return None, f"smolLM execution error: {exc}"
 
