@@ -56,3 +56,21 @@ And it must define: schema validation, ownership, integrity, compatibility/migra
 ## Recommendation (analysis only)
 
 Do not create `runtime_manifest.yaml` yet. First: (a) get G07 pinning approval for the gear05 workers + main brain + specialists that are actually referenced by loading code; (b) verify which filenames in `download_models.py`/`models.yaml`/`gear05.py`/`model_selector.py`/`model_router.py` resolve to the same artifacts; (c) then decide whether a single manifest replaces, or is generated from, the existing catalogs — with every production consumer (loading + health + download) wired to it. Until then, all model identity values are explicitly UNKNOWN/BLOCKED.
+
+## Migration / rollback plan (BD-6 analysis; not applied)
+
+**Do not create or wire `runtime_manifest.yaml` yet.** G07 pinning is BLOCKED (32/32 entries, null SHA-256, unverified licenses), so no trusted digest exists for any artifact. A manifest that refuses models without a trusted digest would make **every existing model path unavailable** at load:
+
+- specialist registry (`models.yaml` / `specialist_registry.py`): all 20 execution specialists + 3 main-brain tiers
+- gear05 workers (`gear05.py` WORKER_MODELS): qwen3.5-0.8b, botpsy-0.8b, smollm2-135m, lfm2.5-1.2b-thinking
+- download manifest (`download_models.py` MANIFEST): ~35 models, several UNVERIFIED
+- unified selector (`model_selector.py`): Whisper / Ollama / Edge0 / smolLM
+- model router (`model_router.py` MODEL_TIERS)
+
+**Rollback path:** keep `models.yaml` + `specialist_registry.py` (with `_HARDCODED_SPECIALISTS` fallback) as the source of truth until a manifest is wired and proven. Any manifest wiring must be gated behind a feature flag that defaults off, so rollback is a flag flip, not a re-code.
+
+**Migration order (when G07 is unheld):** gear05 workers first (smallest set, well-tested via `_confirm_cleanup`/latch), then main brain, then specialists — migrating all consumers together or through a reviewed compatibility path, never leaving two competing enforced authorities.
+
+**Tests required before wiring:** (1) prevent competing configuration authorities (exactly one manifest enforces loading); (2) allow the runtime to observe actual server identity, health and loaded state; (3) verify artifact bytes against trusted digests rather than trusting a manifest label alone; (4) fail closed on unknown digest / unverified license. None of these can be exercised meaningfully until G07 supplies trusted pins.
+
+**Status:** inventory + migration/rollback plan documented here; **create + wire blocked on BD-7 (G07 pinning approval)**.
