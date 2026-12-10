@@ -40,7 +40,7 @@ from numbers import Real
 from pathlib import Path
 from typing import Any
 
-from . import llama_server, specialist_registry
+from . import gear05, llama_server, specialist_registry
 from .gear05 import Response
 from .main_brain import MainBrain, _extract_text
 
@@ -321,6 +321,20 @@ def dispatch(
         reason = REASON_MODEL_TOO_SMALL if why.startswith("too_small") else REASON_MODEL_ABSENT
         log.info("dispatch: %s unavailable (%s)", name, why)
         return DispatchResult(responded=False, reason=reason, specialist=name, actions=actions)
+
+    # A latched model (an earlier cleanup was not confirmed) is refused here,
+    # before any RAM or conflict logic, so a possibly-resident specialist is
+    # never covered by a competing load until an operator clears the latch.
+    if gear05._is_latched(model_file):
+        actions.append("cleanup_latched")
+        return DispatchResult(
+            responded=False,
+            reason=REASON_CLEANUP_FAILED,
+            specialist=name,
+            actions=actions,
+            can_retry_main_brain=False,
+        )
+
     if runner is None and model_file.suffix.lower() != ".gguf":
         actions.append("unsupported_model_format")
         return DispatchResult(
@@ -465,8 +479,10 @@ def dispatch(
     finally:
         try:
             if server is not None:
-                if server.unload() is not True:
-                    raise RuntimeError("specialist unload was not confirmed")
+                cleanup_error = gear05._confirm_cleanup(server, model_file)
+                if cleanup_error is not None:
+                    gear05._latch_cleanup_uncertain(model_file)
+                    raise RuntimeError(cleanup_error)
             if specialist_loaded:
                 actions.append("unload(specialist)")
         except Exception:
