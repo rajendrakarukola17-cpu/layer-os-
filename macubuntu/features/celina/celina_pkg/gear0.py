@@ -33,6 +33,7 @@ import math
 import os
 import re
 import sqlite3
+import struct
 import threading
 import time
 from pathlib import Path
@@ -452,6 +453,104 @@ def _ensure_l1_v2_table(conn: sqlite3.Connection) -> None:
     )
 
 
+
+# Skipped-row surfacing for L1 lookup (in-memory only; no persistence).
+# Process-local diagnostics: visible only via l1_skip_counts() in THIS
+# process. cache_lookup already persists hit/miss telemetry via
+# telemetry.log_event; this adds no new persistent writes.
+_SKIPPED_ROW_COUNTS: dict[str, int] = {"decode": 0, "shape": 0, "nonfinite": 0, "ambiguous": 0}
+_SKIP_COUNTER_LOCK = threading.Lock()
+
+
+def l1_skip_counts() -> dict[str, int]:
+    """Snapshot of L1 rows skipped by decode/shape/finiteness checks.
+
+    Process-local diagnostics only; nothing is persisted."""
+    with _SKIP_COUNTER_LOCK:
+        return dict(_SKIPPED_ROW_COUNTS)
+
+
+def _finite_number(value: Any) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except (OverflowError, ValueError):
+        return False
+
+
+def _try_json_blob(raw: bytes) -> tuple[Any | None, str | None]:
+    """Strict JSON interpretation: list of EMBED_DIM finite numbers."""
+    try:
+        cand = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None, "decode"
+    if not isinstance(cand, list):
+        return None, "shape"
+    if len(cand) != EMBED_DIM:
+        return None, "shape"
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in cand):
+        return None, "shape"
+    if not all(_finite_number(v) for v in cand):
+        return None, "nonfinite"
+    return cand, None
+
+
+def _try_float_blob(raw: bytes) -> tuple[Any | None, str | None]:
+    """Strict float32 interpretation: exactly EMBED_DIM*4 bytes, all finite.
+
+    Writers use numpy native-order tobytes (little-endian on every
+    supported arch: x86_64/aarch64); a big-endian-written row would
+    mis-decode — no such writer exists in-tree."""
+    if len(raw) != EMBED_DIM * 4:
+        return None, "shape"
+    if _np is not None:
+        cand = _np.frombuffer(raw, dtype=_np.float32)
+        if not bool(_np.isfinite(cand).all()):
+            return None, "nonfinite"
+        return cand, None
+    cand = struct.unpack(f"<{EMBED_DIM}f", raw)
+    if not all(math.isfinite(v) for v in cand):
+        return None, "nonfinite"
+    return cand, None
+
+
+def _decode_l1_blob(blob: Any) -> tuple[Any | None, str | None]:
+    """Decode one stored L1 embedding blob under a conservative policy.
+
+    Rows are UNTAGGED, so format detection is a policy, not proof:
+
+    - A whitespace-stripped `[` prefix means JSON-only: the row is
+      selected as JSON on successful strict validation, or SKIPPED
+      on any JSON failure — it is never reinterpreted as float32,
+      even when its bytes also unpack as finite floats. (A corrupt
+      JSON row must not become a wrong-vector hit.)
+    - A JSON-valid row of exactly EMBED_DIM*4 bytes whose bytes ALSO
+      decode as finite float32 is AMBIGUOUS and skipped: format
+      cannot be proven for untagged rows, and a safe miss beats a
+      response selected by a possibly-wrong vector.
+    - Otherwise, exactly EMBED_DIM*4 bytes decode as little-endian
+      float32; anything else is skipped.
+    - Non-bytes values (SQLite flexible typing) are skipped.
+
+    Accepted cost: a legitimate float row beginning with `[` (or
+    whitespace+`[`) is lost as a cache miss, as is any dual-valid
+    row. This reduces ambiguity but cannot prove the origin of
+    every untagged row."""
+    if not isinstance(blob, (bytes, bytearray)):
+        return None, "decode"
+    raw = bytes(blob)
+    if raw.lstrip(b" \t\r\n").startswith(b"["):
+        cand, reason = _try_json_blob(raw)
+        if cand is None:
+            return None, reason
+        if len(raw) == EMBED_DIM * 4:
+            float_cand, _ = _try_float_blob(raw)
+            if float_cand is not None:
+                return None, "ambiguous"
+        return cand, None
+    return _try_float_blob(raw)
+
 def cache_store(text: str, response: str, *, db_path: Path | None = None) -> None:
     """Stores a response in the versioned L1 cache (same DB file as L0)."""
     target = _l1_db_path(db_path)
@@ -523,14 +622,10 @@ def cache_lookup(
         threshold = _env_float("CELINA_L1_THRESHOLD", 0.92, 0.50, 0.99)
     best: tuple[float, str] | None = None
     for blob, response_json in rows:
-        try:
-            if _np is not None and len(blob) % 4 == 0 and not blob.startswith(b"["):
-                cand = _np.frombuffer(blob, dtype=_np.float32)
-            else:
-                cand = json.loads(blob.decode("utf-8"))
-        except Exception:
-            continue
-        if len(cand) != EMBED_DIM:
+        cand, skip_reason = _decode_l1_blob(blob)
+        if cand is None:
+            with _SKIP_COUNTER_LOCK:
+                _SKIPPED_ROW_COUNTS[skip_reason] += 1
             continue
         sim = _cosine(query_vec, cand)
         if best is None or sim > best[0]:
