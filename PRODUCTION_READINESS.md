@@ -19,13 +19,13 @@ data-loss risks under a documented support policy.
 - **Owner:** UNASSIGNED for every gate below. Role names identify the type of
   accountable owner needed; they do not assign a real person.
 - **Latest local evidence (2026-12-09):** whole-repo Linux suite on a
-  disposable WSL Ubuntu 26.04 copy (non-root tester): **6875 passed,
-  17 skipped**; its 4 failures were triaged and fixed (module-manifest
-  regeneration, helper-routed backup connects, one PATH-environment
-  issue) and the affected suites rerun green (**134 passed**). The
-  Phase 1 storage/admission/stage cluster run passed **365**. Logs:
+  disposable WSL Ubuntu 26.04 copy (non-root tester): **6910 passed,
+  17 skipped**; its single failure (a hygiene-gate `except BaseException`
+  in the new key generator) was fixed to the repo's try/finally pattern
+  and the affected tests rerun green. The Phase 1
+  storage/admission/stage cluster run passed **390**. Logs:
   `../Work_Notes/phase1-linux-fullsuite.log`,
-  `../Work_Notes/phase1-linux-triage-rerun.log`,
+  `../Work_Notes/phase1-linux-hygiene-rerun.log`,
   `../Work_Notes/phase1-linux-storage.log`. Still local fixture
   evidence only — **not** CI on an exact candidate SHA, real model
   execution, or target hardware; no gate below is a PASS.
@@ -117,7 +117,7 @@ data-loss risks under a documented support policy.
   `test_control` 11 passed, full 39-file Phase 1 fileset **679 passed, 0
   failed**, whole-repo suite **6648 passed/17 skipped** with 2
   harness/transient failures that pass on isolated rerun, as non-root
-  tester — see `phase1-linux-*.log`; superseded by the 6875-pass
+  tester — see `phase1-linux-*.log`; superseded by the 6910-pass
   whole-repo run at the top of this section),
   see `PHASE1_AGENT_HANDOFF.md` for the maintained done/remaining record.
 - Existing [`docs/RELEASE_READINESS.md`](docs/RELEASE_READINESS.md),
@@ -158,7 +158,7 @@ The evidence links below are leads and partial evidence only. All rows have
 | G07 Model/dependency supply chain | BLOCKED | Supply-chain owner | [Proposed model manifest](models/pins.proposed.json) contains 32 entries marked BLOCKED with null SHA-256 and unverified license fields; this does not prove all 32 are enabled, nor that every other artifact is unpinned. | Inventory every shipped/enabled artifact and dependency; trusted source, verified digest, immutable revision, license and provenance; fail-closed download/tamper/interruption tests; verify required Python/system dependencies and real installation inputs. |
 | G08 Runtime resource management | IN PROGRESS | Runtime / performance owner | Strict sleep-state parsing, conservative no-measurement dispatch and invalid-RAM rejection have fixture coverage. Free-memory values are not reserved; concurrent changes, real pinned-server behavior, process lifetimes and host/GPU memory reclamation remain unverified. | Reproducible load limits, concurrency/queue and low-memory behavior; actual RAM/GPU/process and swap/PSI measurements on supported systems; verified switching, crash/restart and fallback. Distinguish sleeping from stopped/unloaded: a sleeping server can remain alive, and memory reclamation must be measured rather than inferred from a status flag. |
 | G09 Privacy & data lifecycle | IN PROGRESS | Privacy / security owner | [Limitations](macubuntu/LIMITATIONS.md) describes some risks, including clipboard exposure; a complete reviewed data-flow and privacy-default assessment is not evidenced here. | Document prompts, conversations, telemetry, logs, model/data locations, cloud transmission, retention/deletion, consent and offline behavior; verify redaction, least privilege and privacy-preserving defaults. |
-| G10 Automated CI & integration | BLOCKED | CI / integration owner | Local Linux (WSL Ubuntu 26.04, non-root tester) whole-repo suite: **6875 passed, 17 skipped** (4 failures triaged and fixed; affected rerun 134 passed); Phase 1 storage/admission/stage cluster **365 passed**. This is local fixture evidence, **not** CI on an exact candidate SHA with locked dependencies or end-to-end workflows. | All required workflows on the final candidate SHA, with no unexplained failures/skips; repeatable unit/integration tests for router → runtime, voice → inference → speech and installer → services → desktop; retain full logs and test environment. |
+| G10 Automated CI & integration | BLOCKED | CI / integration owner | Local Linux (WSL Ubuntu 26.04, non-root tester) whole-repo suite: **6910 passed, 17 skipped** (single hygiene failure fixed and rerun green); Phase 1 storage/admission/stage cluster **390 passed**. This is local fixture evidence, **not** CI on an exact candidate SHA with locked dependencies or end-to-end workflows. | All required workflows on the final candidate SHA, with no unexplained failures/skips; repeatable unit/integration tests for router → runtime, voice → inference → speech and installer → services → desktop; retain full logs and test environment. |
 | G11 Failure injection & system validation | BLOCKED | QA / recovery owner | Existing offline fault fixtures are useful but do not cover real systemd, real power loss or complete recovery. | Disposable-VM tests for process kills, interrupted installs/downloads, corrupt files, denied permissions, resource exhaustion, reboot/offline behavior, service restart and recovery; archive results and exact image/artifact identity. |
 | G12 Supported hardware & user acceptance | BLOCKED | Hardware / QA owner | [Existing hardware checklist](docs/VM_HARDWARE_VERIFICATION_CHECKLIST.md) marks live checks unverified; this checkout has no current hardware matrix or pilot evidence. | Define supported Ubuntu/GNOME and CPU/GPU/RAM configurations; validate desktop, real models, voice, switching, load and suspend/reboot; publish compatibility matrix, logs and user acceptance evidence. |
 | G13 Memory compatibility & undo | IN PROGRESS | Data / runtime owner | [Phase 1 progress](../Work_Notes/PHASE_1_PROGRESS.md) records tagged-vector changes and partial undo hardening. L1 vectors are now versioned (`l1_cache_v2` by `EMBEDDER_ID`; legacy rows ignored/untouched, no reindex — see the vector rebuild plan); an opt-in default-off legacy-table retirement prototype (snapshot-first quarantine, transactional DROP with in-transaction verification, diverged-restore refusal, fixture-only — see `PHASE1_L1_RETIREMENT.md`) exists but is not wired in and still needs its admission-coordinated window; undo and blob cleanup are not fully transactional. | Review representative legacy databases without touching live data, reindex/downgrade strategy, accurate indexing status, conflict and crash handling, retention/privacy-safe cleanup. |

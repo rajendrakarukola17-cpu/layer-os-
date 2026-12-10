@@ -193,17 +193,19 @@ def generate_key_file(key_path: Path, *, size: int = 32) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     key = secrets.token_bytes(size)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    published = False
     try:
         with os.fdopen(fd, "wb") as handle:
-            fd = -1
+            fd = -1  # the file object owns the descriptor now
             handle.write(key)
             handle.flush()
             os.fsync(handle.fileno())
-    except BaseException:
-        if fd >= 0:
-            os.close(fd)
-        path.unlink(missing_ok=True)
-        raise
+        published = True
+    finally:
+        if not published:
+            if fd >= 0:
+                os.close(fd)
+            path.unlink(missing_ok=True)
     return path
 
 
