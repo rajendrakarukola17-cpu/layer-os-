@@ -105,7 +105,12 @@ Transaction snapshots: `install_coordinator.py` opens caller-listed
 databases read-only for WAL-safe snapshot copies under
 `transactions/<txid>.data-snapshot/` (evidence only, never restored);
 `backup_validation.py` likewise only reads caller-supplied databases
-to snapshot/validate them (no restore path).
+to snapshot/validate them (no restore path). `l1_retirement.py`
+(experimental, unwired) opens a caller-supplied L0 DB read-only to
+classify and — only under explicit operator confirmation — writes
+(transactional legacy-table DROP + VACUUM after a validated quarantine
+snapshot); it holds no lease and must run inside an admission
+window/stopped writers when ever wired (see `PHASE1_L1_RETIREMENT.md`).
 Each opener may use a different root/override (`config` paths,
 `CELINA_STORAGE_DIR`, explicit `db_path` arguments); a barrier must enroll
 per effective root, not per module name.

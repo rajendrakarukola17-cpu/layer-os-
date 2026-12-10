@@ -65,6 +65,7 @@ or `memory.py` must appear here. Modules not in the table above:
 | Cutover engine (`db_migration.py`) | No default store; caller-supplied source/destination paths only | Apply remains disabled; see `docs/db-cutover.md` |
 | Install coordinator snapshots (`install_coordinator.py`) | No live store of its own; reads caller-listed DBs under a caller-supplied data dir (read-only WAL-safe backup) into `transactions/<txid>.data-snapshot/` | Snapshot copies are transaction evidence, never auto-restored |
 | Backup validation harness (`backup_validation.py`) | No live store of its own; snapshots any caller-supplied DB read-only via the online backup API and validates hash + `integrity_check` + probe rows | Evidence only: no restore path exists in this module; existing destinations and symlinked sources are refused |
+| Legacy L1 retirement (`l1_retirement.py`) | No live store of its own; caller-supplied L0 DB path only (read-only classify; confirmed retire drops legacy `l1_cache` transactionally after a WAL-safe quarantine snapshot) | Experimental/unwired; quarantine snapshots are evidence, restore refuses on diverged v2 counts (see `PHASE1_L1_RETIREMENT.md`) |
 | Graph store (`graph_store.py`) | Caller-supplied `db_path` required; no default literal in source | Root is whatever the caller passes — trace callers before cutover |
 | Island UI (`island_ui.py`) | No own DB; uses the router's `MemoryDB` (`C/memory.db`) plus `C/live_os_events.json` | — |
 | Finder tags (`macos_glue.py`) | `C/finder_tags.db` (table above) | Constructor `db_path` override |

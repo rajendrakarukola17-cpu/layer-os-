@@ -158,7 +158,12 @@ last-wins/first-wins behaviour pinned by characterization tests
 (`test_phase1_llama_strict_identity.py`). This removes ambiguity
 *within* an endpoint response; it does not bind the endpoint to the
 owned child (a swapped or lying endpoint can still assert the right
-name), so endpoint-to-child binding remains open as above.
+name), so endpoint-to-child binding remains open as above. Local
+artifact check (2026-12-10): the checkout contains no `llama-server`
+binary and no `.gguf` model anywhere (`models/` holds only pins/docs),
+so no real-server binding experiment can run here; it stays blocked on
+supply-chain pinning (G07: 32/32 BLOCKED, null hashes) plus authorized
+hardware, not on fixture ingenuity.
 
 ## Operator recovery procedure (latch CLI)
 
