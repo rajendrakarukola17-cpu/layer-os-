@@ -67,7 +67,19 @@ source "${SCRIPT_DIR}/npu_detect.sh"
 
 NPU_JSON="$(detect_npu_json)"
 # Parse NPU JSON into shell variables via python3 (already a project dependency)
-eval "$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(f"NPU_VENDOR={d[\"npu_vendor\"]!r}"); print(f"NPU_DRIVER={d[\"npu_driver\"]!r}"); print(f"NPU_DEVICE={d[\"npu_device\"]!r}"); print(f"NPU_BACKEND={d[\"npu_backend\"]!r}"); print(f"NPU_AVAILABLE={\"true\" if d[\"npu_vendor\"]!="none" else \"false\"}")' "$NPU_JSON")"
+# Heredoc + env passage: the previous inline -c nested escaped quotes
+# inside an f-string expression, a SyntaxError on the guest Python
+# (stage-14 evidence: hw_detect.sh died at this line, rc=1).
+eval "$(NPU_JSON="$NPU_JSON" python3 - <<'PYEOF'
+import json, os
+d = json.loads(os.environ["NPU_JSON"])
+print(f"NPU_VENDOR={d['npu_vendor']!r}")
+print(f"NPU_DRIVER={d['npu_driver']!r}")
+print(f"NPU_DEVICE={d['npu_device']!r}")
+print(f"NPU_BACKEND={d['npu_backend']!r}")
+print("NPU_AVAILABLE=" + ("true" if d["npu_vendor"] != "none" else "false"))
+PYEOF
+)"
 
 
 # --- Classify System RAM Tier (explicit 8 / 16 / 32 GB bands) ---------------
