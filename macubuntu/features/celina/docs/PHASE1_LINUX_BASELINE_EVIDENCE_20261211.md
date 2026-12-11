@@ -605,3 +605,127 @@ key ceremony/backend Q13/Q14), W2-candidate apply decision;
 evidence; (5) BD-9 release machinery: exact-candidate CI,
 signing/SBOM, independent security review (G06), pilot (G16).
 Until then: **NO-GO, 0/16 gates PASS.**
+
+## 6. Addendum (2026-12-11, second session): BD-1 + disposable-VM evidence
+
+### 6.1 BD-1 enrollment implemented (`267f124`, then `b34b189`)
+
+Owner approval (second session) implemented the §5.12/(2) BD-1 item:
+`admission_enrollment.py` + env-gated `config.py` hook (default OFF,
+exact `CELINA_ADMISSION_ENROLL=1` and `DRY_RUN != 1`, fail-closed),
+single-entry protected-pin regen (`config.py` `fe103ab8…` →
+`6d45be4f…`, verified with `--check`), module-manifest regen
+(298 modules). 12 fresh-interpreter tests incl. **verified** env-unset
+rollback (new process imports clean, adds no participant/token;
+already-running processes stay enrolled until exit). Full suite on
+the exact tree: 6985 passed (log `full-bd1-enrollment.log` SHA-256
+`e4081bcc1ae78917f3ff255b0e0c014e851f2d1f73bc9e70a8f19711af5ffcad`).
+Follow-on `b34b189` fixed Windows PowerShell `$(...)`/quote
+interpolation in `os_shim` notification + screenshot paths (trace
+§7) and added the model-prep record; full suite: **6987 passed,
+17 skipped, 0 failed** (log `full-osshim-escape.log` SHA-256
+`3d2a98eba9dce3234764e2c6a0106d817d80a28425acc44dc9eb4b14dc49ef95`).
+
+### 6.2 VM environment identity (what was actually run)
+
+- **Host:** Windows 11 Pro, AMD Ryzen 5 PRO 8500G, 16 GB RAM,
+  12 logical CPUs, C: 417 GB free. Hyper-V role **not** installed
+  (`vmms` absent; only WSL2's `vmcompute`/`HvHost`); no
+  VirtualBox/VMware/QEMU binaries pre-existing; no existing VMs
+  found or touched. Installing Hyper-V was **not** attempted
+  (elevation + reboot).
+- **Hypervisor used:** QEMU 10.2.1 (`qemu-system-x86_64`,
+  `qemu-utils`, Ubuntu resolute debs) **extracted user-locally**
+  under `/home/tester/phase1-vm/root` in WSL2 — no `apt install`,
+  no sudo, no system change. Acceleration: **TCG**
+  (`-accel tcg,thread=multi`, `-cpu max`, 3 vCPU, 3072 MiB).
+  `/dev/kvm` exists in WSL2 but `tester` is not in group `kvm` and
+  `sudo` requires interactive authentication (unavailable to the
+  agent; no passwordless sudo created) — KVM is a grouped request
+  in §6.5, TCG is the recorded limitation.
+- **Guest image:** `ubuntu-26.04-server-cloudimg-amd64.img` from
+  `cloud-images.ubuntu.com/releases/26.04/release/`, 845,607,424 B,
+  SHA-256 `28e6cfe70a195c262710462f8047639f7948b48adcb4a3f1417fe1a53850ab6d`
+  verified against the release `SHA256SUMS` (`sha256sum -c` OK).
+  Disposable overlay qcow2 (20 GiB) at
+  `/home/tester/phase1-vm/overlay.qcow2` (preserved after shutdown,
+  943 MB); NoCloud seed ISO (`CIDATA`, `genisoimage`) with a
+  disposable ed25519 keypair kept only under
+  `/home/tester/phase1-vm/` (never in the repo).
+- **Guest:** `rayanos-vm1`, Ubuntu **26.04.1 LTS**, kernel
+  `7.0.0-44-generic`, Python 3.14.4, cloud-init `status: done`,
+  `/dev/vda1` ext4 19G. Network: QEMU user-net NAT
+  (`hostfwd 2222→22`).
+- **Candidate:** clone commit tree-identical to Windows HEAD
+  `b34b189…` (tree `31a78609…`; `ls-tree` diff empty incl. modes);
+  transferred as `candidate.tar.gz` SHA-256
+  `acc12b40c6392d834d72bde73bfd44de55b2ed5c02fe972635f3ee40feef60a8`.
+  Guest venv from the same pinned `pip-freeze.txt` (28 packages,
+  pytest 9.0.3).
+
+### 6.3 Guest test runs (real guest OS/kernel, fixture suites)
+
+| Run | Command scope (guest, candidate tree) | Result |
+|---|---|---|
+| Stage 3 | `test_phase1_admission_enrollment.py` + `test_os_shim.py` + `test_phase1_stage_matrix.py` + `test_phase1_toggle_defaults.py` + `test_phase1_storage_inventory.py` + `test_phase1_writer_inventory.py` | **50 passed** |
+| Stage 4 | `test_phase1_install_coordinator_prototype.py` + `test_phase1_admission_xproc_prototype.py` + `test_phase1_backup_manifest.py` + `test_phase1_writer_gate.py` | **101 passed** |
+
+These are the repo's fixture suites executed on a real guest
+kernel/filesystem (not WSL) — they promote the VM column from
+"none" to "guest-OS fixture evidence" for G02/G03-adjacent claims
+only. Live installer stage execution, kernel replacement (V3),
+destructive opt-ins (V4), and real-model steps (V5/V9/V11, needs
+P2 artifacts) were **not** run.
+
+### 6.4 Hard power-off drill (BD-1/V8-adjacent, guest-self-contained)
+
+Sequence (all inside the guest except the kill): enrolled runner
+(`CELINA_ADMISSION_ENROLL=1`) fsync-wrote `fixture.db`
+(`committed-before-powerloss`), controller claimed + began close
+(`acquire_exclusion=False` while the participant was active —
+drain semantics on a real guest), runner observed CLOSING, then
+the host `kill -9`'d QEMU (hard power-off, 13:15:38Z as printed by
+the harness) and restarted the same overlay.
+
+Post-reboot (new boot_id `a2c164e7…` vs recorded `5c012162…`):
+
+| Artifact | Pre-kill SHA-256 | Post-boot SHA-256 | Verdict |
+|---|---|---|---|
+| `record.json` (state=closing) | `f71e4a9c…611b65` | identical | durable state survived |
+| `participants.json` | `704aacf1…927af` | identical | registration survived |
+| `active.json` (stale pid 5246 token) | `bd03fbd0…9955dc` | identical | stale token visible (not silently dropped) |
+| `fixture.db` | `49d45673…923bcbb44d5035663ec6d4948bfd42fe56558a08892849c8dd49132` (full) | content `committed-before-powerloss` intact | fsync durability held |
+
+- Re-enrollment **refused fail-closed**: import aborted with
+  `AdmissionEnrollmentError: … admission record is from a different
+  boot; refusing…` (rc=1) — never a silent "ok".
+- Operator recovery verified: stale gate files hashed, moved to
+  `stale-gate-backup/`, fresh enrollment succeeded (`rc=0`,
+  `ENROLLED:True`).
+- **Honesty note:** the launch `ssh` client wedged post-connect
+  for ~2 h 47 m (backgrounded guest job held the session channel;
+  stdin not redirected). Only that stuck client PID was terminated
+  (guest responsive throughout; drill script, QEMU, and guest
+  runner untouched) and the drill then proceeded as designed.
+  Future launches must redirect stdin (`< /dev/null`).
+
+### 6.5 Limitations — what this does and does not prove
+
+- **TCG emulation**, not KVM/hardware: timing-sensitive criteria
+  (boot-time budgets, performance) are not evidenced here.
+- Power-off at an **idle marked point after fsync** — not a
+  mid-write tear (torn-write detection remains fixture/`_checksum`
+  evidence) and not host power loss.
+- No P2 artifacts (llama-server/model): V5/V9/V11/V13/V14 not run.
+  No live install/uninstall, no Secure Boot variants, no sign-off
+  or reviewer — per the VM plan, no gate moves to PASS on this
+  alone (G10/G06 still required). **Phase 1 remains NO-GO, 0/16.**
+- Grouped approvals now: pins G1–G6
+  (`PHASE1_MODEL_PREP_RECORD_20261211.md`); BD-5 completion-review
+  decisions (binding/GPU criteria, injected-runner) + V5/V9 after
+  pins; enablements (Q4 default-on, Q5/Q6/Q7, D-06 when unheld);
+  optional owner-run WSL elevation for KVM
+  (`sudo usermod -aG kvm tester` + QEMU rerun for timing evidence —
+  owner completes any authentication prompt personally; no
+  passwordless sudo); BD-9 machinery (exact-candidate CI,
+  SBOM/signing, independent review, pilot); push decision.

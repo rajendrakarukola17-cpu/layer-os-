@@ -411,13 +411,18 @@ entry possible).
 2. ~~`ponytail_skill.install` fetch→scan-gate ordering proof, or disable~~ **RESOLVED by disablement `c636a51`** (fetcher removed; same full-suite evidence as item 1).
 3. Generic executors (`os_shim._run`, `artemis_bridge`, `mcp _run_cmd`):
    per-caller argv provenance for remaining modes/tools.
-   (**Partially resolved by §6 below.**)
+   (**Partially resolved by §6; os_shim exhaustive pass in §7 —
+   Windows PS-interpolation findings fixed in `b34b189`.**)
 4. MCP stdio servers: RPC-input validation (paths, prompts, schedulers).
    (**Partially resolved by §6 below**: scx `c636a51`, media `12ce9fe`;
    dbus-method allowlist decision remains.)
 5. Endpoint-binding mechanism selection + GPU-memory criteria (plan gaps).
+   (**Selection proposal recorded in §7; owner confirmation at BD-5
+   completion review still required.**)
 6. Injected-runner contract enforcement decision at BD-5 completion review.
 7. Writer-gate enrollment for remaining writers (BD-1/BD-2, held).
+   (**BD-1 mechanism implemented env-gated in `267f124` (§7);
+   default-on/enablement and BD-2 remain held.**)
 
 ## 6. Deep-dive addendum: generic executors, MCP inputs, payload handlers (2026-12-11)
 
@@ -493,3 +498,56 @@ exhaustive per-mode argv diff for os_shim platform branches
 remains), item 4 **partially resolved** (scx `c636a51`, media
 `12ce9fe`; dbus-method allowlist decision remains). Items 5–7
 above are unaffected by this addendum.
+
+## 7. Addendum: os_shim exhaustive provenance, BD-1 status, BD-5 criteria (2026-12-11)
+
+- **`os_shim` exhaustive per-mode provenance (item 3 remainder):
+  RESOLVED for `os_shim`.** Every platform branch was read
+  (529-line file). `_run` is `shell=False`, `timeout=10` always.
+  Linux/macOS/Windows argv tables per method are constant except:
+  `open_file` path (must exist), `open_url` URL (see residual),
+  clipboard text via stdin (Linux/macOS) or single-quote-doubled PS
+  literal (Windows), notification title/body, screenshot output
+  path. `empty_trash` on Linux moves items to a `pending/` dir via
+  `shutil.move` (no unlink/`rm`). `gear0_os_execute` refuses
+  destructive handlers unless `dry_run` (simulation string only).
+  **Findings fixed in `b34b189`:** the two Windows PowerShell
+  interpolation sites (toast XML text and `$bmp.Save("<path>")`)
+  escaped XML/quotes but not PowerShell `$(...)` expansion or
+  backtick — a title like `$(evil)` or a path with `"` broke out
+  (demonstrated RED, fixed GREEN; full suite 6987 passed). The only
+  in-tree caller passes fixed strings, so this was defense-in-depth
+  for the shim API, not a reachable gear0-path exploit.
+  **Residuals recorded:** macOS notification escapes `\\`/`"` but
+  not newlines (non-target platform; no dynamic in-tree caller);
+  `open_url()` has no scheme allowlist and no in-tree callers
+  (gear dispatch never reaches it); `get_clipboard` returns
+  clipboard contents (known privacy note, §3.3).
+- **BD-1 writer enrollment (item 7): mechanism implemented.**
+  `267f124` adds `admission_enrollment.py` + env-gated `config.py`
+  hook (default OFF, fail-closed, single-entry protected-pin
+  regen). When `CELINA_ADMISSION_ENROLL=1`, every process importing
+  `config` registers/admits in the shared gate per effective root
+  before writers run. Until an enablement decision (Q4, held),
+  processes remain unenrolled by default — item 7 stays open for
+  default-on/BD-2, but the enrollment *mechanism* gap is closed.
+- **Item 5 proposal (BD-5 completion-review decision):** endpoint-
+  to-child binding evidence = all of (a) owned `Popen` handle pid,
+  (b) `/proc/<pid>/cmdline` contains the exact model path and
+  `--port`, (c) the listening socket's inode maps back to that pid
+  (`/proc/net/tcp` + `/proc/<pid>/fd`), (d) API `/models` strict
+  identity (already implemented). GPU-memory criteria for V5:
+  capture per-process GPU memory (vendor tool) before load, during
+  chat, and after unload+settle; pass = returns to baseline band
+  (record band at run time; no fixed number invented here).
+  Selection + band need owner confirmation at completion review.
+- **Item 4 remainder (MCP dbus allowlist):** still an owner
+  decision. Hardening shape when approved: allowlist of
+  destination+interface pairs the desktop bridge legitimately uses
+  (inventory from `mcp_desktop` tools), deny-by-default otherwise;
+  same-user stdio host remains the trust boundary until then.
+- **Spotlight control point (recorded §6):** validate the selected
+  payload before `xdg-open` (allow `file://` within home and
+  `http(s)://`; refuse other schemes/handlers) at
+  `spotlight_index._handle_rofi_mode` when hardening is approved;
+  the index build path is the integrity control today.

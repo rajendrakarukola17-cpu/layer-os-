@@ -16,7 +16,7 @@ in flight (see session report for final HEAD).
 | Gate | Impl | Fixture | Real | Release | Dependency / next action |
 |---|---|---|---|---|---|
 | G01 Lifecycle | Owned-per-request gear05, dispatch, smolLM, micro, mirage unified semantics; latch+CLI | Full suite green incl. lifecycle/identity suites (6970/17/0 at `c636a51` tree) | **None** — no real llama-server/model in tree | None | P2 pins + V5/V9 VM runs (BD-7/BD-8 approvals) |
-| G02 Admission/writers | Prototypes only (`admission_gate_xproc`, writer_gate partial) | xproc/fixture models green | None | None | BD-1 protected enrollment approval; V6 |
+| G02 Admission/writers | BD-1 enrollment implemented env-gated (`267f124`, default OFF); xproc gate + writer_gate partial | Enrollment/xproc/coordinator suites green (WSL + guest VM) | Guest-VM (TCG) enrollment tests pass; no production wiring | None | Enablement decision (Q4 held); V6 |
 | G03 Installer/update/uninstall | Journaled coordinator prototype, stages dry-run guarded; legacy updater disabled | Stage/installer fixture sweeps green | None (no live install) | None | V1–V4, V7 VM runs; D-06 held |
 | G04 Data/migration/backup | Snapshot/sign/sandbox-restore harness; in-place restore **disabled by design** | Backup/storage guard suites green | None | None | Coordinated capture protocol + V10 |
 | G05 Recovery/safe mode | Narrow inspection only | Fixtures only | None | None | V7/V8 VM drills |
@@ -25,7 +25,7 @@ in flight (see session report for final HEAD).
 | G08 Runtime resources | RAM fail-closed inputs; no reservations | Dispatch RAM fixtures green | None (no measured RSS/GPU) | None | V5/V14 measurements |
 | G09 Privacy/data lifecycle | Clipboard fail-closed; redaction spots | Fixture suites green | None | No reviewed assessment | Data-flow review (owner) |
 | G10 Automated CI | Local WSL full suite only (exact commands/logs in evidence doc) | 6970 passed at multiple trees | n/a | **No exact-candidate CI** | BD-9 CI procedure (§E) on frozen SHA |
-| G11 Failure injection | Offline fault fixtures | Fixtures only | None (no power-loss) | None | V6–V8 guest power-off matrix |
+| G11 Failure injection | Offline fault fixtures | Fixtures only | **Guest hard power-off drill passed** (QEMU `kill -9`, stale-boot fail-closed, hashes intact — evidence §6.4); mid-write tear + full V6–V8 matrix not run | None | V6–V8 completion; sign-off |
 | G12 Hardware/UAT | Checklist exists, all unverified | Fixtures only | None | No pilot | Supported-config matrix + V2/V13/V14 |
 | G13 Memory compat/undo | L1 versioned; retirement prototype default-off | Fixture suites green | None | No rollback approval | Admission-coordinated rollout (BD-1) |
 | G14 Release governance | Build scripts exist, unsigned | None for exact artifacts | None | **No candidate/sign-off** | §E procedures; owner assignment |
@@ -36,11 +36,11 @@ in flight (see session report for final HEAD).
 
 | Item | Impl | Fixture | Real | Next action / blocker |
 |---|---|---|---|---|
-| BD-1 enrollment (Q3) | **Draft only** (`PHASE1_BD1_ENROLLMENT_DRAFT.md`); design doc approved | xproc prototype tests | None | Approval: protected `config.py` + pin regen (§BD1 draft) |
-| BD-5 lifecycle consolidation | gear05/dispatch/smolLM/micro/mirage fixture-unified; runner contract stated | Full-suite green at each step | None (V5/V9 pending) | P2 pins → V5/V9; runner-seam decision at completion review |
+| BD-1 enrollment (Q3) | **Implemented** (`267f124`): `admission_enrollment.py` + env-gated `config.py` hook, single-entry pin regen, manifest regen; default OFF | 12 enrollment tests (fresh-interpreter on/off, fail-closed, verified rollback, exclusion blocking) + full suite 6985→6987 green | Enrollment suite passes in QEMU guest (Ubuntu 26.04.1, TCG); hard power-off drill recorded in evidence | Enablement (Q4) held; default-on needs VM evidence + separate approval |
+| BD-5 lifecycle consolidation | gear05/dispatch/smolLM/micro/mirage fixture-unified; runner contract stated; endpoint-binding mechanism proposal recorded (trace §7: owned pid + /proc cmdline + socket-inode ownership + strict /models id; GPU baseline-band criteria) | Full-suite green at each step | None (V5/V9 pending; needs P2 artifacts) | P2 pins → V5/V9; binding/GPU criteria + runner-seam decisions at completion review |
 | BD-6 canonical manifest | Inventory done; **no manifest created/wired** | n/a | n/a | Blocked: BD-5 complete **and** G07 trusted pins |
 | BD-7 pins (G07) | 32 BLOCKED maintained; 8 researched in doc only | Metadata rechecks (§D) | No artifact downloaded/verified | Owner sign-off per artifact; access-route decisions (20 repos); llama build naming |
-| BD-8 VM/hardware (V1–V15,P1–P4) | Plan complete + gaps recorded (evidence §5.12) | Fixture precursors | **None executed** | VM approval; P1 (D-06), P2 (pins), P3 (enablements), P4 (D-04) prerequisites |
+| BD-8 VM/hardware (V1–V15,P1–P4) | Plan complete + gaps recorded (evidence §5.12) | Fixture precursors | **Partial (evidence §6):** disposable QEMU/TCG Ubuntu 26.04.1 guest — 151 fixture tests passed in-guest (50 + 101), hard power-off drill passed (stale-boot fail-closed, operator recovery); live-install/kernel/destructive/real-model steps not run | P1 (D-06), P2 (pins), P3 (enablements), P4 (D-04); KVM timing rerun optional (owner elevation) |
 | BD-9 CI/signing/pilot | Procedures drafted §E below; nothing executed | Local suite only | None | Candidate freeze + owners + key decisions (Q13/Q14) |
 | Runtime backlog 1 (Gear0 tokenizer) | Deterministic fallbacks; ONNX disabled | Determinism fixtures | No artifacts/vectors | Reference vectors + trusted artifacts (G07) |
 | Runtime backlog 2 (worker selection) | Residency doc + lifecycle fixes this session | Lifecycle suites | None | Consolidation decision after V5 |
