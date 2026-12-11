@@ -355,24 +355,22 @@ snapshot_file() {
     run sudo install -d -m 700 "$snap_dir"
 
     local manifest="$snap_dir/manifest.json"
-    # Create manifest if missing (first snapshot of this run)
-    if [[ ! -f "$manifest" ]]; then
-        run sudo python3 - "$manifest" "$snap_id" <<'PYEOF'
-import json, sys, datetime
-mfile, snap_id = sys.argv[1], sys.argv[2]
-m = {"id": snap_id, "created": datetime.datetime.now(datetime.timezone.utc).isoformat(), "files": []}
-with open(mfile, "w") as fh:
-    json.dump(m, fh, indent=2)
-PYEOF
-    fi
+    # Manifest creation is handled inside each append below (create-if-
+    # missing under sudo): the previous `[[ ! -f ... ]]` test ran
+    # unprivileged against the root-owned 0700 snap dir, always saw
+    # "missing", and truncated earlier entries on every later call
+    # (guest stage-17 reproduction: placeholder lost after next append).
 
     if [[ ! -e "$src" ]]; then
         # Brand-new file that doesn't exist yet — record existed: false so
         # rollback_all() can clean it up after the run creates it.
         run sudo python3 - "$manifest" "$src" <<'PYEOF'
-import json, sys
+import datetime, json, os, sys
 mfile, path = sys.argv[1], sys.argv[2]
-m = json.load(open(mfile))
+if os.path.exists(mfile):
+    m = json.load(open(mfile))
+else:
+    m = {"id": os.path.basename(os.path.dirname(mfile)), "created": datetime.datetime.now(datetime.timezone.utc).isoformat(), "files": []}
 # Keep the FIRST entry for any path (true pre-run state is never overwritten).
 already = any(f.get("path") == path for f in m.get("files", []))
 if not already:
@@ -387,10 +385,13 @@ PYEOF
     # Check if we already have a snapshot entry for this path (keep FIRST only).
     local already_snap
     already_snap="$(run sudo python3 - "$manifest" "$src" <<'PYEOF'
-import json, sys
+import json, os, sys
 mfile, path = sys.argv[1], sys.argv[2]
-m = json.load(open(mfile))
-print("true" if any(f.get("path") == path for f in m.get("files", [])) else "false")
+if not os.path.exists(mfile):
+    print("false")
+else:
+    m = json.load(open(mfile))
+    print("true" if any(f.get("path") == path for f in m.get("files", [])) else "false")
 PYEOF
 )"
     if [[ "$already_snap" == "true" ]]; then
@@ -404,9 +405,12 @@ PYEOF
     run sudo install -m "$(stat -c '%a' "$src")" -o "$(stat -c '%u' "$src")" -g "$(stat -c '%g' "$src")" "$src" "$dest" 2>/dev/null || { echo "❌ _snapshot_add: failed to snapshot $src" >&2; return 1; }
 
     run sudo python3 - "$manifest" "$src" "$dest" <<'PYEOF'
-import hashlib, json, sys, os
+import datetime, hashlib, json, os, sys
 mfile, src_path, dest_path = sys.argv[1], sys.argv[2], sys.argv[3]
-m = json.load(open(mfile))
+if os.path.exists(mfile):
+    m = json.load(open(mfile))
+else:
+    m = {"id": os.path.basename(os.path.dirname(mfile)), "created": datetime.datetime.now(datetime.timezone.utc).isoformat(), "files": []}
 sha = hashlib.sha256(open(src_path, 'rb').read()).hexdigest()
 mode = oct(os.stat(src_path).st_mode & 0o777)[2:].zfill(4)
 uid = os.stat(src_path).st_uid

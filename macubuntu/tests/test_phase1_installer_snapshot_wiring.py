@@ -75,6 +75,19 @@ def test_sysext_merge_accepts_staged_source_override():
     assert 'SYSEXT_SRC="$SYSEXT_ROOT" bash "$REPO_DIR/system/sysext/merge-sysext.sh"' in STAGE00
 
 
+def test_snapshot_manifest_creation_is_privileged_append_not_unprivileged_test():
+    common = (MACUBUNTU / "core" / "common.sh").read_text(encoding="utf-8")
+    snap_fn = common.split("snapshot_file() {", 1)[1].split("_snapshot_prune", 1)[0]
+    assert '[[ ! -f "$manifest" ]]' not in snap_fn
+    assert "os.path.exists(mfile)" in snap_fn
+
+
+def test_sysext_merge_takes_no_name_argument():
+    merge = (MACUBUNTU / "system" / "sysext" / "merge-sysext.sh").read_text(encoding="utf-8")
+    assert 'systemd-sysext merge "${SYSEXT_NAME}"' not in merge
+    assert "sudo systemd-sysext merge 2>&1" in merge
+
+
 def test_stage20_theme_installers_run_with_term():
     # Every theme install.sh invocation must carry TERM (setterm-safe).
     for needle in ("./install.sh -l -c Dark", "./install.sh -l", "-c Dark -N glassy"):

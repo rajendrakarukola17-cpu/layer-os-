@@ -53,9 +53,11 @@ if [[ "${DRY_RUN}" != "1" ]]; then
     echo "  ✅ Sysext image staged at ${SYSEXT_DST}"
 fi
 
-step "Merging sysext into running OS (systemd-sysext merge ${SYSEXT_NAME})..."
+step "Merging sysext into running OS (systemd-sysext merge)..."
 if [[ "${DRY_RUN}" != "1" ]]; then
-    sudo systemd-sysext merge "${SYSEXT_NAME}" 2>&1 || {
+    # systemd 259: `merge` takes no extension-name argument (merges all
+    # images under /usr/lib/extensions); passing one is "Too many arguments".
+    sudo systemd-sysext merge 2>&1 || {
         echo "  ⚠️  systemd-sysext merge failed — check journalctl for details"
         exit 1
     }
