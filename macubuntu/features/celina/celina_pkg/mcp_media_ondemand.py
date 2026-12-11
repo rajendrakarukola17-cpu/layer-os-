@@ -132,15 +132,32 @@ def handle_tools_call(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
                 ],
             }
 
-        # RAM-tier adapted resolution defaults
+        # RAM-tier adapted resolution defaults. RPC-supplied numbers are
+        # validated and clamped: non-numeric input is an error result (not
+        # an exception), dimensions are bounded to [64, tier cap] so a
+        # negative/zero value can never reach the binary as a flag-like
+        # argv element, and steps are bounded to [1, 150] so a hostile
+        # caller cannot pin the worker until the 300s timeout.
         tier_res = _get_tier_resolution()
-        width = int(arguments.get("width", tier_res["width"]))
-        height = int(arguments.get("height", tier_res["height"]))
-        steps = int(arguments.get("steps", 20))
+        try:
+            width = int(arguments.get("width", tier_res["width"]))
+            height = int(arguments.get("height", tier_res["height"]))
+            steps = int(arguments.get("steps", 20))
+        except (TypeError, ValueError):
+            return {
+                "content": [
+                    {
+                        "type": "text",
+                        "text": json.dumps(
+                            {"error": "width/height/steps must be integers"}
+                        ),
+                    },
+                ],
+            }
 
-        # Clamp to tier cap
-        width = min(width, tier_res["width"])
-        height = min(height, tier_res["height"])
+        width = max(64, min(width, tier_res["width"]))
+        height = max(64, min(height, tier_res["height"]))
+        steps = max(1, min(steps, 150))
 
         # Write strictly to ~/Pictures/Celina/ with 0600 perms
         out_dir = _ensure_output_dir()
