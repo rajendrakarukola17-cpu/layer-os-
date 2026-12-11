@@ -143,18 +143,24 @@ def verify_owned_endpoint(
     model_path: str | Path,
     port: int,
     expected_starttime: int | None = None,
+    expected_argv: list[str] | tuple[str, ...] | None = None,
     proc_root: Path = Path("/proc"),
     tcp_text: str | None = None,
 ) -> dict:
     """Kernel-level binding evidence for ``pid`` serving model/port.
 
-    ``verified`` is True only when every check is positively True.
+    ``verified`` is True only when every required check is positively
+    True. When ``expected_argv`` (the spawn-captured argv) is given, the
+    live `/proc` cmdline must match it exactly as an additional required
+    check — token-presence checks alone would pass a foreign binary
+    carrying `-m <model> --port <n>` tokens.
     """
     checks: dict[str, bool | None] = {
         "process_exists": False,
         "starttime_match": None,
         "argv_model_match": False,
         "argv_port_match": False,
+        "argv_exact_match": None,
         "listening_socket_owned": None,
     }
     if pid is None or pid <= 0:
@@ -172,6 +178,8 @@ def verify_owned_endpoint(
     if argv is not None:
         checks["argv_model_match"] = _argv_has_model(argv, str(model_path))
         checks["argv_port_match"] = _argv_has_port(argv, int(port))
+        if expected_argv is not None:
+            checks["argv_exact_match"] = list(argv) == list(expected_argv)
 
     if tcp_text is not None:
         port_inodes: set[str] | None = parse_listen_socket_inodes(tcp_text, int(port))
@@ -185,8 +193,12 @@ def verify_owned_endpoint(
     else:
         checks["listening_socket_owned"] = bool(port_inodes & own_inodes)
 
+    required = [
+        v for k, v in checks.items()
+        if k != "argv_exact_match" or expected_argv is not None
+    ]
     return {
-        "verified": all(v is True for v in checks.values()),
+        "verified": all(v is True for v in required),
         "pid": pid,
         "checks": checks,
         "port_socket_inodes": sorted(port_inodes or []),

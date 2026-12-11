@@ -107,6 +107,27 @@ def test_verify_owned_endpoint_any_mismatch_unverified(tmp_path, starttime, argv
     assert ev["verified"] is False
 
 
+def test_verify_owned_endpoint_argv_exact_when_expected(tmp_path):
+    exact = ("llama-server", "-m", "/models/m.gguf", "--port", "8080")
+    root = _fake_proc(tmp_path, argv=exact + ("--extra",))
+    ev = pb.verify_owned_endpoint(
+        4242, model_path=Path("/models/m.gguf"), port=8080,
+        expected_starttime=555, expected_argv=list(exact),
+        proc_root=root, tcp_text=TCP_SAMPLE,
+    )
+    assert ev["checks"]["argv_exact_match"] is False
+    assert ev["verified"] is False
+
+    root2 = _fake_proc(tmp_path / "second", argv=exact)
+    ev2 = pb.verify_owned_endpoint(
+        4242, model_path=Path("/models/m.gguf"), port=8080,
+        expected_starttime=555, expected_argv=list(exact),
+        proc_root=root2, tcp_text=TCP_SAMPLE,
+    )
+    assert ev2["checks"]["argv_exact_match"] is True
+    assert ev2["verified"] is True
+
+
 def test_verify_owned_endpoint_requires_starttime_and_live_pid(tmp_path):
     root = _fake_proc(tmp_path)
     ev = pb.verify_owned_endpoint(

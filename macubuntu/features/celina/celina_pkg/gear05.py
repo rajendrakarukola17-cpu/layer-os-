@@ -710,6 +710,7 @@ def _capture_binding_evidence(server: Any, model_path: Path, port: int) -> dict[
             "starttime_match": None,
             "argv_model_match": None,
             "argv_port_match": None,
+            "argv_exact_match": None,
             "listening_socket_owned": None,
         },
         "error": "no owned pid captured",
@@ -720,11 +721,17 @@ def _capture_binding_evidence(server: Any, model_path: Path, port: int) -> dict[
         proc = getattr(server, "_proc", None)
         pid = getattr(proc, "pid", None)
         if isinstance(pid, int) and pid > 0:
+            owned_argv = getattr(server, "owned_argv", None)
             evidence = verify_owned_endpoint(
                 pid,
                 model_path=model_path,
                 port=int(port),
                 expected_starttime=getattr(server, "owned_starttime", None),
+                expected_argv=(
+                    list(owned_argv)
+                    if isinstance(owned_argv, (list, tuple)) and owned_argv
+                    else None
+                ),
             )
     except Exception as exc:  # noqa: BLE001 - evidence capture is observe-only
         evidence = {"verified": False, "pid": None, "checks": {}, "error": str(exc)}
