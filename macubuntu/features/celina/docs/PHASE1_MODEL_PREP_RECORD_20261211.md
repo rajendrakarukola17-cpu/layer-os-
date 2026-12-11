@@ -99,6 +99,75 @@ SHA-256 digests (single-source until locally re-hashed).
 digest is an owner decision (grouped request G5 below); any future
 download must be re-hashed locally before trust.
 
+## Intended use (in-tree catalogs: `download_models.MANIFEST`, `models.yaml`, `gear05.WORKER_MODELS`)
+
+- **Gear0 decision layer:** `bekko-embedding-a8m.onnx` embedding ·
+  `tinybert-l2-msmarco.int8.onnx` rerank · `arch-router-1.5b-q3_k_m.gguf`
+  router · `gliner2-edge-multi.int8.onnx` GLiNER slot extraction.
+- **Gear05 workers (owned per-request):** `qwen3.5-0.8b-q5_k_m.gguf`
+  general {short_gen, extract, translate_short} ·
+  `botpsy-0.8b-q4_k_m.gguf` tools {single_tool} ·
+  `smollm2-135m-q4_k_m.gguf` cleanup {short_gen} ·
+  `lfm2.5-1.2b-thinking-q4_k_m.gguf` reasoning (on-demand only, never
+  auto-selected).
+- **Voice:** `sensevoice-small-q8_0.gguf` ASR + emotion ·
+  `svara-tts-v1.gguf` TTS.
+- **Main brain tiers:** `qwen3.5-9b-q4_k_m.gguf` (8 GB) ·
+  `qwen3.5-9b-q6_k.gguf` (16 GB) · `qwen3.5-32b-q4_k_m.gguf` (32 GB).
+- **Specialists:** `qwen3.5-coder-7b-q4.gguf` coding/debug ·
+  `phi-4-mini-3.8b-q4.gguf` debug · `qwen2.5-coder-3b-q4.gguf` diagram ·
+  `skywork-or1-math-7b-q4.gguf` math · `llama-3.2-3b-sql-instruct-q4.gguf`
+  SQL · `tablegpt2-7b-q4.gguf` data/CSV · `nuextract-1.5-q4.gguf`
+  extraction · `qwen3.5-2b-vision-q4.gguf` vision (needs mmproj) ·
+  `paddleocr-vl-0.9b-q4.gguf` OCR · `lfm2.5-vl-3b-q4.gguf` GUI ·
+  `yolov11-nano.onnx` detection (ONNX runtime, not llama-server) ·
+  `speechbrain-ecapa.onnx` speaker ID (ONNX) · `hy-mt3-1.8b-q5_k_m.gguf`
+  translate · `granite-4.2-8b-q4.gguf` citation/RAG research ·
+  `readerlm-v2-1.5b-q5.gguf` HTML cleanup · `llama-guard-3-1b-q4.gguf`
+  safety · `graft-1b-agentic-q6.gguf` agentic ·
+  `granite-4.2-3b-q4.gguf` JSON · `knowledge-moe-32b-q4.gguf` broad knowledge.
+
+## License evidence — authoritative-terms recheck (2026-12-11)
+
+Factual extraction from publisher texts (not legal advice):
+
+- **Class A1 (apache-2.0 tag):** the declaration lives in the HF card
+  tag + README frontmatter (`license: apache-2.0`, rechecked); **none
+  of the four GGUF repos ships a LICENSE file** (README.md only among
+  license-like siblings). unsloth's README links the base
+  `Qwen/Qwen3.5-0.8B` LICENSE. So A1 license evidence today is a
+  same-source declaration, not a captured license text — pin time must
+  capture the license/NOTICE files from the approved download.
+  Trust-chain note: `bartowski` (SmolLM2) and `unsloth` (Qwen3.5-0.8B)
+  are third-party quantizers; `ibm-granite` repos are the publisher org.
+- **LiquidAI (lfm1.0):** §5 Commercial Use Limitation — commercial-use
+  rights are conditioned on the legal entity **not exceeding $10M
+  annual revenue**; above the threshold, commercial use is **not
+  licensed** (§5(b)); qualified non-profits' non-commercial/research
+  use exempt (§5(c)). Redistribution requires retaining notices (§4).
+  Owner must confirm RayanOS's revenue posture against the threshold.
+- **Qwen2.5-Coder (qwen-research):** "Non-Commercial" = research or
+  evaluation only; commercial use requires requesting a license from
+  Alibaba Cloud; attribution Notice required; no trademark grant.
+  **Not usable as a shipped production component under these terms.**
+- **brittlewis12:** zero license/README/NOTICE files among 26 siblings;
+  license remains unverified. Do not assume the base Llama license
+  covers this third-party quant upload without evidence.
+
+## Verification-evidence semantics (digest ≠ trust)
+
+The HF LFS SHA-256 values above are **published beside the artifact by
+the same source** (publisher/quantizer). They prove integrity against
+that stated value after a local re-hash; they do **not** independently
+prove trust — a compromised publisher/quantizer account would publish
+matching digest+artifact. No independent signature/mirror was relied
+upon in this research (llama.cpp nightly digests are likewise
+GitHub-published, single-source). Independent controls therefore live
+at pin time: approved-channel download to quarantine, local re-hash,
+license-text capture + hash, repo-revision pinning, and runtime
+`verify_model_hash_strict`. Until then every row above is
+*researched*, not *verified*.
+
 ## Verification procedure (per artifact, once download is approved)
 
 1. Owner approves source repo + exact upstream filename + revision

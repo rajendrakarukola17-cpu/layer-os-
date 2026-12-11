@@ -415,7 +415,8 @@ entry possible).
    Windows PS-interpolation findings fixed in `b34b189`.**)
 4. MCP stdio servers: RPC-input validation (paths, prompts, schedulers).
    (**Partially resolved by §6 below**: scx `c636a51`, media `12ce9fe`;
-   dbus-method allowlist decision remains.)
+   dbus destination/interface inventory in §8 — allowlist *decision*
+   remains owner-held.)
 5. Endpoint-binding mechanism selection + GPU-memory criteria (plan gaps).
    (**Selection proposal recorded in §7; owner confirmation at BD-5
    completion review still required.**)
@@ -551,3 +552,34 @@ above are unaffected by this addendum.
   `http(s)://`; refuse other schemes/handlers) at
   `spotlight_index._handle_rofi_mode` when hardening is approved;
   the index build path is the integrity control today.
+
+## 8. Addendum: spotlight/open_url fixes + MCP dbus allowlist inventory (2026-12-11)
+
+- **Spotlight payload validation: IMPLEMENTED `0e58e96`.**
+  `_handle_rofi_mode` now refuses `open` payloads that are not absolute
+  paths or http(s) URLs (`file://` only within home; control chars,
+  leading-dash tokens, relative paths, other schemes refused) and
+  `settings` payloads that are not known `SETTINGS_PANELS` panel ids.
+  15 tests (RED first). The index build path remains the integrity
+  control; this is now defense in depth at the spawn point.
+- **`os_shim.open_url`: http(s)-only allowlist IMPLEMENTED `0e58e96`**
+  (no in-tree callers; other schemes refused with `ShimResult(False)`).
+- **MCP dbus desktop inventory (item 4 remainder — decision pending).**
+  `_dbus_call` (`mcp_dbus_desktop.py:109-137`) builds
+  `dbus-send --session|--system --dest=<d> <path> <interface>.<member>`
+  with `shell=False`. Three generic passthrough tools take
+  destination/path/interface/method entirely from RPC:
+  `dbus_get_property`, `dbus_set_property`, `dbus_call_method` (no
+  allowlist anywhere; server registered disabled/network-unshared).
+  The only hardcoded tuples in-tree: `mpris_control` (session bus,
+  destination RPC/default `org.mpris.MediaPlayer2.spotify`, path
+  `/org/mpris/MediaPlayer2`, interface `org.mpris.MediaPlayer2.Player`,
+  methods PlayPause/Next/Previous/Stop) and `notification_summarize`
+  (`org.freedesktop.Notifications`, `GetInformation`; its `limit` arg
+  is RPC-supplied and unclamped despite schema 1–50). No in-tree
+  callers of the passthrough tools exist. **Proposed decision when
+  approved:** allowlist = the two hardcoded surfaces above plus
+  `org.freedesktop.DBus.Properties.Get/Set` only for enumerated
+  destination/interface pairs the bridge legitimately needs;
+  deny-by-default otherwise. Until then the spawning MCP host remains
+  the trust boundary (same-user stdio process).

@@ -729,3 +729,71 @@ Post-reboot (new boot_id `a2c164e7…` vs recorded `5c012162…`):
   owner completes any authentication prompt personally; no
   passwordless sudo); BD-9 machinery (exact-candidate CI,
   SBOM/signing, independent review, pilot); push decision.
+
+## 7. Addendum (2026-12-11, third session): live-guest cases, binding evidence, trace fixes
+
+### 7.1 Remaining guest cases (same preserved overlay, TCG; boot `efbc4c7a…`)
+
+Labels are deliberate: **LIVE-GUEST** = real guest OS processes/filesystem;
+**PROTOTYPE-IN-GUEST** = experimental coordinator/gate/backup APIs driven in
+the guest with real process kills (not the production installer).
+
+| Case | Kind | Result |
+|---|---|---|
+| Stage-00 refusal (fake `lsb_release` 20.04) | LIVE-GUEST | rc=1; OS + RAM gates fired; **zero files** in scratch HOME |
+| Stage-00 with RAM override (guest has 3 GiB) | LIVE-GUEST | Hard gates pass (override announced); stage then fails rc=1 at its Python-env step: `defusedxml` missing from the **system** interpreter (venv PATH does not take — script pins its interpreter). Recorded finding, not a pass |
+| Dry-run `--profile macos-only --only 00,10,20` | LIVE-GUEST | **rc=0**, all 3 stages pass; scratch HOME empty afterwards; no `/tmp/macubuntu-dryrun-virtual` created — zero-side-effect dry-run proven live |
+| Coordinator kill-matrix (6 crash points, real `os._exit` in child) | PROTOTYPE-IN-GUEST | **6/6 MATCH**: `no-transaction`, `prepared-not-published`, `aborted-not-flipped` (rollback correctly refused), `aborted-units-applied` (rollback restores), `needs-verify` ×2 (`commit_verify` ok) |
+| Admission controller kill mid-close | PROTOTYPE-IN-GUEST | Takeover refused while alive (`WrongController`); kill → `recover_controller` → REVIEW → `verify_and_reopen` → OPEN |
+| Backup tamper sequence | PROTOTYPE-IN-GUEST | Good snapshot `ok=True`; byte-flipped copy `ok=False, hash_match=False`; signed verify ok; tampered manifest `ok=False`; sandbox restore ok for good, refused (`BackupValidationError`) for tampered |
+| Import timings (planning only) | LIVE-GUEST | `config` import 0.48–0.52 s; `router` import 3.45–8.77 s (TCG variance — not representative of target hardware) |
+
+Detection fix along the way: my first driver read `recover()["state"]`
+(actual key: `status`) — driver bug, corrected; the 6/6 matrix above is
+the rerun.
+
+### 7.2 Runtime binding/memory evidence (`c287c60`, guest-verified)
+
+`proc_binding` implements the §7-trace proposal as *evidence*, not a gate:
+spawn capture in `llama_server` (owned pid/argv/starttime), observe-only
+capture in `gear05` after `running()` and measured release assessment
+after confirmed cleanup. **Identity checks and child exit are explicitly
+not treated as proof** of ownership or memory release (see module
+docstring): `verified` needs starttime-pinned pid + exact argv +
+socket-inode ownership for binding, and pid-absent + GPU-absent +
+host-band for release, with missing measurements = unverified.
+15-test suite passes on WSL and in-guest (live child socket binding).
+Remaining BD-5 decisions (enforcement point, tolerance band,
+injected-runner seam) are grouped for the completion review; V5 real
+evidence still needs P2 artifacts. Full suite: 7002 passed
+(`full-proc-binding.log` SHA-256 `8994c641…`).
+
+### 7.3 Trace fixes (`0e58e96`) + one pre-existing flake fixed
+
+Spotlight rofi payload validation and `os_shim.open_url` http(s)-only
+allowlist (trace §8). Full-suite run first exposed a pre-existing flake in
+`test_restart_token_consumed_by_restarted_process`: tampering by appending
+`ff` is a no-op for tokens already ending `ff` (~1/256). Fixed to flip the
+first hex char; 6/6 repeats pass. Final full suite on the exact tree:
+**7022 passed, 17 skipped, 0 failed** (`full-trace-fixes2.log` SHA-256
+`9dab147b…`); spotlight/os_shim/binding suites also pass in-guest (60).
+
+### 7.4 Performance / Connect / release notes (planning & design only)
+
+- **Performance:** guest timings above are emulator planning data only.
+  P0 still needs authorized target hardware; no optimization claimed.
+- **Connect (design options, no implementation):** recommended —
+  direct LAN **mTLS with QR-code pairing + short-authentication-string
+  confirmation**, device keys pinned after pairing, no cloud relay
+  (privacy), no unauthenticated listener. Rejected: plain TCP (no
+  identity), cloud relay (metadata/third-party trust), D-Bus-only
+  (same-machine scope). Pairing/transport approval still required.
+- **Release prep:** candidate-freeze preflight is now concrete —
+  protected-hashes `--check`, module-manifest `--check`, clean-tree +
+  tree-hash equality proof (as performed for `c287c60`/`0e58e96`
+  candidates), full-suite log retention. CI/SBOM/signing/pilot remain
+  owner-unassigned procedures (§E of the checklist); nothing executed.
+
+**Phase 1 remains NO-GO, 0/16 gates PASS** (guest evidence feeds gates;
+it does not pass them without G10 exact-candidate CI, G06 review, and
+sign-off).

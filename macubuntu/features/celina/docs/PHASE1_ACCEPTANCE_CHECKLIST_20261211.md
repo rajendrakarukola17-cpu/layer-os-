@@ -15,10 +15,10 @@ in flight (see session report for final HEAD).
 
 | Gate | Impl | Fixture | Real | Release | Dependency / next action |
 |---|---|---|---|---|---|
-| G01 Lifecycle | Owned-per-request gear05, dispatch, smolLM, micro, mirage unified semantics; latch+CLI | Full suite green incl. lifecycle/identity suites (6970/17/0 at `c636a51` tree) | **None** — no real llama-server/model in tree | None | P2 pins + V5/V9 VM runs (BD-7/BD-8 approvals) |
+| G01 Lifecycle | Owned-per-request gear05, dispatch, smolLM, micro, mirage unified semantics; latch+CLI; kernel binding + measured memory-release evidence implemented observe-only (`c287c60`, proc_binding) | Full suite green incl. binding suite (live local-socket child) | Binding suite passes in guest too (15); **no real llama-server/model** — V5/V9 pending P2 | None | P2 pins + V5/V9 VM runs; binding/GPU criteria decisions (BD-5 review) |
 | G02 Admission/writers | BD-1 enrollment implemented env-gated (`267f124`, default OFF); xproc gate + writer_gate partial | Enrollment/xproc/coordinator suites green (WSL + guest VM) | Guest-VM (TCG) enrollment tests pass; no production wiring | None | Enablement decision (Q4 held); V6 |
-| G03 Installer/update/uninstall | Journaled coordinator prototype, stages dry-run guarded; legacy updater disabled | Stage/installer fixture sweeps green | None (no live install) | None | V1–V4, V7 VM runs; D-06 held |
-| G04 Data/migration/backup | Snapshot/sign/sandbox-restore harness; in-place restore **disabled by design** | Backup/storage guard suites green | None | None | Coordinated capture protocol + V10 |
+| G03 Installer/update/uninstall | Journaled coordinator prototype, stages dry-run guarded; legacy updater disabled | Stage/installer fixture sweeps green | **Live-guest (evidence §7):** stage-00 refusal rc=1 zero writes; dry-run subset (00,10,20) rc=0 zero writes; coordinator kill-matrix 6/6 in-guest. No live (non-dry) install run | None | V1 live-install/V3/V4 completion; D-06 held |
+| G04 Data/migration/backup | Snapshot/sign/sandbox-restore harness; in-place restore **disabled by design** | Backup/storage guard suites green | Backup tamper/sandbox sequence executed in guest (good/tampered/signed all correct, §7); no representative production stores | None | Coordinated capture protocol + V10 |
 | G05 Recovery/safe mode | Narrow inspection only | Fixtures only | None | None | V7/V8 VM drills |
 | G06 Security review | Fail-closed seams, broker default-off | Security fixture suites green | None | **No independent review** | Reviewer assignment; V12 |
 | G07 Supply chain | Pins file 32 BLOCKED; 8 researched (doc only) | Metadata rechecks 2026-12-11 (§D below) | No artifacts verified locally | No sign-off | Per-artifact approval (BD-7) |
@@ -37,10 +37,10 @@ in flight (see session report for final HEAD).
 | Item | Impl | Fixture | Real | Next action / blocker |
 |---|---|---|---|---|
 | BD-1 enrollment (Q3) | **Implemented** (`267f124`): `admission_enrollment.py` + env-gated `config.py` hook, single-entry pin regen, manifest regen; default OFF | 12 enrollment tests (fresh-interpreter on/off, fail-closed, verified rollback, exclusion blocking) + full suite 6985→6987 green | Enrollment suite passes in QEMU guest (Ubuntu 26.04.1, TCG); hard power-off drill recorded in evidence | Enablement (Q4) held; default-on needs VM evidence + separate approval |
-| BD-5 lifecycle consolidation | gear05/dispatch/smolLM/micro/mirage fixture-unified; runner contract stated; endpoint-binding mechanism proposal recorded (trace §7: owned pid + /proc cmdline + socket-inode ownership + strict /models id; GPU baseline-band criteria) | Full-suite green at each step | None (V5/V9 pending; needs P2 artifacts) | P2 pins → V5/V9; binding/GPU criteria + runner-seam decisions at completion review |
+| BD-5 lifecycle consolidation | Fixture-unified lifecycle; runner contract stated; **kernel binding + memory-release evidence implemented observe-only** (`proc_binding`, spawn capture in `llama_server`, gear05 capture+assess hooks — no dispatch change) | Binding suite 15 (fake procfs + live child) green in WSL and guest; full suite 7002 | None for real llama-server (V5/V9 pending P2) | Decisions at completion review: binding required-checks enforcement, GPU/host tolerance band, injected-runner seam — then P2 → V5/V9 |
 | BD-6 canonical manifest | Inventory done; **no manifest created/wired** | n/a | n/a | Blocked: BD-5 complete **and** G07 trusted pins |
 | BD-7 pins (G07) | 32 BLOCKED maintained; 8 researched in doc only | Metadata rechecks (§D) | No artifact downloaded/verified | Owner sign-off per artifact; access-route decisions (20 repos); llama build naming |
-| BD-8 VM/hardware (V1–V15,P1–P4) | Plan complete + gaps recorded (evidence §5.12) | Fixture precursors | **Partial (evidence §6):** disposable QEMU/TCG Ubuntu 26.04.1 guest — 151 fixture tests passed in-guest (50 + 101), hard power-off drill passed (stale-boot fail-closed, operator recovery); live-install/kernel/destructive/real-model steps not run | P1 (D-06), P2 (pins), P3 (enablements), P4 (D-04); KVM timing rerun optional (owner elevation) |
+| BD-8 VM/hardware (V1–V15,P1–P4) | Plan complete + gaps recorded (evidence §5.12) | Fixture precursors | **Partial (evidence §§6–7):** QEMU/TCG Ubuntu 26.04.1 guest — power-off drill passed; live stage-00 refusal + dry-run zero-write; coordinator kill-matrix 6/6; admission controller-kill and backup-tamper sequences; binding/trace suites in-guest. Live (non-dry) install, kernel, destructive opt-ins, real-model steps not run | P1 (D-06), P2 (pins), P3 (enablements), P4 (D-04); KVM timing rerun optional (owner elevation) |
 | BD-9 CI/signing/pilot | Procedures drafted §E below; nothing executed | Local suite only | None | Candidate freeze + owners + key decisions (Q13/Q14) |
 | Runtime backlog 1 (Gear0 tokenizer) | Deterministic fallbacks; ONNX disabled | Determinism fixtures | No artifacts/vectors | Reference vectors + trusted artifacts (G07) |
 | Runtime backlog 2 (worker selection) | Residency doc + lifecycle fixes this session | Lifecycle suites | None | Consolidation decision after V5 |
@@ -58,14 +58,14 @@ in flight (see session report for final HEAD).
 
 | Item | Status | Evidence | Blocker / next |
 |---|---|---|---|
-| P0 baseline/Lab | Plan complete, owner unassigned | Fixture timings only (not representative) | Authorized target hardware |
+| P0 baseline/Lab | Plan complete, owner unassigned | Guest TCG timings recorded (config import ~0.5 s, router import 3.4–8.8 s — emulator, not representative) | Authorized target hardware |
 | P1 Guardian | Monitor-first plan; no code | — | P0 data; privacy/overhead review |
 | P2 preload/LAUNCH optimizer | Existing stage measured-by-inspection only | Dry-run fixtures | Real-disk measurements (V-plan adjacent) |
 | P3 Celina↔desktop coordination | Design tied to lifecycle manager | Fixtures | V5/V14 measurements |
 | P4 perceived-speed polish | Deferred until baseline | — | P0 data |
 | Connect audit | **Done** (ownership map) | Source trace | — |
 | Connect threat model | **Done as outline** (evidence §5.11) | STRIDE table | Owner scope decision |
-| Connect architecture | Draft proposed, not implemented | Doc only | Pairing/transport design approval |
+| Connect architecture | Options+recommendation drafted (evidence §7: LAN mTLS w/ QR pairing + SAS recommended; unauthenticated TCP and cloud-relay rejected with reasons); not implemented | Doc only | Pairing/transport design approval |
 | LocalSend verification | Not verified (GUI entry only) | Registry trace | Real-device programmability proof |
 | Connect implementation | Not started | None | All above + independent review |
 
