@@ -797,3 +797,83 @@ first hex char; 6/6 repeats pass. Final full suite on the exact tree:
 **Phase 1 remains NO-GO, 0/16 gates PASS** (guest evidence feeds gates;
 it does not pass them without G10 exact-candidate CI, G06 review, and
 sign-off).
+
+## 8. Addendum (2026-12-11, fourth session): binding race review + semantics fix
+
+### 8.1 Endpoint-binding mechanism review (observe-only until enforcement decision)
+
+Reviewed `proc_binding` + spawn capture + `gear05` hooks for races and
+failure modes. The mechanism stays **observe-only**; nothing here gates
+dispatch yet.
+
+- **Capture window:** `llama_server.load` captures pid/argv/starttime
+  immediately after `Popen`. If the child dies instantly, starttime is
+  `None` (→ unverified) or, in the vanishingly small pid-recycle window,
+  a reuser's — backstopped by the argv checks. For enforcement, compare
+  the **full** argv tuple against the spawn-captured argv (stronger than
+  the current token checks); planned as the pre-enforcement hardening.
+- **TOCTOU:** evidence captured after `running()` but before chat leaves
+  a check-then-chat window (child dies → foreign server rebinds the port).
+  Enforcement design must re-verify immediately before chat and again
+  post-chat (socket-inode ownership makes foreign rebound detectable),
+  and treat unverified as refusal. A `pidfd` (Linux pidfd_open/poll) is
+  the stronger future primitive: it pins the exact process incarnation
+  and reports its exit without pid-reuse ambiguity — evaluated, not
+  adopted yet (platform surface + test cost).
+- **Socket ownership:** listen-state (0A) inode from `/proc/net/tcp[6]`
+  (field 9) ∩ pid fd `socket:[inode]` set. Dual-stack appears in tcp6
+  (unioned). TIME_WAIT/established excluded. `hidepid` can hide other
+  users' fds — our child is same-uid, and any unreadable evidence yields
+  unverified, never assumed.
+- **Unavailable evidence:** non-Linux, missing `/proc`, missing
+  `expected_starttime`, or absent GPU tooling (incl. ROCm-only hosts)
+  all yield `verified=False` fail-closed. `expected_starttime=None`
+  can never verify.
+- **Memory semantics corrected this session:** global `MemAvailable`
+  recovery is **context only** — it neither proves per-model release
+  nor vetoes per-model evidence. `verified` now requires per-model
+  evidence only (starttime-pinned pid absent + no GPU memory for pid);
+  an out-of-band host reading with pid+GPU absent still verifies, and
+  in-band alone with unknown GPU still does not. RED→GREEN test added;
+  full suite re-run on the amended candidate (see §8.3 log line).
+
+### 8.2 Stage-8/9 live-guest results (KVM-as-root in WSL; overlay preserved)
+
+| Case | Kind | Result |
+|---|---|---|
+| Binding suite in-guest (band + argv-exact files) | LIVE-GUEST | 17 passed |
+| Stage-00 live (guest `defusedxml==0.7.1` installed; RAM override announced) | LIVE-GUEST | **rc=0** (prior system-interpreter failure resolved guest-side) |
+| Live install subset (00,10,20, macos-only, fail-fast) | LIVE-GUEST | rc=1 with **recorded failures**: pipx `gnome-extensions-cli==1.4.0` failed; MacTahoe GTK theme failed. All other subset work executed (apt stage‑10 completed) |
+| `--verify` after subset install | LIVE-GUEST | rc=1: **13 required failures, 44 optional warnings** (stable across reruns; per-item categorization from the preserved guest log remains open — counts only) |
+| Interruption (SIGKILL process group mid-stage‑20) | LIVE-GUEST | Kill effective mid-install |
+| Installer `--rollback` after interruption | LIVE-GUEST | **rc=1 “No snapshot to roll back”** — recovery gap: snapshots from the prior completed install were not discovered/applied by rollback. Recorded as a technical finding, not a pass |
+| Reinstall to completion | LIVE-GUEST | rc=1, same two recorded failures (deterministic) |
+| Admission controller kill **inside** `maintenance_exclusion` | PROTOTYPE-IN-GUEST | Writer lease refused during exclusion; kill → REVIEW → reopen OPEN |
+| WAL snapshot under active writer | PROTOTYPE-IN-GUEST | 3/3 snapshots `ok=True`; final snapshot 99 rows validated |
+| **True power-off mid-publish** (pause after pointer flip → host `kill -9` QEMU → reboot same overlay) | PROTOTYPE-IN-GUEST | New boot: `different-boot`; old boot: `needs-verify/publishing, current=gen2`; `commit_verify` → `committed`. Durable journal classification exactly as designed |
+| D‑06 dry-run (guest) | LIVE-GUEST | rc=0; plan shows the wrong `ydotoold.service` disable/rm lines (installed unit is `ydotool.service` per stage‑30/verify) |
+| D‑06 live uninstall (guest only, no purge) | LIVE-GUEST | rc=0 “rollback complete”; `/etc/macubuntu` removed; data preserved. Orphan checks inconclusive for ydotool/wrappers (stages 30/features never installed in this guest) — code review remains primary D‑06 evidence |
+
+Guest was shut down cleanly after each stage; overlay preserved at
+`/home/tester/phase1-vm/overlay.qcow2`. Two guest-side `ssh` client wedges
+(post-connect hangs on background-launch sessions) were resolved by
+terminating **only** the wedged clients; guest, QEMU, and drill children
+were untouched and healthy throughout (verified by independent probes).
+
+### 8.3 Log lines + incomplete-vs-held matrix
+
+Full-suite logs (WSL clones, `/home/tester/phase1-env-20261211/logs/`):
+`full-mem-band-context.log` SHA-256
+`d9ebbaa74c61ab133ca463806e94f9ebecbd8caf8518c0d31b6e21f2620d7735`
+(7023 passed); `full-argv-exact.log` SHA-256
+`9fc00356fa80d4cd044a8d84ed3b4a33d4fa6cfcba3a0dcc6b2c7bd37adcd34f`
+(7024 passed). Binding guest reruns: 15 → 17 passed across stages.
+
+**Technically incomplete (not approval-blocked):** installer rollback
+snapshot discovery after interruption (above); verify 13-required-failure
+categorization; pipx/theme recorded install failures; binding enforcement
+wiring (observe-only by design pending BD‑5 decision); D‑06 receipt
+redesign implementation (review complete, replacement not built).
+**Held for approval:** model downloads/pins (G1–G6), BD‑1 default-on,
+D‑06 live-host application, real devices, signing/pilot/push, hosted CI.
+See `PHASE1_APPROVAL_PACKAGE_20261211.md` for the decision-ready record.
