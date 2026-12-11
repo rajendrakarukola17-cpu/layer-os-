@@ -289,7 +289,8 @@ def test_memory_fts_backfills_kg_triples_on_upgraded_db(tmp_path):
 # ---------------------------------------------------------------------------
 def test_nautilus_quick_look_keyd_and_continuity_hub(tmp_path):
     stage45 = (REPO_ROOT / "stages/45-apps-backups-search.sh").read_text(encoding="utf-8")
-    for pkg in ("gnome-sushi", "evince-thumbnailer", "ffmpegthumbnailer"):
+    # evince provides the thumbnailer on Ubuntu 26.04 (no standalone package).
+    for pkg in ("gnome-sushi", "evince", "ffmpegthumbnailer"):
         assert pkg in stage45
 
     keyd_main = (REPO_ROOT / "system/keyd/macubuntu.conf").read_text(encoding="utf-8")

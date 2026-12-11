@@ -113,6 +113,28 @@ def test_verify_models_ini_parsing_and_preset_parallel_alignment():
     assert "9>&-" in install
 
 
+def test_stage45_evince_package_and_apt_guards():
+    s45 = (MACUBUNTU / "stages" / "45-apps-backups-search.sh").read_text(encoding="utf-8")
+    # evince-thumbnailer does not exist on Ubuntu 26.04 (guest E: Unable to locate);
+    # the `evince` package provides the thumbnailer.
+    assert "evince-thumbnailer" not in s45
+    assert "gnome-sushi evince ffmpegthumbnailer" in s45
+    # Bare apt_install_each under set -e hard-kills the stage on any single
+    # package failure; per-package failures are already record_fail'ed.
+    for name in ("45-apps-backups-search.sh", "10-base-deps.sh", "30-input-typography.sh"):
+        text = (MACUBUNTU / "stages" / name).read_text(encoding="utf-8")
+        for ln in text.splitlines():
+            if ln.strip().startswith("#"):
+                continue
+            if "apt_install_each" in ln and "||" not in ln and "\\" not in ln:
+                raise AssertionError(f"unguarded apt_install_each in {name}: {ln.strip()}")
+
+
+def test_verify_ulauncher_required_only_when_thirdparty_allowed():
+    verify = (MACUBUNTU / "stages" / "99-verify.sh").read_text(encoding="utf-8")
+    assert 'check_cmd ulauncher            "Ulauncher"             "$INSTALL_THIRDPARTY"' in verify
+
+
 def test_stage20_theme_installers_run_with_term():
     # Every theme install.sh invocation must carry TERM (setterm-safe).
     for needle in ("./install.sh -l -c Dark", "./install.sh -l", "-c Dark -N glassy"):

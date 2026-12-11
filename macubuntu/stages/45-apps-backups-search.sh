@@ -32,7 +32,10 @@ case "$LAUNCHER_CHOICE" in
 esac
 
 step "Installing Quick Look (gnome-sushi + PDF/HEIC/WebP/video thumbnailers), Timeshift, BorgBackup, Mission Center & Pika Backup..."
-apt_install_each gnome-sushi evince-thumbnailer ffmpegthumbnailer heif-gdk-pixbuf heif-thumbnailer webp-pixbuf-loader borgbackup
+# evince provides the thumbnailer on 26.04 (standalone pkg absent there).
+# || true: per-package failures are already record_fail'ed inside
+# apt_install_each; a bare call hard-kills this stage under set -e.
+apt_install_each gnome-sushi evince ffmpegthumbnailer heif-gdk-pixbuf heif-thumbnailer webp-pixbuf-loader borgbackup || true
 # timeshift is owned solely by Stage 61 (recovery-polish) — installed there btrfs-only.
 install_flatpak io.missioncenter.MissionCenter
 install_flatpak org.gnome.World.PikaBackup
@@ -157,7 +160,7 @@ else
 fi
 
 step "Installing pinned macOS keyboard remap repo & accessibility tools..."
-apt_install_each autokey-gtk orca speech-dispatcher kmag
+apt_install_each autokey-gtk orca speech-dispatcher kmag || true
 REMAP_DIR="$HOME/.local/src/gnome-macos-remap-wayland"
 ensure_dir "$HOME/.local/src"
 clone_pinned_repo "gnome-macos-remap-wayland" "$REMAP_DIR" \
@@ -168,7 +171,7 @@ record_manual "Note: AutoKey applies to X11/XWayland apps, not native Wayland su
 step "Configuring search backend: $SEARCH_BACKEND"
 case "$SEARCH_BACKEND" in
     lightweight)
-        apt_install_each fd-find ripgrep
+        apt_install_each fd-find ripgrep || true
         if [[ "$DRY_RUN" == "1" ]]; then
             echo "      [dry-run] mask Tracker3 / LocalSearch indexers to keep idle RAM low on 8GB machines"
         elif command -v systemctl >/dev/null 2>&1; then

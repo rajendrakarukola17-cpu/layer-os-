@@ -26,7 +26,7 @@ gset org.gnome.desktop.interface text-hinting      "'slight'"
 gset org.gnome.desktop.interface text-antialiasing "'$FONT_AA'"
 
 step "Installing clean sans-serif, monospace, and emoji fonts..."
-apt_install_each fonts-inter fonts-open-sans fonts-roboto fonts-firacode fonts-noto-core fonts-noto-color-emoji
+apt_install_each fonts-inter fonts-open-sans fonts-roboto fonts-firacode fonts-noto-core fonts-noto-color-emoji || true
 
 # --- Phase A: XWayland crispness (scale-monitor-framebuffer + xwayland-native-scaling) ---
 if is_true "$ENABLE_HIDPI_FONTS"; then

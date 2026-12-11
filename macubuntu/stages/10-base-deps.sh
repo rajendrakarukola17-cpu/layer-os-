@@ -22,7 +22,7 @@ apt_install_each \
     python3-yaml python3-jsonschema python3-httpx \
     flatpak gnome-tweaks gnome-shell-extension-manager \
     sassc optipng inkscape imagemagick libglib2.0-dev-bin iproute2 \
-    libnotify-bin zenity xdg-desktop-portal xdg-desktop-portal-gnome
+    libnotify-bin zenity xdg-desktop-portal xdg-desktop-portal-gnome || true
 
 if is_true "$ENABLE_CELINA"; then
     step "Installing built-in Celina Wayland perception, audio, sandbox & search utilities..."
@@ -32,7 +32,7 @@ if is_true "$ENABLE_CELINA"; then
         espeak-ng libportaudio2 portaudio19-dev \
         fd-find ripgrep bubblewrap python3-uno \
         gir1.2-atspi-2.0 \
-        tesseract-ocr tesseract-ocr-eng tesseract-ocr-tel tesseract-ocr-hin
+        tesseract-ocr tesseract-ocr-eng tesseract-ocr-tel tesseract-ocr-hin || true
     if is_true "$ENABLE_EXPERIMENTAL_UINPUT"; then
         step "Installing opt-in experimental ydotool fallback (ENABLE_EXPERIMENTAL_UINPUT=true)..."
         apt_install ydotool || record_fail "apt: ydotool"

@@ -176,7 +176,7 @@ check_cmd celina-island        "Celina Island UI"      true  "$CELINA_SEL"
 check_cmd celina-spotlight     "Celina Spotlight"      true  "$CELINA_SEL"
 check_cmd celina-writing-tools "Celina Writing Tools"  false "$CELINA_SEL"
 check_cmd celina-live-text     "Celina Live Text OCR"  false "$CELINA_SEL"
-check_cmd ulauncher            "Ulauncher"             true  "$ULAUNCHER_SEL"
+check_cmd ulauncher            "Ulauncher"             "$INSTALL_THIRDPARTY"  "$ULAUNCHER_SEL"
 
 echo ""
 echo "--- Private File & Directory Permissions (0700 / 0600) ---"
