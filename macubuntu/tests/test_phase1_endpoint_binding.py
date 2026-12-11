@@ -168,6 +168,27 @@ def test_assess_memory_release_requires_measurements(tmp_path):
     assert gpu_held["verified"] is False
 
 
+def test_assess_host_band_is_context_not_per_model_proof(tmp_path):
+    """Global MemAvailable outside the band must not veto per-model evidence,
+    and inside-band alone must never verify without pid+GPU evidence."""
+    root = _fake_proc(tmp_path)
+    out_of_band = pb.assess_memory_release(
+        4242, expected_starttime=999, baseline_available_kb=100000,
+        current_available_kb=50000, tolerance_kb=1024, gpu_csv_text="777, 128\n",
+        proc_root=root,
+    )
+    assert out_of_band["checks"]["host_memory_within_band"] is False
+    assert out_of_band["verified"] is True  # pid gone + no GPU mem for pid
+
+    band_only = pb.assess_memory_release(
+        4242, expected_starttime=999, baseline_available_kb=100000,
+        current_available_kb=100000, tolerance_kb=1024, gpu_csv_text=None,
+        proc_root=root,
+    )
+    assert band_only["checks"]["host_memory_within_band"] is True
+    assert band_only["verified"] is False  # GPU unknown => unverified
+
+
 @pytest.mark.skipif(not Path("/proc/net/tcp").exists(), reason="no procfs net table")
 def test_live_socket_binding_against_real_child():
     code = (

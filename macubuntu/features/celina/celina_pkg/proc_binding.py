@@ -13,10 +13,12 @@ Prepared for BD-5 (not yet a dispatch gate). Honest semantics:
   and the listening socket inode for the port is present in that pid's
   fd table (``socket:[inode]``).
 - Memory release is measured, never inferred from exit: the original
-  pid (starttime-pinned) must be gone, the pid must hold no GPU memory
-  (vendor query — absent tooling means *unverified*, not released), and
-  host available memory must return within an explicit tolerance band
-  chosen by the operator/review (default 0 = no band claimed).
+  pid (starttime-pinned) must be gone and the pid must hold no GPU
+  memory (vendor query — absent tooling means *unverified*, not
+  released). Host ``MemAvailable`` recovery is reported as context
+  only: global available-memory movement is not per-model proof (it
+  neither verifies release alone nor vetoes per-model pid+GPU
+  evidence), so it never gates ``verified``.
 
 Any unavailable measurement (non-Linux, hidepid, missing tables) yields
 ``None`` for that check and ``verified=False`` — fail-closed by shape.
@@ -256,8 +258,11 @@ def assess_memory_release(
 ) -> dict:
     """Measured memory-release assessment for the original (starttime-pinned) pid.
 
-    Child exit alone is never sufficient: GPU/host residue must be
-    measured, and a missing measurement is ``None`` (unverified).
+    Child exit alone is never sufficient: GPU residue must be measured,
+    and a missing measurement is ``None`` (unverified). ``verified``
+    requires per-model evidence (pid absent + no GPU memory for pid);
+    ``host_memory_within_band`` is global context only and does not
+    gate ``verified`` in either direction.
     """
     current_starttime = read_starttime(pid, proc_root)
     if current_starttime is None:
@@ -285,7 +290,10 @@ def assess_memory_release(
         "host_memory_within_band": host_within_band,
     }
     return {
-        "verified": all(v is True for v in checks.values()),
+        # Per-model evidence gates verified; the global host band is
+        # context only (see docstring) and never gates in either direction.
+        "verified": pid_absent is True and gpu_pid_absent is True,
+        "host_band_is_context_only": True,
         "pid": pid,
         "checks": checks,
         "current_rss_kb": read_rss_kb(pid, proc_root),

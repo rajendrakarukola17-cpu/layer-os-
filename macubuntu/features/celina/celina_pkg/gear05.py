@@ -741,11 +741,11 @@ def _assess_memory_release_after_cleanup(
     """Observe-only measured memory-release assessment after confirmed cleanup.
 
     Child exit / a silent port never counts as release: the original
-    starttime-pinned pid must be gone, hold no GPU memory (absent
-    vendor tooling => unverified), and host available memory must be
-    back within ``tolerance_kb`` of the pre-spawn baseline. The band
-    itself is a BD-5 completion-review decision (default 0 = none
-    claimed). Never raises; stored as ``server.memory_release_evidence``.
+    starttime-pinned pid must be gone and hold no GPU memory (absent
+    vendor tooling => unverified). Host MemAvailable vs the pre-spawn
+    baseline is recorded as context only — global recovery is not
+    per-model proof and does not gate the assessment either way.
+    Never raises; stored as ``server.memory_release_evidence``.
     """
     evidence: dict[str, Any] = {
         "verified": False,
