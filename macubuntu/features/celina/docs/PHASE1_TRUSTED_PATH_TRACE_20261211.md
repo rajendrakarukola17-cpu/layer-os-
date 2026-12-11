@@ -411,7 +411,85 @@ entry possible).
 2. ~~`ponytail_skill.install` fetch→scan-gate ordering proof, or disable~~ **RESOLVED by disablement `c636a51`** (fetcher removed; same full-suite evidence as item 1).
 3. Generic executors (`os_shim._run`, `artemis_bridge`, `mcp _run_cmd`):
    per-caller argv provenance for remaining modes/tools.
+   (**Partially resolved by §6 below.**)
 4. MCP stdio servers: RPC-input validation (paths, prompts, schedulers).
+   (**Partially resolved by §6 below**: scx `c636a51`, media `12ce9fe`;
+   dbus-method allowlist decision remains.)
 5. Endpoint-binding mechanism selection + GPU-memory criteria (plan gaps).
 6. Injected-runner contract enforcement decision at BD-5 completion review.
 7. Writer-gate enrollment for remaining writers (BD-1/BD-2, held).
+
+## 6. Deep-dive addendum: generic executors, MCP inputs, payload handlers (2026-12-11)
+
+Second-pass source reads resolving Appendix B items 3–4 as far as
+static trace allows (plus one code fix). Per-caller provenance:
+
+- **`plugins/os_shim._run(cmd)`** — every caller is a shim method
+  constructing a *fixed* argv table internally (sleep/shutdown/
+  restart/lock/trash/clipboard/screenshot/notification/open are
+  per-method constant argvs; `input=` only for clipboard write
+  paths). Entry `gear0_os_execute`: destructive handlers
+  (`sleep_computer`, `shutdown`, `restart`, `empty_trash`,
+  `lock_screen`) are **refused outright** — with `dry_run=False`
+  they return the ActionGate refusal text, with `dry_run=True`
+  a simulation string; neither executes (fail-closed, albeit the
+  dry_run naming inverts the usual meaning). Non-destructive
+  handlers execute fixed argvs. Residual: `get_clipboard` reads
+  clipboard contents into the return text (privacy, §3.3 class);
+  per-mode argv tables were spot-read, not exhaustively diffed
+  against each platform branch — item 3 remains **partially open**
+  for exhaustive per-mode provenance.
+- **`artemis_bridge`** — `run_task` is Tier-2 gated in-body
+  (`request_bound_approval` + `verify_and_consume`, artemis_bridge.py
+  ~235–255) before `_run_via_cli` builds
+  `[uv run|artemis, run, instruction, --profile, profile,
+  --device, serial]` (all argv elements, no shell; instruction/
+  profile/serial are RPC/user inputs confined to single argv
+  elements). `start()` spawns `bash <artemis_path>/start.sh` or
+  `artemis server --profile` — `artemis_path` must be an existing
+  operator-provisioned directory (no fetch in code); executing its
+  `start.sh` trusts that local provisioning (supply note, §3.7
+  class). No instantiations of `ArtemisBridge` were found elsewhere
+  in `celina_pkg` (library entry; consumers external/tests).
+- **`documents.open_document`** — guarded: target must resolve
+  within home and exist; argv chosen by extension from fixed
+  libreoffice/xdg-open table. Entry is string-routed tool dispatch
+  (0 static callers); residual is the user's default handler for
+  the file type (local trust).
+- **`spotlight_index._handle_rofi_mode`** — payload is the rofi
+  selection (local UI stdout): `wl-copy` (stdin), `xdg-open
+  <payload>`, `gnome-control-center <payload>`,
+  `celina-island --ask <payload>`. Inputs are local-user selections
+  over the spotlight index; a poisoned index entry could steer
+  xdg-open to an arbitrary handler/URL. Entry is operator-launched
+  rofi mode (`__main__`). Recorded; no code change (same-user UI
+  trust boundary, index integrity is the control point).
+- **`self_heal.apply_pill`** — pill must exist in the fixed `PILLS`
+  table; `{unit}` substitution into argv elements only (unit from
+  watcher-observed systemd unit names in journal output — local
+  trusted logs). `run_watcher` starts at module import (daemon
+  context): any local code importing `self_heal` starts journal
+  following — import-time side effect, noted.
+- **MCP media (`mcp_media_ondemand`)** — output path was already
+  server-generated (`~/Pictures/Celina/generated-<ts>.png`), binary
+  never auto-downloaded. **RESOLVED in `12ce9fe`:** width/height/
+  steps validated (non-numeric → structured error, no subprocess)
+  and clamped ([64, tier cap], steps [1,150]). Full-suite log
+  `full-media-hardening.log` SHA-256
+  `596f0a73e89cb066c8fcf7afa7693ed862ae2a689def6c5f24ed805ac7971251`
+  (6973 passed/17 skipped/0 failed on the exact tree).
+- **MCP dbus desktop remaining inputs** — `dbus_call_method` /
+  `dbus_set_property` destinations/interfaces/paths come from RPC
+  arguments and reach `gdbus` argv; the spawning MCP host is the
+  trust boundary (stdio process launched from local config).
+  Destination/interface allowlisting is **not** present —
+  recorded as residual item 4 remainder (same-user host trust;
+  hardening would need an owner decision on which D-Bus surfaces
+  the bridge may touch).
+
+Appendix B status after this addendum: item 3 **partially
+resolved** (os_shim/artemis/documents/self_heal provenance above;
+exhaustive per-mode argv diff for os_shim platform branches
+remains), item 4 **partially resolved** (scx `c636a51`, media
+`12ce9fe`; dbus-method allowlist decision remains). Items 5–7
+above are unaffected by this addendum.
