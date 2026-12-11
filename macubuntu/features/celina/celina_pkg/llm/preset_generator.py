@@ -259,7 +259,7 @@ def generate_router_preset(
         # declared ctx-size. Long-context aliases (deep/reasoning) keep
         # parallel=1; multi-slot fast aliases may override parallel in their
         # own [alias] section if needed.
-        "parallel = 1",
+        f"parallel = {cfg['parallel_slots']}",
         f"cache-type-k = {cfg['kv_cache_type']}",
         f"cache-type-v = {cfg['kv_cache_type']}",
         f"sleep-idle-seconds = {cfg['sleep_idle_seconds']}",

@@ -1074,11 +1074,13 @@ fi
 # 4. models.ini must match ai_tier Router Mode preset
 MODELS_INI="$HOME/.config/celina/models.ini"
 if [[ -f "$MODELS_INI" ]]; then
-    INI_PARALLEL="$(grep -oP '\^parallel = \\K[0-9]+' "$MODELS_INI" 2>/dev/null | head -1 || true)"
-    INI_KV="$(grep -oP '\^cache-type-k = \\K.*' "$MODELS_INI" 2>/dev/null | head -1 || true)"
+    INI_PARALLEL="$(grep -oP '^parallel = \K[0-9]+' "$MODELS_INI" 2>/dev/null | head -1 || true)"
+    INI_KV="$(grep -oP '^cache-type-k = \K.*' "$MODELS_INI" 2>/dev/null | head -1 || true)"
     INI_MODEL_SECTIONS="$(grep -c '^\[' "$MODELS_INI" 2>/dev/null || echo 0)"
     INI_MODEL_SECTIONS=$((INI_MODEL_SECTIONS - 1))  # exclude [*]
-    if [[ "$INI_PARALLEL" == "${LLM_PARALLEL_SLOTS:-}" && "$INI_KV" == "${LLM_KV_CACHE_TYPE:-}" && "$INI_MODEL_SECTIONS" -le "${LLM_MODELS_MAX:-0}" ]]; then
+    # Preset alias count may exceed --models-max (resident limit): the
+    # preset is a catalog, models-max bounds concurrently loaded models.
+    if [[ "$INI_PARALLEL" == "${LLM_PARALLEL_SLOTS:-}" && "$INI_KV" == "${LLM_KV_CACHE_TYPE:-}" ]]; then
         report_status "HEALTHY" "models.ini (ai_tier=$HW_AI_TIER)" "parallel=$INI_PARALLEL kv=$INI_KV sections=$INI_MODEL_SECTIONS (max=${LLM_MODELS_MAX:-})" "$HW_ASSERT"
     else
         report_status "WARNING" "models.ini mismatch" "parallel=${INI_PARALLEL:-none} kv=${INI_KV:-none} sections=$INI_MODEL_SECTIONS (profile: parallel=${LLM_PARALLEL_SLOTS:-} kv=${LLM_KV_CACHE_TYPE:-} max=${LLM_MODELS_MAX:-})" "$HW_ASSERT"

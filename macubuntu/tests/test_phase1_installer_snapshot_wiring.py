@@ -102,6 +102,17 @@ def test_stage70_profile_by_ram_tier_models_ini_and_lock_fd():
     assert 'ollama pull "${FINAL_OLLAMA_MODEL}" 9>&-' in s70
 
 
+def test_verify_models_ini_parsing_and_preset_parallel_alignment():
+    verify = (MACUBUNTU / "stages" / "99-verify.sh").read_text(encoding="utf-8")
+    assert r"^parallel = \K[0-9]+" in verify
+    assert r"^cache-type-k = \K.*" in verify
+    assert r"\\K" not in verify.split("models.ini must match")[1].split("report_status \"WARNING\" \"models.ini\"")[0]
+    preset = (MACUBUNTU / "features" / "celina" / "celina_pkg" / "llm" / "preset_generator.py").read_text(encoding="utf-8")
+    assert "parallel = {cfg['parallel_slots']}" in preset
+    install = (MACUBUNTU / "install.sh").read_text(encoding="utf-8")
+    assert "9>&-" in install
+
+
 def test_stage20_theme_installers_run_with_term():
     # Every theme install.sh invocation must carry TERM (setterm-safe).
     for needle in ("./install.sh -l -c Dark", "./install.sh -l", "-c Dark -N glassy"):

@@ -309,10 +309,12 @@ if [[ "${DRY_RUN:-0}" != "1" ]]; then
             sleep 2
             kill -0 "$$" 2>/dev/null || exit
         done
-    ) 2>/dev/null &
+    ) 9>&- 2>/dev/null &
     SUDO_KEEPALIVE=$!
 
-    exec > >(tee -a "$LOG_FILE") 2>&1
+    # 9>&- on tee too: neither helper may inherit the flock fd, or the
+    # install lock outlives install.sh and blocks the next run.
+    exec > >(tee -a "$LOG_FILE" 9>&-) 2>&1
 else
     LOG_FILE="(disabled in --dry-run; zero disk writes)"
 fi
