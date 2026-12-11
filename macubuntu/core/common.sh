@@ -438,7 +438,9 @@ rollback_all() {
         # (guest stage-11 reproduction). Fall back to sudo discovery.
         snap_id="$(ls -1dt "$SNAPSHOT_ROOT"/* 2>/dev/null | head -1 | xargs -r basename)"
         if [[ -z "$snap_id" ]]; then
-            snap_id="$(sudo ls -1dt "$SNAPSHOT_ROOT"/* 2>/dev/null | head -1 | xargs -r basename)"
+            # Glob must expand inside the privileged shell: the invoking
+            # shell cannot read the 0700 root-owned directory to expand it.
+            snap_id="$(sudo bash -c 'ls -1dt "$1"/* 2>/dev/null | head -1 | xargs -r basename' _ "$SNAPSHOT_ROOT")"
         fi
     fi
     local manifest_ok=0

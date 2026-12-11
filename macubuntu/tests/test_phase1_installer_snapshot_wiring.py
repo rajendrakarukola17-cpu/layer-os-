@@ -36,8 +36,10 @@ def test_stage10_gext_pin_exists_on_pypi():
 def test_rollback_discovery_falls_back_to_sudo_for_root_owned_snapshots():
     common = (MACUBUNTU / "core" / "common.sh").read_text(encoding="utf-8")
     rollback = common.split("rollback_all() {", 1)[1].split("PYEOF", 1)[0]
-    # Plain ls first (owned test roots), sudo fallback for 0700 root-owned dirs.
-    assert "sudo ls -1dt" in rollback
+    # Plain ls first (owned test roots), sudo fallback for 0700 root-owned
+    # dirs — with glob expansion inside the privileged shell (sudo bash -c),
+    # since the invoking shell cannot expand /* in a root-owned 0700 dir.
+    assert "sudo bash -c" in rollback
     assert "sudo test -f" in rollback
 
 
