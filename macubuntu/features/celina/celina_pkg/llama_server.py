@@ -17,6 +17,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from .proc_binding import read_starttime as _read_proc_starttime
+
 _LOG = logging.getLogger(__name__)
 _LFS_POINTER = b"version https://git-lfs.github.com/spec/v1"
 
@@ -231,6 +233,13 @@ class LlamaServer:
         # never be pointed at a file:// or custom-scheme URL.
         self.base_url = f"http://127.0.0.1:{self.port}"  # nosec B310 — loopback literal
         self._proc: subprocess.Popen[bytes] | None = None
+        # Owned-child identity captured at spawn for endpoint-binding
+        # evidence (proc_binding). Retained after unload() until the next
+        # load so post-cleanup memory assessment can pin the original
+        # pid/starttime; running() still keys off _proc alone.
+        self.owned_pid: int | None = None
+        self.owned_argv: list[str] = []
+        self.owned_starttime: int | None = None
         self._sleeping = False
         # Bounded tail of the current child's stderr, filled by a drain thread.
         self._stderr_tail = bytearray()
@@ -303,6 +312,9 @@ class LlamaServer:
             self.last_error = f"port {self.port} already in use"
             raise RuntimeError(self.last_error)
         self.model_path = str(model_path)
+        self.owned_pid = None
+        self.owned_argv = []
+        self.owned_starttime = None
         cmd = self.build_command(self.model_path)
         # stderr is captured rather than discarded: it is the only place
         # llama-server explains why it refused to start.
@@ -316,6 +328,14 @@ class LlamaServer:
             self.state = STATE_FAILED
             self.last_error = f"could not start llama-server for {self.model_path!r}: {exc}"
             raise
+        # Capture owned identity immediately at spawn (only reliable point):
+        # pid + argv + kernel starttime pin this exact process incarnation.
+        self.owned_pid = self._proc.pid
+        self.owned_argv = list(cmd)
+        try:
+            self.owned_starttime = _read_proc_starttime(self._proc.pid)
+        except Exception:  # noqa: BLE001 - evidence capture must never break load
+            self.owned_starttime = None
         self._sleeping = False
         # Drain immediately, before any waiting. Nothing else reads this pipe,
         # and the child blocks the moment it fills.

@@ -1,0 +1,221 @@
+"""Endpoint-to-child binding + memory-release assessment (BD-5 preparation).
+
+Binding "verified" requires ALL of: owned pid exists, kernel starttime
+matches the value captured for that pid (pid-reuse guard), argv names the
+exact model + port, and the listening socket inode for the port is owned
+via the pid's fd table. Anything unavailable => unverified (None), never
+assumed. Memory release similarly requires measured evidence: child exit
+or a silent port alone never counts as release.
+"""
+
+from __future__ import annotations
+
+import os
+import socket
+import subprocess
+import sys
+import time
+import types
+from pathlib import Path
+
+import pytest
+
+from celina_pkg import gear05, proc_binding as pb
+
+pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="procfs binding is Linux-only")
+
+TCP_SAMPLE = (
+    "  sl  local_address rem_address   st tx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+    "   0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000"
+    "     0        0 11111 1 0000000000000000 100 0 0 10 0\n"
+    "   1: 0100007F:1F91 00000000:0000 0A 00000000:00000000 00:00000000 00000000"
+    "     0        0 22222 1 0000000000000000 100 0 0 10 0\n"
+    "   2: 0100007F:1F92 0100007F:9C40 01 00000000:00000000 00:00000000 00000000"
+    "     0        0 33333 1 0000000000000000 100 0 0 10 0\n"
+)
+
+
+def _stat_text(pid: int = 4242, starttime: int = 987654321) -> str:
+    # comm deliberately contains a space and parentheses (worst case parse).
+    rest = ["S"] + ["0"] * 18 + [str(starttime)] + ["0"] * 30
+    return f"{pid} (llama server) {' '.join(rest)}\n"
+
+
+def test_parse_starttime_handles_spaced_comm():
+    assert pb.parse_starttime(_stat_text()) == 987654321
+    assert pb.parse_starttime("garbage") is None
+
+
+def test_parse_cmdline_splits_nul():
+    assert pb.parse_cmdline(b"llama-server\x00-m\x00/m.gguf\x00") == [
+        "llama-server", "-m", "/m.gguf",
+    ]
+    assert pb.parse_cmdline(b"") == []
+
+
+def test_parse_listen_socket_inodes_filters_port_and_state():
+    assert pb.parse_listen_socket_inodes(TCP_SAMPLE, 8080) == {"11111"}
+    assert pb.parse_listen_socket_inodes(TCP_SAMPLE, 8081) == {"22222"}
+    # 8082 appears only as an established (01) socket: not listening.
+    assert pb.parse_listen_socket_inodes(TCP_SAMPLE, 8082) == set()
+    assert pb.parse_listen_socket_inodes(TCP_SAMPLE, 9999) == set()
+
+
+def test_pid_socket_inodes_reads_fd_symlinks(tmp_path):
+    fd_dir = tmp_path / "4242" / "fd"
+    fd_dir.mkdir(parents=True)
+    os.symlink("socket:[11111]", fd_dir / "3")
+    os.symlink("pipe:[999]", fd_dir / "4")
+    os.symlink("socket:[22222]", fd_dir / "5")
+    assert pb.pid_socket_inodes(4242, proc_root=tmp_path) == {"11111", "22222"}
+    assert pb.pid_socket_inodes(9999, proc_root=tmp_path) == set()
+
+
+def _fake_proc(tmp_path: Path, *, starttime: int = 555, argv=("llama-server", "-m", "/models/m.gguf", "--port", "8080"), inodes=("11111",)):
+    pid_dir = tmp_path / "4242"
+    (pid_dir / "fd").mkdir(parents=True)
+    (pid_dir / "stat").write_text(_stat_text(4242, starttime))
+    (pid_dir / "cmdline").write_bytes(b"\x00".join(a.encode() for a in argv) + b"\x00")
+    for i, inode in enumerate(inodes):
+        os.symlink(f"socket:[{inode}]", pid_dir / "fd" / str(3 + i))
+    return tmp_path
+
+
+def test_verify_owned_endpoint_verified_only_when_all_pass(tmp_path):
+    root = _fake_proc(tmp_path)
+    ev = pb.verify_owned_endpoint(
+        4242, model_path=Path("/models/m.gguf"), port=8080,
+        expected_starttime=555, proc_root=root, tcp_text=TCP_SAMPLE,
+    )
+    assert ev["verified"] is True
+    assert ev["checks"]["listening_socket_owned"] is True
+
+
+@pytest.mark.parametrize("starttime,argv,port,inodes_tcp,expect_key", [
+    (556, ("llama-server", "-m", "/models/m.gguf", "--port", "8080"), 8080, TCP_SAMPLE, "starttime_match"),
+    (555, ("llama-server", "-m", "/models/other.gguf", "--port", "8080"), 8080, TCP_SAMPLE, "argv_model_match"),
+    (555, ("llama-server", "-m", "/models/m.gguf", "--port", "9999"), 8080, TCP_SAMPLE, "argv_port_match"),
+    (555, ("llama-server", "-m", "/models/m.gguf", "--port", "8080"), 8080, TCP_SAMPLE.replace("11111", "77777"), "listening_socket_owned"),
+])
+def test_verify_owned_endpoint_any_mismatch_unverified(tmp_path, starttime, argv, port, inodes_tcp, expect_key):
+    root = _fake_proc(tmp_path, starttime=starttime, argv=argv)
+    ev = pb.verify_owned_endpoint(
+        4242, model_path=Path("/models/m.gguf"), port=port,
+        expected_starttime=555, proc_root=root, tcp_text=inodes_tcp,
+    )
+    assert ev["checks"][expect_key] is False
+    assert ev["verified"] is False
+
+
+def test_verify_owned_endpoint_requires_starttime_and_live_pid(tmp_path):
+    root = _fake_proc(tmp_path)
+    ev = pb.verify_owned_endpoint(
+        4242, model_path=Path("/models/m.gguf"), port=8080,
+        expected_starttime=None, proc_root=root, tcp_text=TCP_SAMPLE,
+    )
+    assert ev["checks"]["starttime_match"] is None
+    assert ev["verified"] is False
+    dead = pb.verify_owned_endpoint(
+        31337, model_path=Path("/models/m.gguf"), port=8080,
+        expected_starttime=555, proc_root=root, tcp_text=TCP_SAMPLE,
+    )
+    assert dead["checks"]["process_exists"] is False
+    assert dead["verified"] is False
+
+
+def test_rss_and_memavailable_parsers():
+    assert pb.parse_rss_kb("Name:\tx\nVmRSS:\t  2048 kB\n") == 2048
+    assert pb.parse_rss_kb("Name:\tx\n") is None
+    assert pb.parse_mem_available_kb("MemTotal: 1 kB\nMemAvailable:   4096 kB\n") == 4096
+    assert pb.parse_mem_available_kb("") is None
+
+
+def test_gpu_csv_parser():
+    assert pb.parse_gpu_memory_csv("1234, 512\n5678, 1024\n") == {1234: 512, 5678: 1024}
+    assert pb.parse_gpu_memory_csv("pid, used_memory [MiB]\n1234, 512\n") == {1234: 512}
+    assert pb.parse_gpu_memory_csv("1234, [N/A]\n") == {}
+    assert pb.parse_gpu_memory_csv("") == {}
+
+
+def test_assess_memory_release_requires_measurements(tmp_path):
+    root = _fake_proc(tmp_path)  # pid 4242 "exists" in fake proc
+    missing = pb.assess_memory_release(
+        4242, expected_starttime=555, baseline_available_kb=100000,
+        current_available_kb=100000, tolerance_kb=1024, gpu_csv_text=None,
+        proc_root=root,
+    )
+    assert missing["checks"]["pid_absent"] is False
+    assert missing["checks"]["gpu_pid_absent"] is None
+    assert missing["verified"] is False
+
+    released = pb.assess_memory_release(
+        4242, expected_starttime=999, baseline_available_kb=100000,
+        current_available_kb=99500, tolerance_kb=1024, gpu_csv_text="777, 128\n",
+        proc_root=root,
+    )
+    # starttime mismatch => original pid is gone (no reuse confusion)
+    assert released["checks"]["pid_absent"] is True
+    assert released["checks"]["gpu_pid_absent"] is True
+    assert released["checks"]["host_memory_within_band"] is True
+    assert released["verified"] is True
+
+    gpu_held = pb.assess_memory_release(
+        4242, expected_starttime=999, baseline_available_kb=100000,
+        current_available_kb=100000, tolerance_kb=1024, gpu_csv_text="4242, 2048\n",
+        proc_root=root,
+    )
+    assert gpu_held["checks"]["gpu_pid_absent"] is False
+    assert gpu_held["verified"] is False
+
+
+@pytest.mark.skipif(not Path("/proc/net/tcp").exists(), reason="no procfs net table")
+def test_live_socket_binding_against_real_child():
+    code = (
+        "import socket, sys, time\n"
+        "port = int(sys.argv[sys.argv.index('--port') + 1])\n"
+        "s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n"
+        "s.bind(('127.0.0.1', port)); s.listen(1)\n"
+        "time.sleep(60)\n"
+    )
+    probe = socket.socket()
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    proc = subprocess.Popen(
+        [sys.executable, "-c", code, "-m", "/models/m.gguf", "--port", str(port)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    try:
+        deadline = time.monotonic() + 15
+        starttime = None
+        while time.monotonic() < deadline:
+            starttime = pb.read_starttime(proc.pid)
+            if starttime is not None:
+                break
+            time.sleep(0.1)
+        assert starttime is not None
+        ev = None
+        while time.monotonic() < deadline + 15:
+            ev = pb.verify_owned_endpoint(
+                proc.pid, model_path=Path("/models/m.gguf"), port=port,
+                expected_starttime=starttime,
+            )
+            if ev["verified"]:
+                break
+            time.sleep(0.2)
+        assert ev is not None and ev["verified"] is True, ev
+        wrong = pb.verify_owned_endpoint(
+            proc.pid, model_path=Path("/models/m.gguf"), port=port,
+            expected_starttime=starttime + 1,
+        )
+        assert wrong["verified"] is False
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+
+
+def test_gear05_capture_evidence_is_observe_only():
+    fake = types.SimpleNamespace(_proc=None, owned_starttime=None)
+    ev = gear05._capture_binding_evidence(fake, Path("/models/m.gguf"), 8080)
+    assert ev["verified"] is False
+    assert fake.endpoint_binding_evidence is ev

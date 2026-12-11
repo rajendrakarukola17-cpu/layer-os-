@@ -1,0 +1,310 @@
+"""Linux procfs endpoint-to-child binding + memory-release measurement.
+
+Prepared for BD-5 (not yet a dispatch gate). Honest semantics:
+
+- A served-model assertion from an HTTP endpoint (``/models``, chat
+  ``model`` fields) proves only what *some* server on that port claims;
+  it does not prove the endpoint is the child this process spawned.
+- ``running()``/child-exit proofs are equally insufficient: a supervisor
+  can only claim ownership of an endpoint when the kernel ties them
+  together. ``verified`` here therefore requires **all** of: the owned
+  pid exists, its kernel starttime matches the value captured for that
+  pid (guards pid reuse), its argv names the exact model path and port,
+  and the listening socket inode for the port is present in that pid's
+  fd table (``socket:[inode]``).
+- Memory release is measured, never inferred from exit: the original
+  pid (starttime-pinned) must be gone, the pid must hold no GPU memory
+  (vendor query — absent tooling means *unverified*, not released), and
+  host available memory must return within an explicit tolerance band
+  chosen by the operator/review (default 0 = no band claimed).
+
+Any unavailable measurement (non-Linux, hidepid, missing tables) yields
+``None`` for that check and ``verified=False`` — fail-closed by shape.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from pathlib import Path
+
+_SOCKET_RE = re.compile(r"^socket:\[(\d+)\]$")
+_INT_RE = re.compile(r"^(\d+)")
+
+
+def parse_starttime(stat_text: str) -> int | None:
+    """Field 22 (starttime) of /proc/<pid>/stat; comm may contain spaces."""
+    try:
+        rest = stat_text.rsplit(")", 1)[1].split()
+        return int(rest[19])
+    except (IndexError, ValueError):
+        return None
+
+
+def read_starttime(pid: int, proc_root: Path = Path("/proc")) -> int | None:
+    try:
+        text = (proc_root / str(pid) / "stat").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    return parse_starttime(text)
+
+
+def parse_cmdline(data: bytes) -> list[str]:
+    parts = data.decode("utf-8", errors="surrogateescape").split("\x00")
+    while parts and parts[-1] == "":
+        parts.pop()
+    return parts
+
+
+def read_cmdline(pid: int, proc_root: Path = Path("/proc")) -> list[str] | None:
+    try:
+        data = (proc_root / str(pid) / "cmdline").read_bytes()
+    except OSError:
+        return None
+    return parse_cmdline(data)
+
+
+def parse_listen_socket_inodes(text: str, port: int) -> set[str]:
+    """Inodes listening on ``port`` from /proc/net/tcp(6) text (state 0A)."""
+    inodes: set[str] = set()
+    for line in text.splitlines()[1:]:
+        fields = line.split()
+        # /proc/net/tcp columns: sl local rem st tx:rx tr tm retrnsmt uid
+        # timeout inode ref ... — inode is field 9.
+        if len(fields) < 10 or fields[3] != "0A":
+            continue
+        try:
+            local_port = int(fields[1].rsplit(":", 1)[1], 16)
+        except (IndexError, ValueError):
+            continue
+        if local_port == port:
+            inodes.add(fields[9])
+    return inodes
+
+
+def read_listen_socket_inodes(port: int, proc_root: Path = Path("/proc")) -> set[str] | None:
+    """Union of tcp+tcp6 listeners; None if neither table is readable."""
+    found: set[str] = set()
+    readable = False
+    for name in ("tcp", "tcp6"):
+        try:
+            text = (proc_root / "net" / name).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        readable = True
+        found |= parse_listen_socket_inodes(text, port)
+    return found if readable else None
+
+
+def pid_socket_inodes(pid: int, proc_root: Path = Path("/proc")) -> set[str]:
+    fd_dir = proc_root / str(pid) / "fd"
+    inodes: set[str] = set()
+    try:
+        names = os.listdir(fd_dir)
+    except OSError:
+        return inodes
+    for name in names:
+        try:
+            target = os.readlink(fd_dir / name)
+        except OSError:
+            continue
+        match = _SOCKET_RE.match(target)
+        if match:
+            inodes.add(match.group(1))
+    return inodes
+
+
+def _argv_has_model(argv: list[str], model_path: str) -> bool:
+    for i, tok in enumerate(argv):
+        if tok in ("-m", "--model"):
+            if i + 1 < len(argv) and argv[i + 1] == model_path:
+                return True
+        elif tok == model_path or tok == f"--model={model_path}":
+            return True
+    return False
+
+
+def _argv_has_port(argv: list[str], port: int) -> bool:
+    want = str(port)
+    for i, tok in enumerate(argv):
+        if tok == "--port":
+            if i + 1 < len(argv) and argv[i + 1] == want:
+                return True
+        elif tok == f"--port={want}":
+            return True
+    return False
+
+
+def verify_owned_endpoint(
+    pid: int | None,
+    *,
+    model_path: str | Path,
+    port: int,
+    expected_starttime: int | None = None,
+    proc_root: Path = Path("/proc"),
+    tcp_text: str | None = None,
+) -> dict:
+    """Kernel-level binding evidence for ``pid`` serving model/port.
+
+    ``verified`` is True only when every check is positively True.
+    """
+    checks: dict[str, bool | None] = {
+        "process_exists": False,
+        "starttime_match": None,
+        "argv_model_match": False,
+        "argv_port_match": False,
+        "listening_socket_owned": None,
+    }
+    if pid is None or pid <= 0:
+        return {"verified": False, "pid": pid, "checks": checks,
+                "port_socket_inodes": [], "pid_socket_inodes": []}
+
+    current_starttime = read_starttime(pid, proc_root)
+    checks["process_exists"] = current_starttime is not None
+    if expected_starttime is not None:
+        checks["starttime_match"] = (
+            current_starttime is not None and current_starttime == expected_starttime
+        )
+
+    argv = read_cmdline(pid, proc_root)
+    if argv is not None:
+        checks["argv_model_match"] = _argv_has_model(argv, str(model_path))
+        checks["argv_port_match"] = _argv_has_port(argv, int(port))
+
+    if tcp_text is not None:
+        port_inodes: set[str] | None = parse_listen_socket_inodes(tcp_text, int(port))
+    else:
+        port_inodes = read_listen_socket_inodes(int(port), proc_root)
+    own_inodes = pid_socket_inodes(pid, proc_root)
+    if port_inodes is None:
+        checks["listening_socket_owned"] = None
+    elif not checks["process_exists"]:
+        checks["listening_socket_owned"] = False
+    else:
+        checks["listening_socket_owned"] = bool(port_inodes & own_inodes)
+
+    return {
+        "verified": all(v is True for v in checks.values()),
+        "pid": pid,
+        "checks": checks,
+        "port_socket_inodes": sorted(port_inodes or []),
+        "pid_socket_inodes": sorted(own_inodes),
+    }
+
+
+def parse_rss_kb(status_text: str) -> int | None:
+    for line in status_text.splitlines():
+        if line.startswith("VmRSS:"):
+            match = _INT_RE.search(line.split(":", 1)[1].strip())
+            return int(match.group(1)) if match else None
+    return None
+
+
+def read_rss_kb(pid: int, proc_root: Path = Path("/proc")) -> int | None:
+    try:
+        text = (proc_root / str(pid) / "status").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    return parse_rss_kb(text)
+
+
+def parse_mem_available_kb(meminfo_text: str) -> int | None:
+    for line in meminfo_text.splitlines():
+        if line.startswith("MemAvailable:"):
+            match = _INT_RE.search(line.split(":", 1)[1].strip())
+            return int(match.group(1)) if match else None
+    return None
+
+
+def read_mem_available_kb(proc_root: Path = Path("/proc")) -> int | None:
+    try:
+        text = (proc_root / "meminfo").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    return parse_mem_available_kb(text)
+
+
+def parse_gpu_memory_csv(text: str) -> dict[int, int]:
+    """Parse `nvidia-smi --query-compute-apps=pid,used_memory --format=csv,noheader,nounits`.
+
+    Header lines are skipped; ``[N/A]`` rows are ignored (unknown, not 0).
+    """
+    result: dict[int, int] = {}
+    for line in text.splitlines():
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) < 2:
+            continue
+        try:
+            pid = int(parts[0])
+        except ValueError:
+            continue
+        match = _INT_RE.search(parts[1])
+        if match:
+            result[pid] = int(match.group(1))
+    return result
+
+
+def assess_memory_release(
+    pid: int,
+    *,
+    expected_starttime: int | None = None,
+    baseline_available_kb: int | None = None,
+    current_available_kb: int | None = None,
+    tolerance_kb: int = 0,
+    gpu_csv_text: str | None = None,
+    proc_root: Path = Path("/proc"),
+) -> dict:
+    """Measured memory-release assessment for the original (starttime-pinned) pid.
+
+    Child exit alone is never sufficient: GPU/host residue must be
+    measured, and a missing measurement is ``None`` (unverified).
+    """
+    current_starttime = read_starttime(pid, proc_root)
+    if current_starttime is None:
+        pid_absent: bool | None = True
+    elif expected_starttime is not None and current_starttime != expected_starttime:
+        pid_absent = True  # original process gone; pid reused by another
+    else:
+        pid_absent = False
+
+    gpu_pid_absent: bool | None
+    if gpu_csv_text is None:
+        gpu_pid_absent = None
+    else:
+        gpu_pid_absent = pid not in parse_gpu_memory_csv(gpu_csv_text)
+
+    host_within_band: bool | None
+    if baseline_available_kb is None or current_available_kb is None:
+        host_within_band = None
+    else:
+        host_within_band = abs(current_available_kb - baseline_available_kb) <= tolerance_kb
+
+    checks: dict[str, bool | None] = {
+        "pid_absent": pid_absent,
+        "gpu_pid_absent": gpu_pid_absent,
+        "host_memory_within_band": host_within_band,
+    }
+    return {
+        "verified": all(v is True for v in checks.values()),
+        "pid": pid,
+        "checks": checks,
+        "current_rss_kb": read_rss_kb(pid, proc_root),
+    }
+
+
+__all__ = [
+    "assess_memory_release",
+    "parse_cmdline",
+    "parse_gpu_memory_csv",
+    "parse_listen_socket_inodes",
+    "parse_mem_available_kb",
+    "parse_rss_kb",
+    "parse_starttime",
+    "pid_socket_inodes",
+    "read_cmdline",
+    "read_listen_socket_inodes",
+    "read_mem_available_kb",
+    "read_rss_kb",
+    "read_starttime",
+    "verify_owned_endpoint",
+]

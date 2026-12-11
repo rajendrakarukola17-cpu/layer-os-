@@ -692,6 +692,105 @@ def _confirm_cleanup(server: Any, model_path: Path) -> str | None:
     return None
 
 
+def _capture_binding_evidence(server: Any, model_path: Path, port: int) -> dict[str, Any]:
+    """Observe-only endpoint-to-child binding evidence (BD-5 preparation).
+
+    Records kernel-level evidence (owned pid + starttime + argv +
+    listening-socket inode ownership) on the server object. Never
+    raises and never changes dispatch behavior: ``verified`` here is
+    evidence for the BD-5 completion review / V5 capture, not a gate
+    the chat path depends on yet. Identity assertions from the HTTP
+    endpoint alone do not prove ownership (see proc_binding).
+    """
+    evidence: dict[str, Any] = {
+        "verified": False,
+        "pid": None,
+        "checks": {
+            "process_exists": False,
+            "starttime_match": None,
+            "argv_model_match": None,
+            "argv_port_match": None,
+            "listening_socket_owned": None,
+        },
+        "error": "no owned pid captured",
+    }
+    try:
+        from .proc_binding import verify_owned_endpoint
+
+        proc = getattr(server, "_proc", None)
+        pid = getattr(proc, "pid", None)
+        if isinstance(pid, int) and pid > 0:
+            evidence = verify_owned_endpoint(
+                pid,
+                model_path=model_path,
+                port=int(port),
+                expected_starttime=getattr(server, "owned_starttime", None),
+            )
+    except Exception as exc:  # noqa: BLE001 - evidence capture is observe-only
+        evidence = {"verified": False, "pid": None, "checks": {}, "error": str(exc)}
+    try:
+        server.endpoint_binding_evidence = evidence
+    except Exception:  # noqa: BLE001 - observe-only
+        pass
+    return evidence
+
+
+def _assess_memory_release_after_cleanup(
+    server: Any, baseline_available_kb: int | None, *, tolerance_kb: int = 0
+) -> dict[str, Any]:
+    """Observe-only measured memory-release assessment after confirmed cleanup.
+
+    Child exit / a silent port never counts as release: the original
+    starttime-pinned pid must be gone, hold no GPU memory (absent
+    vendor tooling => unverified), and host available memory must be
+    back within ``tolerance_kb`` of the pre-spawn baseline. The band
+    itself is a BD-5 completion-review decision (default 0 = none
+    claimed). Never raises; stored as ``server.memory_release_evidence``.
+    """
+    evidence: dict[str, Any] = {
+        "verified": False,
+        "pid": None,
+        "checks": {"pid_absent": None, "gpu_pid_absent": None, "host_memory_within_band": None},
+        "error": "no owned pid captured",
+    }
+    try:
+        pid = getattr(server, "owned_pid", None)
+        if isinstance(pid, int) and pid > 0:
+            from .proc_binding import assess_memory_release, read_mem_available_kb
+
+            gpu_text: str | None = None
+            try:
+                import shutil
+                import subprocess
+
+                exe = shutil.which("nvidia-smi")
+                if exe:
+                    ran = subprocess.run(
+                        [exe, "--query-compute-apps=pid,used_memory",
+                         "--format=csv,noheader,nounits"],
+                        capture_output=True, text=True, timeout=5, check=False,
+                    )
+                    if ran.returncode == 0:
+                        gpu_text = ran.stdout
+            except Exception:  # noqa: BLE001 - missing tooling stays unverified
+                gpu_text = None
+            evidence = assess_memory_release(
+                pid,
+                expected_starttime=getattr(server, "owned_starttime", None),
+                baseline_available_kb=baseline_available_kb,
+                current_available_kb=read_mem_available_kb(),
+                tolerance_kb=int(tolerance_kb),
+                gpu_csv_text=gpu_text,
+            )
+    except Exception as exc:  # noqa: BLE001 - observe-only
+        evidence = {"verified": False, "pid": None, "checks": {}, "error": str(exc)}
+    try:
+        server.memory_release_evidence = evidence
+    except Exception:  # noqa: BLE001 - observe-only
+        pass
+    return evidence
+
+
 def _llama_generate(model_path: Path, prompt: str, options: dict[str, Any]) -> str:
     """Default generator: one completion from an OWNED per-request llama-server.
 
@@ -740,6 +839,13 @@ def _llama_generate(model_path: Path, prompt: str, options: dict[str, Any]) -> s
 
     reply_text = ""
     failure: Exception | None = None
+    baseline_available_kb: int | None = None
+    try:
+        from .proc_binding import read_mem_available_kb
+
+        baseline_available_kb = read_mem_available_kb()
+    except Exception:  # noqa: BLE001 - observe-only baseline for memory evidence
+        baseline_available_kb = None
     try:
         start_ready = getattr(server, "start_ready", None)
         if not callable(start_ready):
@@ -758,6 +864,9 @@ def _llama_generate(model_path: Path, prompt: str, options: dict[str, Any]) -> s
             raise RuntimeError(
                 f"owned llama-server for {model_path.name} is not running after start"
             )
+        # Observe-only kernel binding evidence (BD-5 preparation; see
+        # _capture_binding_evidence). Does not gate the chat path yet.
+        _capture_binding_evidence(server, model_path, int(options.get("port", 8081)))
         served_strict = getattr(server, "served_model_strict", None)
         served_model = getattr(server, "served_model", None)
         if not callable(served_strict) and not callable(served_model):
@@ -810,6 +919,13 @@ def _llama_generate(model_path: Path, prompt: str, options: dict[str, Any]) -> s
         if cleanup_error is not None:
             _latch_cleanup_uncertain(model_path)
             raise CleanupUnconfirmed(cleanup_error) from failure
+        # Cleanup confirmed at the process layer; now record *measured*
+        # memory-release evidence (observe-only — exit alone is not proof).
+        _assess_memory_release_after_cleanup(
+            server,
+            baseline_available_kb,
+            tolerance_kb=int(options.get("memory_tolerance_kb", 0)),
+        )
     if failure is not None:
         raise failure
     return reply_text

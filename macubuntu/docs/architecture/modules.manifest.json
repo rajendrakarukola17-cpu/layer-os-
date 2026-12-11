@@ -4,8 +4,8 @@
   "package": "celina_pkg",
   "root": "features/celina/celina_pkg",
   "counts": {
-    "total": 298,
-    "core": 41,
+    "total": 299,
+    "core": 42,
     "optional": 139,
     "experimental": 118
   },
@@ -724,6 +724,10 @@
     "celina_pkg.proactive.neural_preloader": {
       "class": "experimental",
       "inbound": 0
+    },
+    "celina_pkg.proc_binding": {
+      "class": "core",
+      "inbound": 2
     },
     "celina_pkg.prompt_transpiler": {
       "class": "core",
