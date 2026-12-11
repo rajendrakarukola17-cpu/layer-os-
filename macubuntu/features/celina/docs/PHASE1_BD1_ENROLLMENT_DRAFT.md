@@ -1,12 +1,11 @@
 # Phase 1 — BD-1 pre-import admission enrollment: REVIEWABLE DRAFT (not applied)
 
-**Status: draft for approval. No code in the tree implements this;
-no protected file was touched to produce it.** Source design:
-`PHASE1_ENROLLMENT_DESIGN.md` (Q3=B design approval). This draft
-pins the design to current line numbers/APIs so implementation,
-when separately approved, is a mechanical diff + test run.
-Applying any part requires the grouped approval in the session
-report (protected `config.py` + pin regeneration).
+**Status: IMPLEMENTED 2026-12-11 under explicit owner approval**
+(BD-1 item 1 of the session approvals). This document was written
+first as a reviewable draft; §6 records what was actually built and
+verified. Source design: `PHASE1_ENROLLMENT_DESIGN.md` (Q3=B design
+approval). Default remains **off** (`CELINA_ADMISSION_ENROLL=1` and
+`DRY_RUN != 1` required); default-on remains a separate decision.
 
 ## 1. Current-code anchors (verified 2026-12-11, read-only)
 
@@ -126,3 +125,44 @@ env-gated default-off, local import to avoid cycles:
 
 Default remains **off** regardless of test outcomes; default-on
 would be a separate approval after VM evidence (BD-8).
+
+## 6. Implementation record (2026-12-11)
+
+- `celina_pkg/admission_enrollment.py` created (this supersedes the
+  §2 sketch where they differ): lazy gate import inside
+  `enroll_from_config()` (importing `config` with enrollment off does
+  not load the flock gate subtree); participant id
+  `pid:boot_id:secrets.token_hex(8)`; `boot_id` read from
+  `/proc/sys/kernel/random/boot_id` (`unknown-boot` fallback);
+  enrollment covers every effective root — `SHARED_STORAGE_DIR` and
+  the parents of `DB_PATH`/`CACHE_DB_PATH` (today one root) — with
+  partial-failure rollback of already-admitted tokens;
+  `AdmissionEnrollment` dataclass exposes `participant_id`, `roots`,
+  `gates`, `tokens`, `refresh_states()` (state mirror only — xproc
+  tokens do not expire, so no refresh thread) and an idempotent,
+  never-raising `release()` registered with `atexit`.
+- `config.py` hook inserted after the DRY_RUN chmod block
+  (now lines 195–213): `_ADMISSION_ENROLLMENT = None` by default;
+  enabled only by the exact env value `1` with `DRY_RUN != 1`;
+  failures re-raised as `AdmissionEnrollmentError` (fail closed).
+- Pin regenerated with `macubuntu/tools/update_protected_hashes.py`:
+  exactly one entry changed, `config.py` `fe103ab8…` → `6d45be4f…`
+  (verified `--check` clean after regen; no other entry moved).
+  Module manifest regenerated (`classify_modules.py`): 298 modules,
+  `admission_enrollment` core/inbound 1, 0 boundary violations.
+- Tests (`macubuntu/tests/test_phase1_admission_enrollment.py`, 12):
+  fresh-interpreter import on/off matrix (exact `1` only; unset/`0`/
+  `true`/`yes`/empty create no gate files); enabled run registers +
+  admits and releases the token at exit; corrupt gate root and
+  CLOSING gate abort the import with `AdmissionEnrollmentError`
+  before any DB file exists; DRY_RUN skips enrollment; a live
+  enrolled participant blocks `acquire_exclusion` until it exits,
+  after which exclusion succeeds and `maintenance_exclusion` makes
+  `writer_lease` raise `WriterGateBusy`.
+- Rollback **verified, not assumed**: after an enabled run, a new
+  process with the env var unset imports successfully, reports
+  `_ADMISSION_ENROLLMENT is None`, and adds no participant/token
+  (leftover gate files are inert); re-enabling enrolls again. An
+  already-imported process stays enrolled until it exits — unset
+  takes effect at next process start. Full code rollback = revert
+  the implementation commit (hook + pin + module together).

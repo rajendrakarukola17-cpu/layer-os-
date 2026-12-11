@@ -192,6 +192,25 @@ if os.environ.get("DRY_RUN") != "1":
                 pass
 
 
+# BD-1 admission enrollment (default OFF). When CELINA_ADMISSION_ENROLL=1
+# (and DRY_RUN != 1), enroll this process in the shared admission gate for
+# each effective storage root before any writer can run; enrollment failure
+# aborts the import fail-closed. Unsetting the env var restores the prior
+# behavior for subsequently started processes (gate files created by an
+# enabled run become inert; an already-imported process stays enrolled
+# until it exits). See PHASE1_BD1_ENROLLMENT_DRAFT.md.
+_ADMISSION_ENROLLMENT = None
+if os.environ.get("CELINA_ADMISSION_ENROLL") == "1" and os.environ.get("DRY_RUN") != "1":
+    from .admission_enrollment import AdmissionEnrollmentError, enroll_from_config
+
+    try:
+        _ADMISSION_ENROLLMENT = enroll_from_config(sys.modules[__name__])
+    except AdmissionEnrollmentError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - enrollment is fail-closed at import by design
+        raise AdmissionEnrollmentError(f"admission enrollment failed: {exc}") from exc
+
+
 def _load_default_neural_schema() -> dict[str, Any]:
     """Load DEFAULT_NEURAL_SCHEMA from the shipped JSON template (single source of truth).
 

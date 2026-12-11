@@ -7,7 +7,7 @@
 
 ## Why this file exists
 
-`celina_pkg` is 297 modules. Nothing said which of them the
+`celina_pkg` is 298 modules. Nothing said which of them the
 daemon actually needs. Without that, an experimental subsystem can become a
 hard dependency of startup and no test notices.
 
@@ -15,9 +15,9 @@ hard dependency of startup and no test notices.
 
 | Class | Count | Meaning |
 | --- | --- | --- |
-| core | 38 | reachable from a daemon entry point without
+| core | 41 | reachable from a daemon entry point without
  passing through an experimental module |
-| optional | 141 | only reachable from a feature entry point;
+| optional | 139 | only reachable from a feature entry point;
  safe to be absent |
 | experimental | 118 | default-off subsystem |
 
@@ -52,6 +52,9 @@ Ordered by inbound imports (how much of the package depends on them).
 | `celina_pkg.router` | 2 |
 | `celina_pkg.router_receipts` | 2 |
 | `celina_pkg.writer_gate` | 2 |
+| `celina_pkg.admission_enrollment` | 1 |
+| `celina_pkg.admission_gate` | 1 |
+| `celina_pkg.admission_gate_xproc` | 1 |
 | `celina_pkg.causal_debate` | 1 |
 | `celina_pkg.config` | 1 |
 | `celina_pkg.connectors` | 1 |
@@ -223,7 +226,6 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.main_brain` (inbound 2)
 - `celina_pkg.shortcuts.engine` (inbound 2)
 - `celina_pkg.tools.system` (inbound 2)
-- `celina_pkg.admission_gate` (inbound 1)
 - `celina_pkg.approval_coordinator` (inbound 1)
 - `celina_pkg.command_runner` (inbound 1)
 - `celina_pkg.download_models` (inbound 1)
@@ -244,7 +246,6 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.voice` (inbound 1)
 - `celina_pkg.web_scraper` (inbound 1)
 - `celina_pkg.__main__` (inbound 0)
-- `celina_pkg.admission_gate_xproc` (inbound 0)
 - `celina_pkg.api_actuators` (inbound 0)
 - `celina_pkg.app_intents` (inbound 0)
 - `celina_pkg.approval_broker_daemon` (inbound 0)

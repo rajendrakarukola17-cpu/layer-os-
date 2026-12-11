@@ -3,7 +3,10 @@
 Status: **design only — no code changed, no protected file touched.**
 Approval given: Q3=B (design doc, no implementation). Implementing any
 part of this requires a fresh approval plus a protected-pin update
-(see §5). Prototype surface: `celina_pkg/admission_gate_xproc.py`
+(see §5). **Update 2026-12-11:** implementation followed under explicit
+owner approval (env-default-off, fail-closed, single-entry pin regen);
+see `PHASE1_BD1_ENROLLMENT_DRAFT.md` §6 for the as-built record. The
+design text below is preserved as approved. Prototype surface: `celina_pkg/admission_gate_xproc.py`
 (`SharedAdmissionGate.register_participant/admit/refresh/recover_controller/
 acquire_exclusion/prune_stale`), inventories in
 `PHASE1_ADMISSION_ENROLLMENT_CRASH.md` (machine-checked by
