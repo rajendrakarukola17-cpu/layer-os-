@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from . import gear05
 from .model_integrity import verify_model_hash_strict as verify_model_hash
 
 try:
@@ -380,6 +381,10 @@ class Gear05MicroRouter:
         if self._initialized:
             return self._model is not None
 
+        model_path = Path(self.model_path) if self.model_path else None
+        if model_path is not None and gear05._is_latched(model_path):
+            return False
+
         if self.backend == "fasttext":
             ok = self._init_fasttext()
         elif self.backend == "smollm":
@@ -389,6 +394,8 @@ class Gear05MicroRouter:
             ok = False
 
         self._initialized = True
+        if not ok and model_path is not None:
+            gear05._latch_cleanup_uncertain(model_path)
         return ok
 
     def _init_fasttext(self) -> bool:
@@ -475,6 +482,12 @@ class Gear05MicroRouter:
             confidence_source="default",
             error="no backend configured",
         )
+
+    def unload(self) -> bool:
+        """Release the micro-model. Returns True to confirm cleanup."""
+        self._model = None
+        self._initialized = False
+        return True
 
     def _classify_fasttext(self, query: str) -> MicroIntentResult:
         """Classify using FastText."""

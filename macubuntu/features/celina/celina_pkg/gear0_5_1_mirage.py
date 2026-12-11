@@ -27,6 +27,8 @@ from typing import Any
 os.environ.setdefault("CACTUS_TELEMETRY", "0")
 os.environ.setdefault("DO_NOT_TRACK", "1")
 
+from . import gear05
+
 try:
     import cactus as _cactus  # type: ignore
 
@@ -123,28 +125,36 @@ class Gear051MirageRouter:
         with self._lock:
             if self._initialized and self._model is not None and not force:
                 return True, "ready"
+            model_path = self.model_dir / "mirage.cact"
+            if gear05._is_latched(model_path):
+                return False, "cleanup unconfirmed for mirage model"
+            ok, reason = self._verify_cached_weights()
+            if not ok:
+                gear05._latch_cleanup_uncertain(model_path)
+                return False, reason
             if not MIRAGE_AVAILABLE or _cactus is None:
+                gear05._latch_cleanup_uncertain(model_path)
                 return (
                     False,
                     "cactus-compute not installed (pip install cactus-compute inside Celina venv)",
                 )
-            ok, reason = self._verify_cached_weights()
-            if not ok:
-                return False, reason
             try:
                 self._model = _cactus.Mirage()
                 self._initialized = True
                 return True, "initialized"
             except Exception as exc:
+                gear05._latch_cleanup_uncertain(model_path)
                 self._model = None
                 self._initialized = False
                 return False, f"Mirage init failed: {exc}"
 
-    def unload(self) -> None:
-        """Releases CPU model handle immediately (called by Turbo Mode or memory pressure)."""
+    def unload(self) -> bool:
+        """Releases CPU model handle immediately (called by Turbo Mode or memory pressure).
+        Returns True to confirm cleanup."""
         with self._lock:
             self._model = None
             self._initialized = False
+            return True
 
     def perceive(
         self,
