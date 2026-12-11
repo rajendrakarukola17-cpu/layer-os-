@@ -287,3 +287,321 @@ evidence.
 - **Release evidence:** candidate SHA unassigned; exact-candidate
   CI, signing/SBOM, named owners, and pilot (G10/G14/G16) not
   started. **0 of 16 gates PASS; NO-GO.**
+
+## 5. Follow-up addendum (2026-12-11): verification, corrections, BD-5 audit, plan completion
+
+This addendum supersedes §1a/§1b where they conflict. It was
+written after re-verification against the saved artifacts; the
+pre-existing handoff documents named in §5.4 were **not edited**
+(user work preserved) — corrections live here instead.
+
+### 5.1 Artifact index (commit/tree identity + saved logs)
+
+| Content | Windows commit | Tree (`HEAD^{tree}`) | Tested in disposable clone |
+|---|---|---|---|
+| Baseline | `228ec2682b2afb93c7b02d6cbe3108d1e3220d04` | `9a19f0bff01b794145d9491d38b3b25e6bf894e2` | `baseline-git` @ same commit/tree, clean |
+| `baf6044` | `baf6044545fe0e52130beaaf9ffe3dadaef4cb31` | `5b58cc292cd53d1e8db88a728d9a1a320bc8a9c4` | `candidate-git` @ same commit/tree, clean |
+| Lifecycle fix | `ca60b74ff81c8a0f5a19e95f17121f3036821271` | `9819f647706c9f8a2d0b79255464ece772e27132` | `candidate-fixed-git` @ `aacbcba…`, **tree identical** to `ca60b74` |
+| Evidence doc v1 | `75ae73d5aeeb26b21f2857b481816531462ebf9a` | `897d3c5575a8b512e4c473b56f8d107d9e184dde` | `doc-git` @ `0d7b301…`; doc **blob identical** (`2fb108a5373a89fb6acd5c5101d52a6d3627b93d`), tree differs only by the doc's exec bit (100755 copy vs 100644 committed) — no content/test difference |
+| Dispatch hardening + this addendum | two commits on `75ae73d` (dispatch fix, then this doc) | disposable clone tree at full-run time `b6925073f162e3e7d82eb182d33bce303eb65081` (`2016325…`); final doc hash-line update committed in-clone as `9a7e59c…` (tree `87a29581…`) and re-run — see log below. Windows replication verified by blob/tree comparison after committing (recorded in the session report, not self-referentially here) | `combined2-git` @ `2016325…`, then `9a7e59c…` |
+
+Saved logs (WSL `/home/tester/phase1-env-20261211/logs/`, SHA-256
+binds identity; logs themselves are not committed — 78–266 KB
+each, retained in the WSL test environment):
+
+- `full-baseline-git-228ec26.log` — `00dfe7f7c2d5aa026f2327671af2e1591e30e99d36ba1f548efa070fb4c94ad6` (6931/17/0)
+- `full-candidate-git-baf6044.log` — `7186db3556c43231788f60b5f69437df74c990247e2e88ce81f89579217db59c` (6939 + 2 failed/17)
+- `full-candidate-fixed-git.log` — `9fd8cc786d5f291ee9b41e4ca1e6e42d877b0e2c3a7eadfacd24400a33eea17a` (6953/17/0)
+- `full-doc-git-ca60b-plus-evidence.log` — `bcdd5adc6d02d9e9862deb1bee6bb58399e5b19542ced3bdf658b38f1aaf6715` (6953/17/0)
+- `full-combined2.log` — `a2113ce2ede476a6f054df78c611653009e0879625c99ffe6686134a123c2f3d` (6955 passed/17 skipped/0 failed; dispatch hardening + this addendum; an earlier combined run at 6954+1 failed exposed one more identity-less fake in `test_llama_lifecycle_truthfulness.py`, fixed before this run)
+- `pip-freeze.txt` — `5ec73e74e15d39f535b715065f55f377ce32fcd177efa0312100d54d45334f51` (28 pinned/transitive packages; Python 3.14.4, Ubuntu 26.04.1)
+
+### 5.2 Correction: Dec 11 headline counts are unverified
+
+§1a's arithmetic (6804+127+19+8 = 6958 = `nodeids`; `lastfailed`
+135 = 127+8) shows the reported breakdown is *consistent with*
+the cache counts. Consistency is not proof: cache files alone do
+not prove the original pass/fail/error split, the exact command,
+or that no partial rerun overwrote the cache. The correct citable
+statement is: **the Dec 11 runs' headline counts (6804/127/19/8
+and 6894/39/19) are unverified prose claims attached to
+incomplete, CRLF-contaminated, `.git`-less/incomplete-dependency
+copies; no saved stdout log exists for either.** The §2 baseline
+(independent, logged, hashed) is the only citable Linux evidence
+from 2026-12-11. Generally (pytest semantics) errors are reported
+separately from failures — but for these specific runs the split
+cannot be proven from artifacts.
+
+### 5.3 Isolation actually enforced for the §2 runs
+
+| Dimension | Enforced | Not enforced / caveat |
+|---|---|---|
+| User/OS | Ran as unprivileged `tester` in WSL Ubuntu 26.04 (not root, not a VM); disposable clone dirs only; pre-existing copies (`work`, `rayanos-test`, `rayanos-wsl-test`, `/root/rt`) untouched except read-only git inspection as noted in §1c | WSL ≠ VM evidence (different kernel, no power-loss semantics) |
+| HOME/XDG | `tests/conftest.py` creates one fresh `/tmp/macubuntu-test-home-*` per pytest **session** and sets `HOME`/`XDG_CONFIG_HOME`/`XDG_DATA_HOME` before any `celina_pkg` import; real tester HOME not used by in-process config resolution | One temp HOME is *shared across all tests in a run* (per-test isolation is via fixtures/`tmp_path`, not per-test HOME); subprocess-spawning tests inherit the session env |
+| Latch/storage env | Runner unset `CELINA_GEAR05_LATCH_FILE`, `CELINA_STORAGE_DIR`, `CELINA_MODELS_DIR`; lifecycle tests redirect the latch file to `tmp_path` explicitly | Default latch file lives under the session temp HOME (shared within the run) |
+| pytest plugins | Installed: asyncio, cov, timeout. **Active:** asyncio (`asyncio_mode=auto` ini) and timeout — `-o addopts=''` removes the CLI `--timeout=60` flag but the ini `timeout=60`/`timeout_method=thread` still applies via pytest-timeout's ini handling, so a 60s per-test timeout *was* enforced. **Inactive:** cov (no `--cov`) | Plugin *loading* effects (unknown-mark warnings etc.) present; metrics in logs |
+| Cache/bytecode | `-p no:cacheprovider` (no `.pytest_cache` writes in clones) | `__pycache__` writes inside disposable clones (immaterial there; would matter in a real tree) |
+| Networking | — | **No network isolation was enforced or demonstrated** (no netns/firewall/route removal; WSL had internet, used only for the separate pip-install step). The suite is designed to run offline against fakes, but that is a property of the tests, not an enforced sandbox |
+| Env scrubbing | `PATH` pinned to the venv first; `DISPLAY`/user-bus set when present | Session env otherwise inherited; no `env -i` |
+| Wall-clock timeout | Per-test 60s (above); harness wait 900s (never hit; suites ~300s) | No `timeout(1)` wrapper in the runner script |
+
+Do not claim stronger isolation than this table for any §2 run.
+
+### 5.4 Corrections to pre-existing handoff/progress statements (separate correction; originals untouched)
+
+The following pre-existing, uncommitted user documents were
+**not edited**; this section is the correction of record. Apply
+or discard only by explicit owner decision:
+
+- `PHASE1_AGENT_HANDOFF.md` (uncommitted working copy) —
+  "full suite: 6804 passed, 127 failed, 19 skipped, 8 errors —
+  all pre-existing environment issues from POSIX-only imports in
+  `config.py` … No WSL started for W2": **incorrect/outdated.**
+  POSIX-only imports cannot fail a Linux run; the counts are
+  unverified (§5.2); W2's run had completed before that text's
+  Dec 11 update (§5.5). Superseded by §1–§2 of this document.
+- `OPENCODE_NEXT_AGENT_HANDOFF.md` (uncommitted working copy) —
+  Task 4b "micro + mirage code + tests complete but NOT
+  committed": **superseded** by `baf6044` (since committed,
+  unamended) and `ca60b74`. Its broader-suite Windows numbers
+  (116 passed/1 failed/13 errors) describe a Windows environment
+  with no comparable baseline and are not Linux evidence.
+- `baf6044` commit message — repeats Run A's counts as
+  "pre-existing… unrelated to this change": **unsupported** (no
+  baseline existed then). History is not rewritten (holds: no
+  amend/rebase); this document + `ca60b74` are the correction.
+- `../Work_Notes/PHASE_1_PROGRESS.md` (outside the repo): not
+  edited (preserve user work). Its newest entries should be read
+  subject to this document where they repeat the counts above.
+- `PHASE1_COMPLETION_AUDIT.md` (untracked, pre-existing): its
+  provenance for the historical 6911-at-`107ef19` run is
+  consistent with the Dec 10 log (`/home/tester/fullsuite.log`,
+  6911 passed/17 skipped at that tree in `/home/tester/work`)
+  and is **not** corrected here.
+
+### 5.5 W2 completion — observation wording
+
+During the 2026-12-11 inspection (not a live assertion about any
+current state): `/home/tester/whisperfix2.log` (mtime 05:35Z)
+recorded `PYTEST_RC=0`, 108 passed for the whisper-gate + voice
+suites in the disposable copy at `/home/tester/work/RayanOS`;
+an in-distro `ps` at 06:38Z showed no pytest/worker process.
+This does **not** assert W2's current state, that no session
+will resume work in that copy, or the held candidate's integrity
+(no hash comparison of the candidate files was performed). The
+copy and the staged candidate remain exactly as found; applying
+W2 remains an owner decision (§5.12, group 3).
+
+### 5.6 BD-5 acceptance audit (dispatch ownership + cleanup guarantees)
+
+BD-5 is **not declared fully complete** on fixture evidence.
+Fixture-proven by the green suites: latched-model refusal before
+load (gear05, smolLM, micro, mirage, dispatch specialist),
+confirmed-cleanup-or-latch on every owned path exercised,
+same-turn `can_retry_main_brain=False` propagation, RAM inputs
+validated fail-closed in dispatch (sleep ack ≠ reclaimed RAM).
+This session additionally hardened dispatch (see below).
+
+Real-resource residuals — what fixtures do **not** prove:
+
+1. **Endpoint-to-child binding.** `llama-server` starts via
+   check-port-then-spawn (non-atomic); endpoint replies plus a
+   live `_proc` do not cryptographically prove the replies came
+   from the owned child. Mitigations in code: gear05 requires
+   `running()` + strict served-model identity after `start_ready`;
+   `LlamaServer.load()` polls lenient identity + `ready_for` +
+   child-alive. **Gap found and fixed this session:** dispatch
+   previously went `start_ready → chat` with no `running()`/strict
+   re-check (only `load()`'s lenient polling). Dispatch now
+   mirrors gear05 (running required; strict preferred, lenient
+   fallback, neither → refuse; wrong/ambiguous → no chat, own
+   child still cleaned up, no latch on confirmed cleanup).
+   Residual: strict identity is still the endpoint's
+   *assertion* (basename/path), not artifact-digest proof, and
+   the check-then-chat window remains (documented in
+   `PHASE1_GEAR05_LIFECYCLE_FINDINGS.md`).
+2. **Cleanup ≠ resource release.** For subprocess workers
+   (gear05/dispatch/smolLM-timeout), `wait()` after terminate/kill
+   proves child *exit*; nothing measures host RSS/GPU/device
+   memory returning to baseline, fragmentation, or driver
+   retention. For in-process workers (micro/mirage), `unload()`
+   proves the Python handle was dropped (and an explicit
+   close/release succeeded if provided) — native bindings may
+   retain memory invisibly. No memory-release claim is made
+   anywhere; V5/V14 measurement steps remain the only path to one.
+3. **Injected-runner bypass (dispatch).** With `runner=` injected
+   (tests/fakes), `server is None` and no `_confirm_cleanup`/latch
+   applies — the runner's lifecycle is unguarded by contract.
+   Production default is `runner=None`; the contract should state
+   explicitly that any future non-test runner must provide
+   equivalent confirm-or-latch semantics. Recorded, not changed
+   (changing the injection seam risks test-double churn beyond
+   this audit's scope; flagged for BD-5 completion review).
+4. **Concurrency.** gear05 uses a fixed default port (8081):
+   concurrent requests collide at `load()`'s port check and fail
+   as unavailable (safe, not queued). Dispatch allocates
+   `free_port()` then re-checks inside `load()`. Micro/mirage are
+   lock-serialized across inference+unload (this session's fix);
+   `LlamaServer.chat` is serialized by its own lock decorator.
+   Cross-process decompositions (two daemons) rely on the
+   persistent latch file + port checks, not on a shared owner —
+   the single-owner consolidation remains a design target.
+5. **Crash/power-loss.** Latch persistence across restart is
+   fixture-proven (file record + CLI); across reboot/power-loss
+   it is V9-only. PID-1/systemd, OOM, and SIGKILL-mid-chat real
+   behavior are unexercised (no real server exists in-tree).
+
+BD-5 completion therefore still requires: V5/V9 real pinned-server
+evidence (blocked on G07 pins + authorized VM/hardware), the
+runner-seam contract decision, and memory-release measurements.
+**BD-6 remains blocked** on all of the above plus trusted pins.
+
+### 5.7 Trusted-action / direct-entry trace (2026-12-11 recount)
+
+Independent recount of the Windows tree (`celina_pkg/**/*.py`)
+reproduces the P2-05 inventory totals exactly: **144**
+`subprocess.(run|Popen|call|check_output|check_call)` sites,
+**76** `run_command(` sites, 12 `execute_tool(` sites, 7
+`eval/exec(` matches, across 73 files (pattern set differs
+slightly from P2-05's file count). Per-function gating was
+**not** fully traced this session (remains UNKNOWN beyond the
+samples below) — no completeness claim is made.
+
+Sampled direct-entry surfaces and their gates:
+
+- **D-Bus** (`dbus_service._on_method_call`): 16 methods; every
+  call resolves caller UID and passes `caller_uid` to the
+  backend; state-changing methods (`SetFocusMode`, `Offload`,
+  `UndoLast`, `SubmitGoal`, `CancelTask`) rely on backend UID
+  verification (same-user boundary), `SetEdgeGlow`/`SetLiteMode`
+  verify UID in the handler itself. No approval-broker check in
+  the handler — approval happens (or fails closed) inside the
+  router/tool seams for `AskPrompt` paths. Cross-UID evidence
+  remains V12.
+- **Automation** (largest subprocess surface, 29 sites):
+  input actions check `_broker_owned_input_executor_available()`
+  at 8 sites — fail-closed when no broker executor (production
+  default), per the seam definition at `automation.py:825`.
+- **Tools/dispatch:** `execute_tool` callers concentrated in
+  `everyday_agents`, `tools/router`, `router`; tool execution
+  remains subject to approval seams (fail-closed defaults in
+  `approval.py`: `_trusted_issuer_available()` gates issuance).
+- **Model subprocesses:** gear05/dispatch (owned `llama-server`),
+  `gear0_5_smolLM` (CLI), voice workers — lifecycle-gated as in
+  §5.6, not approval-gated (they generate/classify; Gear 0
+  handlers execute actions).
+- **Installer/stages (bash, root):** outside the Python approval
+  model entirely; dry-run/refusal guards fixture-tested, live
+  behavior V1–V4.
+
+### 5.8 Installer / data-safety / recovery / admission / productionization
+
+No new code authorized or made in these areas this session
+(production enrollment touches protected `config.py`; live
+install/restore is VM work). Status re-verified against source
+and the green full suite (all guard tests pass in §2 env):
+writer-gate/flock prototypes, admission models, install
+coordinator journal, backup-validation signed manifests +
+sandbox-restore rehearsal, storage inventory guards, feature
+matrix + toggle-default guards — all fixture-level. In-place
+restore/migration stays disabled by design; D-06 held;
+`snapshots` remain evidence-only until a snapshot is verified
+per-snapshot. Productionization: matrix maintained, **zero
+features promoted** on real-environment evidence.
+
+### 5.9 Provenance research update (2026-12-11, metadata only)
+
+Re-ran the `PHASE1_PINNING_RESEARCH.md` method (HF API
+`/api/models/<repo>?blobs=true`, unauthenticated, **no artifact
+bytes fetched**, no token): all 8 resolved rows still **MATCH**
+exactly (SHA-256, size, repo SHA, license tag) — SmolLM2-135M
+`09816acd…` apache-2.0; LFM2.5-1.2B-Thinking `b7194580…` other;
+LFM2.5-VL-3B `6f730e9a…` other; Qwen2.5-Coder-3B `f74adce6…`
+other; Granite-4.2-3B `c40945d7…` apache-2.0; Granite-4.2-8B
+`40810e10…` apache-2.0; Qwen3.5-0.8B `6ab46149…` apache-2.0;
+brittlewis12 Llama-3.2-3B `2f58b68d…` license none-in-card.
+Sample of the unresolved set (Qwen3.5-9B, BotPsy-0.8B,
+Arch-Router-1.5B, Llama-Guard-3-1B) still returns HTTP 401
+unauthenticated — recorded as unresolved access failures only;
+**a 401 is not proof that a token is required or would suffice**,
+and no token was requested/stored. `other`/empty license rows
+still require card-text review before any pinning. **No pin was
+changed** (`pins.proposed.json` untouched; still 32 BLOCKED);
+applying the 8 rows remains the owner sign-off in
+`PHASE1_PINNING_RESEARCH.md` §Proposal. Single-source upstream
+metadata is research evidence, not trusted provenance: pinning
+additionally needs a trusted-channel decision (e.g. verified
+mirror/signing) under G07.
+
+### 5.10 Performance planning — completion check (analysis only)
+
+`PHASE1_PERFORMANCE_CONTINUATION.md` P0–P4 reviewed end-to-end.
+Planning is complete as a *plan*; execution is blocked on
+authorized target hardware (WSL timings are explicitly not
+representative and none are claimed here). Remaining plan gaps:
+no named benchmark owner, no raw-data retention location, and
+P1 Guardian thresholds/hysteresis deliberately undefined until
+P0 data exists (correctly sequenced — do not invent values).
+Completion criteria in the doc (baseline → per-change raw
+evidence → safety/privacy/regression sign-off) are adopted as-is
+for §5.12 group 4. No Lab/Guardian/Optimizer code exists or was
+added; preload NVMe-skip effectiveness remains unmeasured.
+
+### 5.11 Rayan Connect — threat-model outline (design only, STRIDE)
+
+Audit (`PHASE1_RAYAN_CONNECT_AUDIT.md`) + proposed architecture
+re-verified: no coordinator, pairing, transport, encryption, or
+device session exists; clipboard fail-closed; LocalSend is a
+registry GUI entry, not a verified adapter. Threat outline for
+any future v1 (mitigations are *requirements to design*, not
+implemented controls):
+
+| Element | STRIDE | Threat | Required mitigation before build |
+|---|---|---|---|
+| Pairing handshake | S/T | Impostor device pairs; MITM swaps keys | User-verified authenticated pairing (compare-and-confirm), per-device identity keys, no blanket trust |
+| Transport | T/I | Eavesdrop/tamper with files, clipboard, notifications | Encrypted authenticated channel; integrity per message/file |
+| Capability grant | E | Paired device inherits all capabilities | Default-deny, per-device/per-capability grants, revocation list honored offline |
+| Clipboard/notifications | I/E | 2FA codes, passwords, private notifications leak/sync | Off by default; explicit per-item share; redaction; never persist bodies by default (ANCS precedent) |
+| File transfer | T/D | Malicious file, oversized transfer, path traversal on receive | Size/type bounds, sandboxed receive dir, virus-scan hook point, resume integrity |
+| Local registry | S (false assurance) | Registry entry mistaken for enforced policy on external apps (LocalSend GUI) | Documented non-enforcement; adapter verification step before automation claims |
+| Audit trail | R | Unattributable transfers/actions | Signed local audit log (who/what/when/device) with retention + export; `audit-logging` patterns apply |
+
+Status: **proposed / not implemented**; product decision whether
+Connect v1 is in release scope at all remains the owner's
+(§5.12 group 1). No listener/pairing/permission was created.
+
+### 5.12 VM / real-model / security / release evidence — plan gap check
+
+`PHASE1_VM_EVIDENCE_PLAN.md` V1–V15 + P1–P4 mapped to gates
+G01–G16: coverage is complete for lifecycle (V5/V9→G01/G08),
+installer/transactions (V1–V4/V7/V8→G03/G05/G11), admission
+(V6→G02), data/backup/keys (V10/V15→G04/G13/G14), D-Bus (V12→G06),
+voice (V13→G12), soak (V14→G08/G12). Gaps recorded (plan-level,
+fill under the approvals in the final report's grouped list —
+no gap is filled by assertion here):
+
+- No explicit step *selects* the endpoint-binding mechanism
+  (authenticated child IPC vs inherited FD vs other) — V5
+  captures binding *evidence* (`ps`/`ss`/argv) but the mechanism
+  decision, including pinned-server capability verification,
+  needs its own prerequisite step once a binary is named (P2+).
+- No step measures device/GPU memory release (V5 is host-RSS
+  only); add GPU/swap/PSI series + idle-return criteria.
+- G07 pinning has no verification step (independent re-hash of
+  downloaded artifact in the VM vs pinned digest before load).
+- G10 exact-candidate CI, G14 signing/SBOM procedure, G06
+  independent-review assignment, and G16 pilot criteria/rollback
+  triggers are named as gates but have no procedural plan in
+  tree (BD-9) — they cannot be self-attested.
+
+**Grouped approvals requested (unchanged holds):** (1) push +
+candidate SHA/owners + pre-existing-doc commits (with §5.4
+corrections); (2) protected `config.py` enrollment (BD-1),
+per-artifact pin approvals + access routes + llama-server build
+naming (BD-7/G07), then BD-6 wiring; (3) production wiring/
+enablements (Q4/Q6/Q7, token implementation, D-06 redesign,
+key ceremony/backend Q13/Q14), W2-candidate apply decision;
+(4) VM/hardware execution BD-8 (V1–V15) incl. pinned real-model
+evidence; (5) BD-9 release machinery: exact-candidate CI,
+signing/SBOM, independent security review (G06), pilot (G16).
+Until then: **NO-GO, 0/16 gates PASS.**
