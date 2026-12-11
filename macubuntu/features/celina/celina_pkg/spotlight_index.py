@@ -862,6 +862,41 @@ def format_rofi_spotlight_entries(
     return entries
 
 
+def _valid_rofi_open_payload(payload: str) -> bool:
+    """Allow only absolute paths and http(s) URLs as xdg-open payloads.
+
+    The payload originates from the local index, but a poisoned entry
+    must not steer xdg-open to arbitrary scheme handlers, option-like
+    tokens, or control-character smuggling. ``file://`` URLs are
+    confined to the user's home.
+    """
+    from urllib.parse import unquote, urlparse
+
+    if not payload or any(ord(ch) < 32 or ord(ch) == 127 for ch in payload):
+        return False
+    if payload.startswith("-"):
+        return False
+    parsed = urlparse(payload)
+    if parsed.scheme in ("http", "https"):
+        return bool(parsed.netloc)
+    if parsed.scheme == "file":
+        target = Path(unquote(parsed.path))
+        if not target.is_absolute():
+            return False
+        try:
+            return target.resolve().is_relative_to(Path.home().resolve())
+        except OSError:
+            return False
+    if parsed.scheme:
+        return False
+    return Path(payload).is_absolute()
+
+
+def _valid_rofi_settings_payload(payload: str) -> bool:
+    """Only known GNOME panel ids may reach gnome-control-center."""
+    return payload in {panel for panel, _desc in SETTINGS_PANELS.values()}
+
+
 def _handle_rofi_mode(argv: list[str]) -> int:
     """Implements Rofi script mode (`rofi -modi spotlight:'python3 -m celina_pkg.spotlight_index --rofi-mode'`)."""
     import shutil
@@ -874,7 +909,12 @@ def _handle_rofi_mode(argv: list[str]) -> int:
         if kind == "copy" and payload and shutil.which("wl-copy"):
             subprocess.run(["wl-copy"], input=payload, text=True, timeout=2, check=False)
             return 0
-        if kind == "settings" and payload and shutil.which("gnome-control-center"):
+        if (
+            kind == "settings"
+            and payload
+            and _valid_rofi_settings_payload(payload)
+            and shutil.which("gnome-control-center")
+        ):
             subprocess.Popen(
                 ["gnome-control-center", payload],
                 stdout=subprocess.DEVNULL,
@@ -882,7 +922,12 @@ def _handle_rofi_mode(argv: list[str]) -> int:
                 start_new_session=True,
             )
             return 0
-        if kind == "open" and payload and shutil.which("xdg-open"):
+        if (
+            kind == "open"
+            and payload
+            and _valid_rofi_open_payload(payload)
+            and shutil.which("xdg-open")
+        ):
             subprocess.Popen(
                 ["xdg-open", payload],
                 stdout=subprocess.DEVNULL,

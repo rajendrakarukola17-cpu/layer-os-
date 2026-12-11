@@ -191,6 +191,31 @@ def test_windows_notification_escapes_powershell_expansion(monkeypatch):
     assert "`$var" in ps
 
 
+def test_open_url_allows_only_http_and_https(monkeypatch):
+    """open_url must refuse non-http(s) schemes (no in-tree callers; defense in depth)."""
+    shim = osh.UniversalOSShim()
+    shim.platform = osh.OSPlatform.LINUX
+    captured = _capture_run(shim, monkeypatch)
+    result = shim.open_url("https://example.com/page")
+    assert result.success is True
+    assert captured["cmd"] == ["xdg-open", "https://example.com/page"]
+
+
+@pytest.mark.parametrize("url", [
+    "file:///etc/passwd",
+    "javascript:alert(1)",
+    "customapp://evil",
+    "ftp://example.com/file",
+])
+def test_open_url_refuses_other_schemes(monkeypatch, url):
+    shim = osh.UniversalOSShim()
+    shim.platform = osh.OSPlatform.LINUX
+    captured = _capture_run(shim, monkeypatch)
+    result = shim.open_url(url)
+    assert result.success is False
+    assert "cmd" not in captured
+
+
 def test_windows_screenshot_path_escapes_powershell_expansion(monkeypatch):
     """Output path inside $bmp.Save("...") must not expand $(...) or break out."""
     shim = osh.UniversalOSShim()

@@ -16,6 +16,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlparse
 
 
 @dataclass
@@ -186,7 +187,16 @@ class UniversalOSShim:
         return ShimResult(False, "Open file not supported on this platform.", "none", self.platform)
 
     def open_url(self, url: str) -> ShimResult:
-        """Open a URL in the default browser."""
+        """Open a URL in the default browser (http/https only).
+
+        Other schemes (file:, custom handlers, javascript:) are refused
+        outright so a caller-supplied string can never steer the desktop
+        handler registry beyond web URLs.
+        """
+        if urlparse(url).scheme.lower() not in ("http", "https"):
+            return ShimResult(
+                False, f"Refused non-http(s) URL: {url!r}", "none", self.platform
+            )
         if self.platform == OSPlatform.LINUX:
             return self._run(["xdg-open", url], f"xdg-open {url}")
         if self.platform == OSPlatform.MACOS:

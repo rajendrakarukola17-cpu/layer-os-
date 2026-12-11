@@ -585,8 +585,12 @@ def test_restart_token_consumed_by_restarted_process(tmp_path):
     base_env = {**_env(root), "RESTART_SERVICE": "celina-eventd",
                 "CONSUMED_FILE": str(tmp_path / "consumed")}
     # A restarted service presenting a tampered token is refused.
+    # Flip the first hex char deterministically (appending "ff" would be a
+    # no-op for the ~1/256 of tokens already ending in "ff").
+    tampered = ("0" if token[0] != "0" else "1") + token[1:]
+    assert tampered != token
     bad = subprocess.run([PY, "-c", RESTART_CONSUMER],
-                         env={**base_env, "RESTART_TOKEN": token[:-2] + "ff"},
+                         env={**base_env, "RESTART_TOKEN": tampered},
                          capture_output=True, text=True, timeout=20)
     assert bad.returncode == 7 and "AdmissionError" in bad.stdout, bad.stdout
     # The real restarted service consumes it in its own process.
