@@ -264,6 +264,13 @@ def dispatch(
     `runner` replaces the real model call, `models_root` replaces the repo
     root, `loaded_specialists` replaces the (absent) process-wide registry.
 
+    Runner contract (BD-5): an injected `runner` bypasses the owned-server
+    lifecycle above — no `_confirm_cleanup`/latch applies to whatever it
+    loads. Production callers must not inject a runner unless it provides
+    equivalent confirm-or-latch semantics itself (release the specialist and
+    confirm via `gear05._confirm_cleanup`, latching on failure); current
+    production callers pass `runner=None` (verified 2026-12-11).
+
     `candidates` overrides the registry lookup -- for tests, and for a future
     caller that has already narrowed the field.
     A valid `measure_available_ram` callback supplies a post-sleep host RAM
@@ -505,6 +512,21 @@ def dispatch(
             from . import prompts
 
             reply = server.chat(prompts.assemble_specialist(specialist, briefing))
+            # Post-chat identity re-verification (defense in depth for the
+            # check-then-chat window): llama-server completion responses name
+            # the serving model; if present and mismatched, discard the
+            # answer as an ordinary specialist failure. Absent field keeps
+            # compatibility with builds/doubles that omit it. This is still
+            # an endpoint assertion, not binding proof (see evidence doc s5.6).
+            if isinstance(reply, dict):
+                served_in_reply = reply.get("model")
+                if isinstance(served_in_reply, str) and served_in_reply and not gear05._same_model_id(
+                    served_in_reply, model_file
+                ):
+                    raise RuntimeError(
+                        f"wrong model in specialist chat response for {model_file.name}: "
+                        f"{served_in_reply!r}"
+                    )
             answer = _extract_text(reply)
             if answer:
                 response = Response(

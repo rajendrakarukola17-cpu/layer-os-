@@ -161,6 +161,7 @@ class _IdentityServer:
     instances = []
     served = None  # callable(instance) -> (served, ambiguity)
     is_running = True
+    reply_model = None  # if set, chat() includes it as the response "model"
 
     def __init__(self, model_path=None, ctx=4096, port=8080, **kwargs):
         self.events = []
@@ -180,7 +181,10 @@ class _IdentityServer:
 
     def chat(self, messages, **kwargs):
         self.events.append("chat")
-        return {"choices": [{"message": {"content": "fixture answer"}}]}
+        reply = {"choices": [{"message": {"content": "fixture answer"}}]}
+        if _IdentityServer.reply_model is not None:
+            reply["model"] = _IdentityServer.reply_model
+        return reply
 
     def unload(self):
         self.events.append("unload")
@@ -194,9 +198,10 @@ class _NoIdentityServer(_IdentityServer):
     served_model = None  # type: ignore[assignment]
 
 
-def _run_identity_case(tmp_path, monkeypatch, server_cls, *, served=None, is_running=True):
+def _run_identity_case(tmp_path, monkeypatch, server_cls, *, served=None, is_running=True, reply_model=None):
     _IdentityServer.instances = []
     _IdentityServer.is_running = is_running
+    _IdentityServer.reply_model = reply_model
     _IdentityServer.served = served or (lambda inst: (str(inst._started_path), ""))
     monkeypatch.setattr(llama_server, "LlamaServer", server_cls)
     gear05.clear_cleanup_latch()
@@ -239,6 +244,22 @@ def test_dispatch_identity_failures_never_chat(tmp_path, monkeypatch):
         assert result.can_retry_main_brain is True, label
         assert not gear05._is_latched(Path(spec["model_path"])), label
         assert "wake" in brain.calls, label
+
+
+def test_dispatch_wrong_model_in_chat_response_discards_answer(tmp_path, monkeypatch):
+    # Pre-chat identity passes; the completion itself names another model
+    # (check-then-chat window). The answer must be discarded as an ordinary
+    # specialist failure: cleanup confirmed, no latch, brain woken.
+    result, brain, server, spec = _run_identity_case(
+        tmp_path, monkeypatch, _IdentityServer, reply_model="/fake/someone-elses-model.gguf"
+    )
+    assert "chat" in server.events
+    assert "unload" in server.events
+    assert not result.responded
+    assert result.reason == dispatch.REASON_SPECIALIST_FAILED
+    assert result.can_retry_main_brain is True
+    assert not gear05._is_latched(Path(spec["model_path"]))
+    assert "wake" in brain.calls
 
 
 def test_dispatch_without_identity_surface_never_chats(tmp_path, monkeypatch):

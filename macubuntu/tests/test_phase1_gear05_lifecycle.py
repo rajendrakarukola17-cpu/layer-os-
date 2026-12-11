@@ -24,6 +24,7 @@ class FakeServer:
     start_error = None
     cleanup = True
     chat_error = None
+    chat_model = None
     live = True
 
     def __init__(self, **kwargs):
@@ -52,7 +53,10 @@ class FakeServer:
         self.events.append("chat")
         if self.chat_error:
             raise RuntimeError(self.chat_error)
-        return {"choices": [{"message": {"content": "fixture answer"}}]}
+        reply = {"choices": [{"message": {"content": "fixture answer"}}]}
+        if self.chat_model is not None:
+            reply["model"] = self.chat_model
+        return reply
 
     def unload(self):
         self.events.append("unload")
@@ -68,6 +72,7 @@ def fake_server(monkeypatch, tmp_path):
     FakeServer.start_error = None
     FakeServer.cleanup = True
     FakeServer.chat_error = None
+    FakeServer.chat_model = None
     FakeServer.live = True
     monkeypatch.setattr(llama_server, "LlamaServer", FakeServer)
     # Latch now persists to disk; keep every test on a throwaway record.
@@ -96,6 +101,24 @@ def test_unknown_or_wrong_model_never_receives_chat(reported):
 
 def test_case_and_path_form_of_same_model_is_accepted():
     FakeServer.reported = "/somewhere/FIXTURE.GGUF"
+    assert invoke({"keep_alive": 0}) == "fixture answer"
+
+
+def test_wrong_model_in_chat_response_discards_answer():
+    # Pre-chat identity passes, but the completion itself names a different
+    # model (check-then-chat window): the answer must be discarded, cleanup
+    # still confirmed by unload, and the model must not be latched.
+    FakeServer.chat_model = "different.gguf"
+    with pytest.raises(RuntimeError, match="wrong model in chat response"):
+        invoke({"keep_alive": 0})
+    server = FakeServer.instances[-1]
+    assert "chat" in server.events
+    assert "unload" in server.events
+    assert not gear05._is_latched(Path("/fake/fixture.gguf"))
+
+
+def test_matching_model_in_chat_response_is_accepted():
+    FakeServer.chat_model = "fixture.gguf"
     assert invoke({"keep_alive": 0}) == "fixture answer"
 
 

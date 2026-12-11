@@ -782,6 +782,23 @@ def _llama_generate(model_path: Path, prompt: str, options: dict[str, Any]) -> s
                     f"wrong or unknown model served for {model_path.name}: {served!r}"
                 )
         reply = server.chat(messages, **kwargs)
+        # Post-chat identity re-verification (defense in depth for the
+        # check-then-chat window): if the completion response names a
+        # serving model and it mismatches, refuse the answer as an ordinary
+        # worker failure (cleanup in the finally block still decides
+        # latch vs retry). Absent field keeps compatibility with
+        # builds/doubles that omit it. Still an endpoint assertion, not
+        # binding proof.
+        if isinstance(reply, dict):
+            served_in_reply = reply.get("model")
+            if (
+                isinstance(served_in_reply, str)
+                and served_in_reply
+                and not _same_model_id(served_in_reply, model_path)
+            ):
+                raise RuntimeError(
+                    f"wrong model in chat response for {model_path.name}: {served_in_reply!r}"
+                )
         reply_text = str(reply.get("choices", [{}])[0].get("message", {}).get("content", ""))
     except Exception as exc:
         failure = exc
