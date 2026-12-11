@@ -88,6 +88,13 @@ def test_sysext_merge_takes_no_name_argument():
     assert "sudo systemd-sysext merge 2>&1" in merge
 
 
+def test_verify_info_never_counts_and_undeployed_asserts_warn():
+    verify = (MACUBUNTU / "stages" / "99-verify.sh").read_text(encoding="utf-8")
+    assert '"HEALTHY"|"NOT SELECTED"|"INFO"' in verify
+    assert 'report_status "WARNING" "celina-ai.slice" "not deployed' in verify
+    assert 'report_status "WARNING" "models.ini" "not deployed' in verify
+
+
 def test_stage20_theme_installers_run_with_term():
     # Every theme install.sh invocation must carry TERM (setterm-safe).
     for needle in ("./install.sh -l -c Dark", "./install.sh -l", "-c Dark -N glassy"):

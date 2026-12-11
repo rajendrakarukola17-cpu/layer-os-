@@ -35,14 +35,18 @@ WARNINGS=0
 report_status() {
     local status="$1" item="$2" detail="${3:-}" required="${4:-false}"
     printf "  %-22s %-34s %s\n" "[$status]" "$item" "$detail"
+    # INFO is informational by definition (e.g. knob unavailable on this
+    # kernel, feature not deployed *and* not asserted): it must never
+    # increment either counter. Genuinely-required missing items use
+    # WARNING/FAILED/NOT INSTALLED at their call sites.
     if [[ "$required" == "true" ]]; then
         case "$status" in
-            "HEALTHY"|"NOT SELECTED") ;;
+            "HEALTHY"|"NOT SELECTED"|"INFO") ;;
             *) REQUIRED_FAILURES=$((REQUIRED_FAILURES + 1)) ;;
         esac
     else
         case "$status" in
-            "HEALTHY"|"NOT SELECTED") ;;
+            "HEALTHY"|"NOT SELECTED"|"INFO") ;;
             *) WARNINGS=$((WARNINGS + 1)) ;;
         esac
     fi
@@ -1064,7 +1068,7 @@ if [[ -f "$HOME/.config/systemd/user/celina-ai.slice" ]]; then
         report_status "WARNING" "celina-ai.slice mismatch" "High=$SLICE_HIGH Max=$SLICE_MAX CPU=$SLICE_CPU IO=$SLICE_IO (profile: High=${CELINA_SLICE_HIGH:-} Max=${CELINA_SLICE_MAX:-} CPU=${CELINA_CPU_WEIGHT:-} IO=${CELINA_IO_WEIGHT:-})" "$HW_ASSERT"
     fi
 else
-    report_status "INFO" "celina-ai.slice" "not deployed under $HOME/.config/systemd/user" "$HW_ASSERT"
+    report_status "WARNING" "celina-ai.slice" "not deployed under $HOME/.config/systemd/user" "$HW_ASSERT"
 fi
 
 # 4. models.ini must match ai_tier Router Mode preset
@@ -1080,7 +1084,7 @@ if [[ -f "$MODELS_INI" ]]; then
         report_status "WARNING" "models.ini mismatch" "parallel=${INI_PARALLEL:-none} kv=${INI_KV:-none} sections=$INI_MODEL_SECTIONS (profile: parallel=${LLM_PARALLEL_SLOTS:-} kv=${LLM_KV_CACHE_TYPE:-} max=${LLM_MODELS_MAX:-})" "$HW_ASSERT"
     fi
 else
-    report_status "INFO" "models.ini" "not deployed at $HOME/.config/celina/models.ini" "$HW_ASSERT"
+    report_status "WARNING" "models.ini" "not deployed at $HOME/.config/celina/models.ini" "$HW_ASSERT"
 fi
 
 # --- Simulated verification across all three hardware profiles ---
