@@ -45,8 +45,8 @@ run flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/rep
 step "Ensuring gnome-extensions-cli (gext) via pipx..."
 run pipx ensurepath || record_warn "10-base-deps: pipx ensurepath failed"
 if [[ "$DRY_RUN" != "1" ]] && ! command -v gext >/dev/null 2>&1; then
-    run pipx install gnome-extensions-cli==1.4.0 \
-        || { record_warn "10-base-deps: pipx install gnome-extensions-cli==1.4.0 failed"; record_manual "Install gext manually: pipx install gnome-extensions-cli==1.4.0"; }
+    run pipx install gnome-extensions-cli==0.11.0 \
+        || { record_warn "10-base-deps: pipx install gnome-extensions-cli==0.11.0 failed"; record_manual "Install gext manually: pipx install gnome-extensions-cli==0.11.0"; }
     hash -r 2>/dev/null || true
 fi
 

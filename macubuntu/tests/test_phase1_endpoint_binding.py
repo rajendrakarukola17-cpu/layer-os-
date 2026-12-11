@@ -68,7 +68,59 @@ def test_pid_socket_inodes_reads_fd_symlinks(tmp_path):
     os.symlink("pipe:[999]", fd_dir / "4")
     os.symlink("socket:[22222]", fd_dir / "5")
     assert pb.pid_socket_inodes(4242, proc_root=tmp_path) == {"11111", "22222"}
-    assert pb.pid_socket_inodes(9999, proc_root=tmp_path) == set()
+    assert pb.pid_socket_inodes(9999, proc_root=tmp_path) is None
+
+
+def test_parse_cmdline_preserves_trailing_empty_arg():
+    assert pb.parse_cmdline(b"a\x00\x00") == ["a", ""]
+
+
+def test_verify_requires_loopback_listener(tmp_path):
+    root = _fake_proc(tmp_path)
+    anyaddr = TCP_SAMPLE.replace("0100007F:1F90", "00000000:1F90")
+    ev = pb.verify_owned_endpoint(
+        4242, model_path=Path("/models/m.gguf"), port=8080,
+        expected_starttime=555,
+        expected_argv=["llama-server", "-m", "/models/m.gguf", "--port", "8080"],
+        proc_root=root, tcp_text=anyaddr,
+    )
+    assert ev["checks"]["listening_socket_owned"] is False
+    assert ev["verified"] is False
+
+
+def test_verify_unreadable_cmdline_is_unavailable_not_false(tmp_path):
+    root = _fake_proc(tmp_path)
+    (root / "4242" / "cmdline").unlink()
+    ev = pb.verify_owned_endpoint(
+        4242, model_path=Path("/models/m.gguf"), port=8080,
+        expected_starttime=555,
+        expected_argv=["llama-server", "-m", "/models/m.gguf", "--port", "8080"],
+        proc_root=root, tcp_text=TCP_SAMPLE,
+    )
+    assert ev["checks"]["argv_model_match"] is None
+    assert ev["verified"] is False
+
+
+def test_assess_gpu_query_callable_and_failure(tmp_path):
+    root = _fake_proc(tmp_path)
+    out = pb.assess_memory_release(
+        4242, expected_starttime=999, baseline_available_kb=100000,
+        current_available_kb=100000, tolerance_kb=1024,
+        gpu_query=lambda: "777, 128\n", proc_root=root,
+    )
+    assert out["checks"]["gpu_pid_absent"] is True
+    assert out["verified"] is True
+
+    def boom():
+        raise RuntimeError("nvidia-smi absent")
+
+    out2 = pb.assess_memory_release(
+        4242, expected_starttime=999, baseline_available_kb=100000,
+        current_available_kb=100000, tolerance_kb=1024,
+        gpu_query=boom, proc_root=root,
+    )
+    assert out2["checks"]["gpu_pid_absent"] is None
+    assert out2["verified"] is False
 
 
 def _fake_proc(tmp_path: Path, *, starttime: int = 555, argv=("llama-server", "-m", "/models/m.gguf", "--port", "8080"), inodes=("11111",)):

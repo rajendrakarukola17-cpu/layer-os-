@@ -18,8 +18,8 @@ THEME_PREFIX="MacTahoe"
 step "Installing pinned GTK & GNOME Shell theme (MacTahoe primary, WhiteSur fallback)..."
 if clone_pinned_repo "mactahoe-gtk-theme" "$THEME_CACHE/mactahoe"; then
     if [[ "$DRY_RUN" != "1" ]]; then
-        ( cd "$THEME_CACHE/mactahoe" && ./install.sh -l -c Dark >/dev/null 2>&1 ) \
-            || ( cd "$THEME_CACHE/mactahoe" && ./install.sh -l >/dev/null 2>&1 ) \
+        ( cd "$THEME_CACHE/mactahoe" && TERM="${TERM:-xterm}" ./install.sh -l -c Dark >/dev/null 2>&1 ) \
+            || ( cd "$THEME_CACHE/mactahoe" && TERM="${TERM:-xterm}" ./install.sh -l >/dev/null 2>&1 ) \
             || record_fail "MacTahoe GTK theme install"
     else
         echo "      [dry-run] (cd $THEME_CACHE/mactahoe && ./install.sh -l -c Dark)"
@@ -27,7 +27,7 @@ if clone_pinned_repo "mactahoe-gtk-theme" "$THEME_CACHE/mactahoe"; then
     THEME_PREFIX="MacTahoe"
 elif clone_pinned_repo "whitesur-gtk-theme" "$THEME_CACHE/whitesur"; then
     if [[ "$DRY_RUN" != "1" ]]; then
-        ( cd "$THEME_CACHE/whitesur" && ./install.sh -l -c Dark -N glassy >/dev/null 2>&1 ) \
+        ( cd "$THEME_CACHE/whitesur" && TERM="${TERM:-xterm}" ./install.sh -l -c Dark -N glassy >/dev/null 2>&1 ) \
             || record_fail "WhiteSur GTK theme install"
     else
         echo "      [dry-run] (cd $THEME_CACHE/whitesur && ./install.sh -l -c Dark -N glassy)"
@@ -40,21 +40,21 @@ fi
 step "Installing pinned WhiteSur icons, cursors, and wallpapers..."
 if clone_pinned_repo "whitesur-icon-theme" "$THEME_CACHE/ws-icons"; then
     if [[ "$DRY_RUN" != "1" ]]; then
-        ( cd "$THEME_CACHE/ws-icons" && ./install.sh -b >/dev/null 2>&1 ) || record_fail "WhiteSur icons"
+        ( cd "$THEME_CACHE/ws-icons" && TERM="${TERM:-xterm}" ./install.sh -b >/dev/null 2>&1 ) || record_fail "WhiteSur icons"
     else
         echo "      [dry-run] (cd $THEME_CACHE/ws-icons && ./install.sh -b)"
     fi
 fi
 if clone_pinned_repo "whitesur-cursors" "$THEME_CACHE/ws-cursors"; then
     if [[ "$DRY_RUN" != "1" ]]; then
-        ( cd "$THEME_CACHE/ws-cursors" && ./install.sh >/dev/null 2>&1 ) || record_fail "WhiteSur cursors"
+        ( cd "$THEME_CACHE/ws-cursors" && TERM="${TERM:-xterm}" ./install.sh >/dev/null 2>&1 ) || record_fail "WhiteSur cursors"
     else
         echo "      [dry-run] (cd $THEME_CACHE/ws-cursors && ./install.sh)"
     fi
 fi
 if clone_pinned_repo "whitesur-wallpapers" "$THEME_CACHE/ws-walls"; then
     if [[ "$DRY_RUN" != "1" ]]; then
-        ( cd "$THEME_CACHE/ws-walls" && ./install-wallpapers.sh >/dev/null 2>&1 ) || true
+        ( cd "$THEME_CACHE/ws-walls" && TERM="${TERM:-xterm}" ./install-wallpapers.sh >/dev/null 2>&1 ) || true
     else
         echo "      [dry-run] (cd $THEME_CACHE/ws-walls && ./install-wallpapers.sh)"
     fi

@@ -765,22 +765,24 @@ def _assess_memory_release_after_cleanup(
         if isinstance(pid, int) and pid > 0:
             from .proc_binding import assess_memory_release, read_mem_available_kb
 
-            gpu_text: str | None = None
-            try:
-                import shutil
-                import subprocess
+            def _query_gpu() -> str | None:
+                # Invoked by assess_memory_release after its pid-state
+                # read, keeping the GPU snapshot close to that state.
+                try:
+                    import shutil
+                    import subprocess
 
-                exe = shutil.which("nvidia-smi")
-                if exe:
+                    exe = shutil.which("nvidia-smi")
+                    if not exe:
+                        return None
                     ran = subprocess.run(
                         [exe, "--query-compute-apps=pid,used_memory",
                          "--format=csv,noheader,nounits"],
                         capture_output=True, text=True, timeout=5, check=False,
                     )
-                    if ran.returncode == 0:
-                        gpu_text = ran.stdout
-            except Exception:  # noqa: BLE001 - missing tooling stays unverified
-                gpu_text = None
+                    return ran.stdout if ran.returncode == 0 else None
+                except Exception:  # noqa: BLE001 - missing tooling stays unverified
+                    return None
             try:
                 tol = int(tolerance_kb)  # malformed option must never mask a reply
             except (TypeError, ValueError):
@@ -791,7 +793,7 @@ def _assess_memory_release_after_cleanup(
                 baseline_available_kb=baseline_available_kb,
                 current_available_kb=read_mem_available_kb(),
                 tolerance_kb=tol,
-                gpu_csv_text=gpu_text,
+                gpu_query=_query_gpu,
             )
     except Exception as exc:  # noqa: BLE001 - observe-only
         evidence = {"verified": False, "pid": None, "checks": {}, "error": str(exc)}

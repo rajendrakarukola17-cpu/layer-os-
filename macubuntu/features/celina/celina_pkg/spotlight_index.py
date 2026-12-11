@@ -880,6 +880,8 @@ def _valid_rofi_open_payload(payload: str) -> bool:
     if parsed.scheme in ("http", "https"):
         return bool(parsed.netloc)
     if parsed.scheme == "file":
+        if parsed.netloc not in ("", "localhost"):
+            return False
         target = Path(unquote(parsed.path))
         if not target.is_absolute():
             return False

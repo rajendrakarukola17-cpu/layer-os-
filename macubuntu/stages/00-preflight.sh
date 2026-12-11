@@ -303,13 +303,14 @@ if [[ "$DRY_RUN" == "1" ]]; then
 else
     # Install probe library + systemd oneshot for boot-time re-probing
     run sudo install -d -m 755 /usr/lib/macubuntu/lib
-    run sudo install -m 755 "$REPO_DIR/lib/hw_detect.sh" /usr/lib/macubuntu/lib/hw_detect.sh
+    copy_root_file "$REPO_DIR/lib/hw_detect.sh" /usr/lib/macubuntu/lib/hw_detect.sh 755
     run sudo install -d -m 755 /etc/systemd/system
-    run sudo install -m 644 "$REPO_DIR/system/systemd/macubuntu-hw-probe.service" /etc/systemd/system/macubuntu-hw-probe.service
+    copy_root_file "$REPO_DIR/system/systemd/macubuntu-hw-probe.service" /etc/systemd/system/macubuntu-hw-probe.service 644
     run sudo systemctl daemon-reload 2>/dev/null || true
     run sudo systemctl enable macubuntu-hw-probe.service 2>/dev/null || true
 
     # Run probe now so all subsequent stages can read hardware.json
+    snapshot_file /etc/macubuntu/hardware.json
     run sudo bash /usr/lib/macubuntu/lib/hw_detect.sh
 
     # Export hardware values for use in this and subsequent stages
@@ -348,7 +349,7 @@ if command -v systemd-sysext >/dev/null 2>&1; then
 
         # systemd-sysext only merges /usr and /opt — /etc units go via confext, not sysext
         sudo install -d -m 755 /etc/systemd/system
-        sudo install -m 644 "$REPO_DIR/system/systemd/macubuntu-hw-probe.service" /etc/systemd/system/macubuntu-hw-probe.service
+        copy_root_file "$REPO_DIR/system/systemd/macubuntu-hw-probe.service" /etc/systemd/system/macubuntu-hw-probe.service 644
 
         # Merge the sysext into the running OS
         bash "$REPO_DIR/system/sysext/merge-sysext.sh"

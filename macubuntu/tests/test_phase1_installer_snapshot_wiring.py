@@ -1,0 +1,40 @@
+"""Installer snapshot wiring + stage-10/20 guest-diagnosed defects.
+
+Guest evidence (stage-8/9): live install created no snapshot at all
+(/var/lib/macubuntu/snapshots absent) because stage 00's system writes
+used plain `sudo install`, bypassing snapshot_file; rollback then
+correctly reported "No snapshot to roll back". pipx pin 1.4.0 does not
+exist on PyPI (latest 0.11.0). Theme installers die rc=1 when TERM is
+unset (setterm under set -e in non-tty installer contexts).
+"""
+
+from pathlib import Path
+
+MACUBUNTU = Path(__file__).resolve().parents[1]
+STAGE00 = (MACUBUNTU / "stages" / "00-preflight.sh").read_text(encoding="utf-8")
+STAGE10 = (MACUBUNTU / "stages" / "10-base-deps.sh").read_text(encoding="utf-8")
+STAGE20 = (MACUBUNTU / "stages" / "20-appearance.sh").read_text(encoding="utf-8")
+
+
+def test_stage00_system_installs_go_through_snapshot_helpers():
+    # hw_detect + hw-probe unit (both branches) via copy_root_file.
+    assert 'copy_root_file "$REPO_DIR/lib/hw_detect.sh" /usr/lib/macubuntu/lib/hw_detect.sh 755' in STAGE00
+    assert STAGE00.count("macubuntu-hw-probe.service") >= 2
+    assert "copy_root_file" in STAGE00
+    # hardware.json is probe-generated: snapshot (existed:false) before running it.
+    assert "snapshot_file /etc/macubuntu/hardware.json" in STAGE00
+    # The plain-install bypasses for system destinations are gone.
+    assert 'run sudo install -m 755 "$REPO_DIR/lib/hw_detect.sh" /usr/lib/macubuntu/lib/hw_detect.sh' not in STAGE00
+    assert 'sudo install -m 644 "$REPO_DIR/system/systemd/macubuntu-hw-probe.service" /etc/systemd/system/macubuntu-hw-probe.service' not in STAGE00
+
+
+def test_stage10_gext_pin_exists_on_pypi():
+    assert "gnome-extensions-cli==1.4.0" not in STAGE10
+    assert "gnome-extensions-cli==0.11.0" in STAGE10
+
+
+def test_stage20_theme_installers_run_with_term():
+    # Every theme install.sh invocation must carry TERM (setterm-safe).
+    for needle in ("./install.sh -l -c Dark", "./install.sh -l", "-c Dark -N glassy"):
+        assert needle in STAGE20
+    assert STAGE20.count('TERM="${TERM:-xterm}"') >= 5

@@ -193,7 +193,7 @@ class UniversalOSShim:
         outright so a caller-supplied string can never steer the desktop
         handler registry beyond web URLs.
         """
-        if urlparse(url).scheme.lower() not in ("http", "https"):
+        if not isinstance(url, str) or urlparse(url).scheme.lower() not in ("http", "https"):
             return ShimResult(
                 False, f"Refused non-http(s) URL: {url!r}", "none", self.platform
             )

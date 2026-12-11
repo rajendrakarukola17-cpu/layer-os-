@@ -52,6 +52,7 @@ def test_open_http_url_allowed(spawned, monkeypatch):
     "relative/path.txt",
     "/tmp/a\nb",
     "file:///etc/passwd",
+    "file://somehost/home/tester/doc.txt",
 ])
 def test_open_unsafe_payloads_refused(spawned, monkeypatch, payload):
     assert _run(monkeypatch, f"open:{payload}") == 0

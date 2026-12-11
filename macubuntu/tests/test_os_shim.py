@@ -216,6 +216,24 @@ def test_open_url_refuses_other_schemes(monkeypatch, url):
     assert "cmd" not in captured
 
 
+def test_open_url_rejects_non_string(monkeypatch):
+    shim = osh.UniversalOSShim()
+    shim.platform = osh.OSPlatform.LINUX
+    captured = _capture_run(shim, monkeypatch)
+    result = shim.open_url(123)  # type: ignore[arg-type]
+    assert result.success is False
+    assert "cmd" not in captured
+
+
+def test_open_url_uppercase_scheme_allowed(monkeypatch):
+    shim = osh.UniversalOSShim()
+    shim.platform = osh.OSPlatform.LINUX
+    captured = _capture_run(shim, monkeypatch)
+    result = shim.open_url("HTTPS://example.com/page")
+    assert result.success is True
+    assert captured["cmd"] == ["xdg-open", "HTTPS://example.com/page"]
+
+
 def test_windows_screenshot_path_escapes_powershell_expansion(monkeypatch):
     """Output path inside $bmp.Save("...") must not expand $(...) or break out."""
     shim = osh.UniversalOSShim()

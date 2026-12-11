@@ -53,7 +53,8 @@ def read_starttime(pid: int, proc_root: Path = Path("/proc")) -> int | None:
 
 def parse_cmdline(data: bytes) -> list[str]:
     parts = data.decode("utf-8", errors="surrogateescape").split("\x00")
-    while parts and parts[-1] == "":
+    # Strip exactly one trailing terminator; a legit empty final arg stays.
+    if parts and parts[-1] == "":
         parts.pop()
     return parts
 
@@ -66,7 +67,14 @@ def read_cmdline(pid: int, proc_root: Path = Path("/proc")) -> list[str] | None:
     return parse_cmdline(data)
 
 
-def parse_listen_socket_inodes(text: str, port: int) -> set[str]:
+def _is_loopback_local(local_address: str) -> bool:
+    host = local_address.rsplit(":", 1)[0]
+    return host in ("0100007F", "00000000000000000000000001000000")
+
+
+def parse_listen_socket_inodes(
+    text: str, port: int, *, loopback_only: bool = False
+) -> set[str]:
     """Inodes listening on ``port`` from /proc/net/tcp(6) text (state 0A)."""
     inodes: set[str] = set()
     for line in text.splitlines()[1:]:
@@ -74,6 +82,8 @@ def parse_listen_socket_inodes(text: str, port: int) -> set[str]:
         # /proc/net/tcp columns: sl local rem st tx:rx tr tm retrnsmt uid
         # timeout inode ref ... — inode is field 9.
         if len(fields) < 10 or fields[3] != "0A":
+            continue
+        if loopback_only and not _is_loopback_local(fields[1]):
             continue
         try:
             local_port = int(fields[1].rsplit(":", 1)[1], 16)
@@ -85,7 +95,7 @@ def parse_listen_socket_inodes(text: str, port: int) -> set[str]:
 
 
 def read_listen_socket_inodes(port: int, proc_root: Path = Path("/proc")) -> set[str] | None:
-    """Union of tcp+tcp6 listeners; None if neither table is readable."""
+    """Loopback listeners on ``port`` (tcp+tcp6); None if unreadable."""
     found: set[str] = set()
     readable = False
     for name in ("tcp", "tcp6"):
@@ -94,17 +104,19 @@ def read_listen_socket_inodes(port: int, proc_root: Path = Path("/proc")) -> set
         except OSError:
             continue
         readable = True
-        found |= parse_listen_socket_inodes(text, port)
+        found |= parse_listen_socket_inodes(text, port, loopback_only=True)
     return found if readable else None
 
 
-def pid_socket_inodes(pid: int, proc_root: Path = Path("/proc")) -> set[str]:
+def pid_socket_inodes(pid: int, proc_root: Path = Path("/proc")) -> set[str] | None:
+    """Socket inodes owned by pid; None if the fd dir is unreadable
+    (unavailable evidence, distinct from an empty set)."""
     fd_dir = proc_root / str(pid) / "fd"
     inodes: set[str] = set()
     try:
         names = os.listdir(fd_dir)
     except OSError:
-        return inodes
+        return None
     for name in names:
         try:
             target = os.readlink(fd_dir / name)
@@ -160,8 +172,8 @@ def verify_owned_endpoint(
     checks: dict[str, bool | None] = {
         "process_exists": False,
         "starttime_match": None,
-        "argv_model_match": False,
-        "argv_port_match": False,
+        "argv_model_match": None,
+        "argv_port_match": None,
         "argv_exact_match": None,
         "listening_socket_owned": None,
     }
@@ -182,13 +194,17 @@ def verify_owned_endpoint(
         checks["argv_port_match"] = _argv_has_port(argv, int(port))
         if expected_argv is not None:
             checks["argv_exact_match"] = list(argv) == list(expected_argv)
+    # argv None (unreadable cmdline) leaves the argv checks at None:
+    # unavailable evidence, distinct from a positively wrong argv.
 
     if tcp_text is not None:
-        port_inodes: set[str] | None = parse_listen_socket_inodes(tcp_text, int(port))
+        port_inodes: set[str] | None = parse_listen_socket_inodes(
+            tcp_text, int(port), loopback_only=True
+        )
     else:
         port_inodes = read_listen_socket_inodes(int(port), proc_root)
     own_inodes = pid_socket_inodes(pid, proc_root)
-    if port_inodes is None:
+    if port_inodes is None or own_inodes is None:
         checks["listening_socket_owned"] = None
     elif not checks["process_exists"]:
         checks["listening_socket_owned"] = False
@@ -204,7 +220,7 @@ def verify_owned_endpoint(
         "pid": pid,
         "checks": checks,
         "port_socket_inodes": sorted(port_inodes or []),
-        "pid_socket_inodes": sorted(own_inodes),
+        "pid_socket_inodes": sorted(own_inodes or []),
     }
 
 
@@ -285,6 +301,7 @@ def assess_memory_release(
     current_available_kb: int | None = None,
     tolerance_kb: int = 0,
     gpu_csv_text: str | None = None,
+    gpu_query: object = None,
     proc_root: Path = Path("/proc"),
 ) -> dict:
     """Measured memory-release assessment for the original (starttime-pinned) pid.
@@ -307,6 +324,13 @@ def assess_memory_release(
     else:
         pid_absent = False
 
+    if gpu_csv_text is None and gpu_query is not None:
+        # Query after the pid-state read above so the GPU snapshot is as
+        # close as possible to the pinned-process state it assesses.
+        try:
+            gpu_csv_text = gpu_query()  # type: ignore[operator]
+        except Exception:  # noqa: BLE001 - tooling failure stays unverified
+            gpu_csv_text = None
     gpu_pid_absent: bool | None
     if gpu_csv_text is None:
         gpu_pid_absent = None
