@@ -458,6 +458,47 @@ def dispatch(
                 ctx=int(specialist.get("n_ctx", 8192)), port=llama_server.free_port()
             )
             server.start_ready(model_file)
+            specialist_loaded = True
+            # Owned-endpoint verification before any prompt is sent, mirroring
+            # gear05._llama_generate: require the owned child to be running and
+            # its served-model identity to match the resolved artifact
+            # (strict identity preferred; ambiguous answers refused). A merely
+            # answering endpoint on the port is never trusted — load()'s
+            # startup polling uses lenient identity, so this re-check is what
+            # keeps conflicting/multi-model responses out of dispatch. The
+            # finally block still confirms cleanup of our own child; a foreign
+            # listener is never signalled by unload(), which only ever
+            # addresses this instance's Popen child.
+            running = getattr(server, "running", None)
+            if not callable(running):
+                raise RuntimeError(
+                    "llama-server does not expose running(); cannot confirm "
+                    f"the owned process for {model_file.name}"
+                )
+            if not running():
+                raise RuntimeError(
+                    f"owned llama-server for {model_file.name} is not running after start"
+                )
+            served_strict = getattr(server, "served_model_strict", None)
+            served_model = getattr(server, "served_model", None)
+            if not callable(served_strict) and not callable(served_model):
+                raise RuntimeError(
+                    "llama-server does not expose served-model identity; "
+                    f"cannot verify the endpoint for {model_file.name}"
+                )
+            if callable(served_strict):
+                served, ambiguity = served_strict()
+                if not gear05._same_model_id(served, model_file):
+                    raise RuntimeError(
+                        f"wrong or unknown model served for {model_file.name}: "
+                        f"{served!r} ({ambiguity})"
+                    )
+            else:
+                served = served_model()
+                if not gear05._same_model_id(served, model_file):
+                    raise RuntimeError(
+                        f"wrong or unknown model served for {model_file.name}: {served!r}"
+                    )
         specialist_loaded = True
         actions.append("load(specialist)")
         if runner is None:

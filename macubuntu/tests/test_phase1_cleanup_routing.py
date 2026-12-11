@@ -41,6 +41,11 @@ def failing_specialist(monkeypatch, tmp_path, request):
             calls.append("init")
         def start_ready(self, _path):
             calls.append("start")
+            self._served_path = _path
+        def running(self):
+            return True
+        def served_model_strict(self):
+            return (str(getattr(self, "_served_path", "")), "")
         def chat(self, _messages):
             calls.append("chat")
             return {"choices": [{"message": {"content": "fixture answer"}}]}

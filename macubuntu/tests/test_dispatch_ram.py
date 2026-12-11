@@ -154,6 +154,13 @@ def test_real_dispatch_uses_resolved_weights_and_cleans_up_before_wake(
         def start_ready(self, path):
             assert path == models / "models/qwen3.5-coder-7b-q4.gguf"
             calls.append("start")
+            self._served_path = path
+
+        def running(self):
+            return True
+
+        def served_model_strict(self):
+            return (str(self._served_path), "")
 
         def chat(self, messages):
             calls.append("chat")

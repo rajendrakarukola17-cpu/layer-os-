@@ -262,6 +262,12 @@ class TestPortAllocation:
             def start_ready(self, path):
                 captured["loaded"] = path
 
+            def running(self):
+                return True
+
+            def served_model_strict(self):
+                return (str(captured["loaded"]), "")
+
             def chat(self, messages):
                 return {"choices": [{"message": {"content": "ok"}}]}
 

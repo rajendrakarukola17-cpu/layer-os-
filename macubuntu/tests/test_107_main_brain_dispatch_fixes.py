@@ -159,6 +159,13 @@ class _RecordingServer:
 
     def start_ready(self, model_path):
         self.calls.append("load")
+        self._served_path = model_path
+
+    def running(self):
+        return True
+
+    def served_model_strict(self):
+        return (str(getattr(self, "_served_path", "")), "")
 
     def chat(self, messages, **kwargs):
         self.calls.append("chat")
