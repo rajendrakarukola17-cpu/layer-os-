@@ -882,3 +882,34 @@ redesign implementation (review complete, replacement not built).
 **Held for approval:** model downloads/pins (G1–G6), BD‑1 default-on,
 D‑06 live-host application, real devices, signing/pilot/push, hosted CI.
 See `PHASE1_APPROVAL_PACKAGE_20261211.md` for the decision-ready record.
+
+### 8.4 Stage-14–31 fix verification (rollback, stage‑00/35/45, verify)
+
+All installer defects reproduced in the disposable guest were root-caused
+and fixed with guest re-verification (commits `40c5c12`, `24b464a`,
+`6357bfe`, `722fc52`, `3051bc2`, `c0c8272`):
+
+| Defect (guest-reproduced) | Root cause | Fix | Guest re-proof |
+|---|---|---|---|
+| Rollback “No snapshot” despite valid snapshots | (1) unprivileged discovery vs root‑owned 0700 dirs; (2) glob expanded by unprivileged shell; (3) current run's fresh `RUN_SNAP_ID` preferred over existing snapshots | Sudo discovery fallback (plain-first), glob inside `sudo bash -c`, fallback-to-discovery when preferred ID has no manifest | Stage‑18/31: rollback rc=3, latest snapshot applied, entries removed/restored correctly |
+| Snapshot manifest lost earlier entries | Unprivileged `[[ ! -f manifest ]]` always “missing” on 0700 root dir → recreated empty each call | Create-if-missing inside privileged appends; tolerant already-check | Stage‑18: placeholder + existed entries both preserved |
+| Stage‑00 live rc=1 (missing `npu_detect.sh`) | hw_detect.sh sources sibling never installed | Install via `copy_root_file` (direct + sysext staging) | Stage‑15/18: probe writes valid `hardware.json` |
+| Stage‑00 NPU parse SyntaxError | Nested escaped quotes in f-string expression | Env-passed heredoc (`PYEOF`) | Stage‑18: `npu=none(none)` parsed, stage‑00 rc=0 |
+| Sysext merge rc=1 | Stage‑00 staged to `$WORKDIR` but merge script read repo path; systemd 259 `merge` takes no name arg | `SYSEXT_SRC` override from stage‑00 + arg-less merge + dst mkdir | Stage‑18: “Sysext merged successfully” |
+| Stage‑35 recorded failure `apt: systemd-socket-proxyd` | No such apt package (binary ships with `systemd`) | Presence-check the binary, apt-install `systemd` only if absent | Stage‑14: stage‑35 rc=0 |
+| Stage‑45 hard-exit rc=1 | `evince-thumbnailer` package absent on 26.04; bare `apt_install_each` returns 1 → `set -e` abort | `evince` package + `|| true` guards on bare sites (stages 10/30/45) | Stage‑31: stage‑45 rc=0 PIPELINE COMPLETE |
+| Verify required phantom failures | `INFO` counted as required failure (HW_ASSERT-gated sites); double-escaped `\K` grep patterns; preset sections vs resident max conflated; Ulauncher required while thirdparty installs forbidden | INFO never counts; slice/models.ini undeployed → WARNING; PCRE patterns fixed; sections excluded from healthy condition; Ulauncher required only with `INSTALL_THIRDPARTY=true`; generator emits tier `parallel_slots` | Stage‑31: **verify rc=0 HEALTHY, Required 0 under both default-8gb and macos-only profiles** (optional warnings 17/15 remain: LUKS/AirPlay/iOS-USB/Sidecar/KeePassXC/PowerTOP/battery/stage‑40/50 items not in subset scope) |
+| Stage‑70 slice mismatch + models.ini never deployed | Profile loaded by legacy tier name (no such file); generator had no installer caller; `ollama pull` inherited lock fd 9 | Ram-tier-first profile load (+CPU/IO weights), stage‑70 generates models.ini, pull closes fd 9 | Stage‑25: slice 3500M/4200M/35 exact, models.ini generated; stage‑31 verify healthy both profiles |
+
+Full-suite chain for these fixes (exact trees): 7043 → 7046 → 7048 →
+7051 → 7052 → **7055 passed, 17 skipped, 0 failed** (logs
+`full-rollback-fallback.log`, `full-stage70-fix2.log`,
+`full-verify-modelsini.log`, `full-stage45-fixes2.log` in
+`/home/tester/phase1-env-20261211/logs/`).
+
+**Still technically incomplete (not approval):** full stage-set live
+install (stages 25/32/33/40/50/55/60/61 not run live); apt/manual
+installs are outside snapshot rollback by design; D‑06 receipt redesign
+implementation (review complete, held); binding enforcement wiring
+(observe-only by decision). **Phase 1 remains NO-GO, 0/16 gates PASS** —
+guest verify-healthy is subset-scope evidence, not a gate pass.
