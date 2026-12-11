@@ -3138,6 +3138,14 @@ class CelinaRouter:
 
             micro_result = None
             if backend != "none":
+                # A Gear 0.5 cleanup latch means a worker may still be
+                # resident; do not load/classify with the micro model on top
+                # of unconfirmed cleanup. Mirrors _tier0_5_smollm_generate
+                # below. (Gear05MicroRouter.classify also refuses its own
+                # latched model; this gate covers the cross-worker case.)
+                if _gear05.cleanup_uncertain_models():
+                    return None, None, None
+
                 chosen = backend
                 if chosen == "auto":
                     chosen = "fasttext"

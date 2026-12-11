@@ -121,40 +121,88 @@ class Gear051MirageRouter:
                 )
         return True, "verified"
 
+    def _model_path(self) -> Path:
+        return self.model_dir / "mirage.cact"
+
+    def _release_model_locked(self) -> bool:
+        """Drop the loaded handle. Caller must hold self._lock.
+
+        Returns True only if no handle remains loaded afterwards. An
+        explicit close()/release() is invoked when the binding provides
+        one; if it raises, cleanup is unconfirmed (False) even though the
+        Python reference was dropped. Dropping a reference is not proof
+        that the OS/native binding released its memory — same distinction
+        as in gear05's lifecycle contract.
+        """
+        model = self._model
+        self._model = None
+        self._initialized = False
+        if model is None:
+            return True
+        for name in ("close", "release"):
+            fn = getattr(model, name, None)
+            if callable(fn):
+                try:
+                    fn()
+                except Exception:
+                    return False
+                break
+        return self._model is None
+
     def initialize(self, *, force: bool = False) -> tuple[bool, str]:
+        """Load the Mirage model, fail-closed.
+
+        Latch semantics follow the smolLM precedent (gear0_5_smolLM): a
+        latched model path is refused first — even if this instance already
+        holds a loaded handle — but ordinary unavailability returns its
+        specific reason WITHOUT latching: cactus-compute not installed,
+        weights not cached (offline), or SHA-256 mismatch all mean nothing
+        was loaded, so there is no uncertain cleanup and a later retry may
+        succeed. The latch is set only when releasing a loaded handle fails
+        (see unload / forced re-initialize below).
+        """
         with self._lock:
-            if self._initialized and self._model is not None and not force:
-                return True, "ready"
-            model_path = self.model_dir / "mirage.cact"
+            model_path = self._model_path()
             if gear05._is_latched(model_path):
                 return False, "cleanup unconfirmed for mirage model"
-            ok, reason = self._verify_cached_weights()
-            if not ok:
-                gear05._latch_cleanup_uncertain(model_path)
-                return False, reason
+            if self._initialized and self._model is not None and not force:
+                return True, "ready"
             if not MIRAGE_AVAILABLE or _cactus is None:
-                gear05._latch_cleanup_uncertain(model_path)
                 return (
                     False,
                     "cactus-compute not installed (pip install cactus-compute inside Celina venv)",
                 )
+            ok, reason = self._verify_cached_weights()
+            if not ok:
+                return False, reason
+            if self._model is not None:
+                # Forced re-initialize: release the previous handle first
+                # instead of silently overwriting (and leaking) it.
+                if not self._release_model_locked():
+                    gear05._latch_cleanup_uncertain(model_path)
+                    return False, "cleanup unconfirmed for mirage model"
             try:
                 self._model = _cactus.Mirage()
-                self._initialized = True
-                return True, "initialized"
             except Exception as exc:
-                gear05._latch_cleanup_uncertain(model_path)
                 self._model = None
                 self._initialized = False
                 return False, f"Mirage init failed: {exc}"
+            self._initialized = True
+            return True, "initialized"
 
     def unload(self) -> bool:
         """Releases CPU model handle immediately (called by Turbo Mode or memory pressure).
-        Returns True to confirm cleanup."""
+        Returns True only if cleanup is confirmed: the handle was dropped and
+        any explicit close()/release() the binding provides succeeded (see
+        _release_model_locked). On failure the model path is latched so later
+        loads fail closed until an operator verifies the worker stopped.
+        Returning True is a statement about this handle reference, not proof
+        of OS/native memory release."""
         with self._lock:
-            self._model = None
-            self._initialized = False
-            return True
+            released = self._release_model_locked()
+            if not released:
+                gear05._latch_cleanup_uncertain(self._model_path())
+            return released
 
     def perceive(
         self,
@@ -219,9 +267,13 @@ class Gear051MirageRouter:
             else ""
         )
 
-        # On 8 GB tier, keep RAM clean after one-shot inference if requested
+        # On 8 GB tier, keep RAM clean after one-shot inference if requested.
+        # An unconfirmed unload latches the model (see unload); surface that
+        # as escalation instead of silently reporting a clean perception.
         if ram_tier == "8gb" and os.environ.get("CELINA_LITE_MODE") == "1":
-            self.unload()
+            if not self.unload():
+                needs_escalation = True
+                esc_reason = "cleanup unconfirmed for mirage model"
 
         return MiragePerceptionResult(
             ok=True,

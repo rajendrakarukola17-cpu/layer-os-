@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -371,32 +372,89 @@ class Gear05MicroRouter:
         self.model_path = model_path
         self._model = None
         self._initialized = False
+        self._lock = threading.RLock()
+
+    def _get_lock(self) -> threading.RLock:
+        # Lazily created so instances built without __init__ (test doubles
+        # via object.__new__) still get lifecycle mutual exclusion.
+        lock = self.__dict__.get("_lock")
+        if lock is None:
+            lock = threading.RLock()
+            self._lock = lock
+        return lock
+
+    def _effective_model_path(self) -> Path | None:
+        """The artifact this router would actually load, latch identity included.
+
+        Mirrors the defaults inside _init_fasttext/_init_smollm so the latch
+        check covers the production singleton (model_path=None) too, not only
+        explicitly configured paths.
+        """
+        if self.model_path:
+            return Path(self.model_path)
+        if self.backend == "fasttext":
+            return Path.home() / ".celina" / "models" / "intent_fasttext.bin"
+        if self.backend == "smollm":
+            return Path.home() / ".celina" / "models" / "smollm-135m.Q4_K_M.gguf"
+        return None
+
+    def _release_model(self) -> bool:
+        """Drop the loaded handle. Caller must hold the lifecycle lock.
+
+        Returns True only if no handle remains loaded afterwards. An explicit
+        close()/release() is invoked when the binding provides one; if it
+        raises, cleanup is unconfirmed (False) even though the Python
+        reference was dropped. Dropping a reference is not proof that the
+        OS/native binding released its memory — same distinction as in
+        gear05's lifecycle contract.
+        """
+        model = self._model
+        self._model = None
+        self._initialized = False
+        if model is None:
+            return True
+        for name in ("close", "release"):
+            fn = getattr(model, name, None)
+            if callable(fn):
+                try:
+                    fn()
+                except Exception:
+                    return False
+                break
+        return self._model is None
 
     def initialize(self) -> bool:
         """Load the micro-model. Returns True if successful.
 
         _initialized is set only after a successful load so a transient
         failure does not permanently disable the router for the process lifetime.
+
+        Latch semantics follow the smolLM precedent (gear0_5_smolLM): a
+        latched effective model path is refused before any load, but ordinary
+        unavailability (no backend, missing file, binding import/load error)
+        returns False WITHOUT latching — nothing was loaded, so there is no
+        uncertain cleanup, and a retry may succeed later. Signed-digest
+        verification failures still raise ModelIntegrityError before the
+        loader is reached (fail-closed, unlatched). The latch is set only
+        when releasing a loaded handle fails (see unload).
         """
-        if self._initialized:
-            return self._model is not None
+        with self._get_lock():
+            effective = self._effective_model_path()
+            if effective is not None and gear05._is_latched(effective):
+                return False
+            if self._initialized:
+                return self._model is not None
 
-        model_path = Path(self.model_path) if self.model_path else None
-        if model_path is not None and gear05._is_latched(model_path):
-            return False
+            if self.backend == "fasttext":
+                ok = self._init_fasttext()
+            elif self.backend == "smollm":
+                ok = self._init_smollm()
+            else:
+                # No backend → pure Gear 0 regex
+                ok = False
 
-        if self.backend == "fasttext":
-            ok = self._init_fasttext()
-        elif self.backend == "smollm":
-            ok = self._init_smollm()
-        else:
-            # No backend → pure Gear 0 regex
-            ok = False
-
-        self._initialized = True
-        if not ok and model_path is not None:
-            gear05._latch_cleanup_uncertain(model_path)
-        return ok
+            self._initialized = bool(ok and self._model is not None)
+            return ok
 
     def _init_fasttext(self) -> bool:
         """Verify signed digest before importing or loading FastText."""
@@ -438,56 +496,85 @@ class Gear05MicroRouter:
 
         Falls back to 'unknown' if no model is loaded or classification fails.
         `timeout_sec` bounds smolLM inference (fasttext is <2ms and unbounded).
+
+        A latched effective model is refused even if this instance already
+        holds a loaded handle: the latch means an earlier cleanup for that
+        model was unconfirmed, so no new inference may run on it. The
+        lifecycle lock is held across inference so unload() cannot drop the
+        handle underneath an in-flight classify.
         """
-        if not self._initialized:
+        with self._get_lock():
+            effective = self._effective_model_path()
+            if effective is not None and gear05._is_latched(effective):
+                return MicroIntentResult(
+                    intent="unknown",
+                    slots={},
+                    confidence=0.0,
+                    raw=query,
+                    confidence_source="default",
+                    error="cleanup unconfirmed for micro model; verify the worker stopped and clear the latch",
+                )
+            if not self._initialized:
+                return MicroIntentResult(
+                    intent="unknown",
+                    slots={},
+                    confidence=0.0,
+                    raw="",
+                    confidence_source="default",
+                    error="router not initialized",
+                )
+
+            if self.backend == "fasttext":
+                try:
+                    return self._classify_fasttext(query)
+                except Exception as exc:  # typed: fasttext predict can raise on multi-line
+                    return MicroIntentResult(
+                        intent="unknown",
+                        slots={},
+                        confidence=0.0,
+                        raw=query,
+                        confidence_source="fasttext_softmax",
+                        error=f"fasttext classification failed: {exc}",
+                    )
+            if self.backend == "smollm":
+                try:
+                    return self._classify_smollm(query, timeout_sec=timeout_sec)
+                except Exception as exc:
+                    return MicroIntentResult(
+                        intent="unknown",
+                        slots={},
+                        confidence=0.0,
+                        raw=query,
+                        confidence_source="smollm_self_report",
+                        error=f"smollm classification failed: {exc}",
+                    )
+            # No backend → unknown
             return MicroIntentResult(
                 intent="unknown",
                 slots={},
                 confidence=0.0,
                 raw="",
                 confidence_source="default",
-                error="router not initialized",
+                error="no backend configured",
             )
 
-        if self.backend == "fasttext":
-            try:
-                return self._classify_fasttext(query)
-            except Exception as exc:  # typed: fasttext predict can raise on multi-line
-                return MicroIntentResult(
-                    intent="unknown",
-                    slots={},
-                    confidence=0.0,
-                    raw=query,
-                    confidence_source="fasttext_softmax",
-                    error=f"fasttext classification failed: {exc}",
-                )
-        if self.backend == "smollm":
-            try:
-                return self._classify_smollm(query, timeout_sec=timeout_sec)
-            except Exception as exc:
-                return MicroIntentResult(
-                    intent="unknown",
-                    slots={},
-                    confidence=0.0,
-                    raw=query,
-                    confidence_source="smollm_self_report",
-                    error=f"smollm classification failed: {exc}",
-                )
-        # No backend → unknown
-        return MicroIntentResult(
-            intent="unknown",
-            slots={},
-            confidence=0.0,
-            raw="",
-            confidence_source="default",
-            error="no backend configured",
-        )
-
     def unload(self) -> bool:
-        """Release the micro-model. Returns True to confirm cleanup."""
-        self._model = None
-        self._initialized = False
-        return True
+        """Release the micro-model. Returns True only if cleanup is confirmed.
+
+        Confirmation means the handle was dropped and any explicit
+        close()/release() the binding provides succeeded (see
+        _release_model). On failure the effective model path is latched so
+        later loads/inference fail closed until an operator verifies the
+        worker stopped. Returning True is a statement about this handle
+        reference, not proof of OS/native memory release.
+        """
+        with self._get_lock():
+            released = self._release_model()
+            if not released:
+                effective = self._effective_model_path()
+                if effective is not None:
+                    gear05._latch_cleanup_uncertain(effective)
+            return released
 
     def _classify_fasttext(self, query: str) -> MicroIntentResult:
         """Classify using FastText."""
