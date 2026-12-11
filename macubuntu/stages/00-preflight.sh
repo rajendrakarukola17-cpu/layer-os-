@@ -354,7 +354,7 @@ if command -v systemd-sysext >/dev/null 2>&1; then
         copy_root_file "$REPO_DIR/system/systemd/macubuntu-hw-probe.service" /etc/systemd/system/macubuntu-hw-probe.service 644
 
         # Merge the sysext into the running OS
-        bash "$REPO_DIR/system/sysext/merge-sysext.sh"
+        SYSEXT_SRC="$SYSEXT_ROOT" bash "$REPO_DIR/system/sysext/merge-sysext.sh"
         echo "      ✅ macubuntu sysext merged (read-only OverlayFS layer active)"
     fi
 else

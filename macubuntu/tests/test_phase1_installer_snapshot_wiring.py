@@ -69,6 +69,12 @@ def test_hw_detect_npu_parse_uses_heredoc_not_nested_quotes():
     assert 'd[\\"npu_vendor\\"]' not in hw
 
 
+def test_sysext_merge_accepts_staged_source_override():
+    merge = (MACUBUNTU / "system" / "sysext" / "merge-sysext.sh").read_text(encoding="utf-8")
+    assert 'SYSEXT_SRC="${SYSEXT_SRC:-' in merge
+    assert 'SYSEXT_SRC="$SYSEXT_ROOT" bash "$REPO_DIR/system/sysext/merge-sysext.sh"' in STAGE00
+
+
 def test_stage20_theme_installers_run_with_term():
     # Every theme install.sh invocation must carry TERM (setterm-safe).
     for needle in ("./install.sh -l -c Dark", "./install.sh -l", "-c Dark -N glassy"):
