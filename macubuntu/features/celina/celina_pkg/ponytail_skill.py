@@ -14,8 +14,6 @@ from __future__ import annotations
 
 import logging
 import os
-import shutil
-import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -108,29 +106,30 @@ Expected results: 54% less code, 22% fewer tokens, 27% faster development.
         return rules
 
     def install(self) -> tuple[bool, str]:
-        """Install Ponytail from GitHub."""
-        if not shutil.which("git"):
-            return False, "git not found — cannot install Ponytail"
+        """Report Ponytail availability; never fetch it over the network.
 
+        Phase 1 holds a no-download rule (Q12=C): an unpinned
+        `git clone` of third-party skill code at call time would
+        bypass supply-chain review (G07) entirely. Provisioning is
+        an operator action (clone a reviewed revision into the
+        search paths in `_find_ponytail`); this method only reports
+        whether a local installation already exists.
+        """
         install_dir = Path.home() / ".local" / "share" / "ponytail"
         if install_dir.exists():
-            return True, f"Ponytail already installed at {install_dir}"
-
-        try:
-            subprocess.run(
-                ["git", "clone", "https://github.com/DietrichGebert/ponytail", str(install_dir)],
-                check=True,
-                capture_output=True,
-                text=True,
-                timeout=60,
-            )
             self.ponytail_path = str(install_dir)
             self._installed = True
-            return True, f"Ponytail installed at {install_dir}"
-        except subprocess.CalledProcessError as exc:
-            return False, f"Failed to install Ponytail: {exc.stderr}"
-        except Exception as exc:
-            return False, f"Failed to install Ponytail: {exc}"
+            return True, f"Ponytail already installed at {install_dir}"
+        found = self._find_ponytail()
+        if found is not None:
+            self.ponytail_path = found
+            self._installed = True
+            return True, f"Ponytail already installed at {found}"
+        return (
+            False,
+            "Ponytail not installed; network install is disabled "
+            "(Phase 1 no-download hold) — provision a reviewed local copy manually",
+        )
 
 
 __all__ = ["PONYTAIL_LADDER", "PonytailSkill"]

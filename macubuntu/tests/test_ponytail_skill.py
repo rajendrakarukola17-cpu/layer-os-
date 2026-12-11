@@ -54,24 +54,26 @@ def test_ponytail_rules_string():
     assert "54% less code" in rules
 
 
-def test_ponytail_install_without_git():
-    """install should fail when git is not available."""
-    with patch.object(ponytail_skill.shutil, "which", return_value=None):
-        skill = ponytail_skill.PonytailSkill()
+def test_ponytail_install_never_clones_when_not_installed(tmp_path, monkeypatch):
+    """install must fail closed: network install is disabled (Phase 1 hold).
+
+    No subprocess surface remains in the module at all, so there is
+    nothing to mock away — the assertion is on the returned contract.
+    """
+    monkeypatch.setenv("HOME", str(tmp_path))
+    skill = ponytail_skill.PonytailSkill(ponytail_path=None)
+    # Ignore any machine-local candidate the host happens to have.
+    skill.ponytail_path = None
+    skill._installed = False
+    with patch.object(ponytail_skill.PonytailSkill, "_find_ponytail", return_value=None):
         success, message = skill.install()
-        assert success is False
-        assert "git not found" in message
+    assert success is False
+    assert "network install is disabled" in message
 
 
 def test_ponytail_already_installed(tmp_path, monkeypatch):
     """install should return True without ever launching a network clone."""
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setattr(ponytail_skill.shutil, "which", lambda _name: "/fake/git")
-
-    def reject_clone(*_args, **_kwargs):
-        raise AssertionError("git clone must not run")
-
-    monkeypatch.setattr(ponytail_skill.subprocess, "run", reject_clone)
     installed = tmp_path / ".local" / "share" / "ponytail"
     installed.mkdir(parents=True)
     skill = ponytail_skill.PonytailSkill(ponytail_path=str(installed))
@@ -81,10 +83,9 @@ def test_ponytail_already_installed(tmp_path, monkeypatch):
 
 
 if __name__ == "__main__":
+    # Fixture-based tests (install no-clone / already-installed) run under pytest.
     test_ponytail_not_available_without_install()
     test_ponytail_ladder_has_six_questions()
     test_ponytail_evaluate_structure()
     test_ponytail_rules_string()
-    test_ponytail_install_without_git()
-    test_ponytail_already_installed()
     print("All ponytail_skill tests passed!")

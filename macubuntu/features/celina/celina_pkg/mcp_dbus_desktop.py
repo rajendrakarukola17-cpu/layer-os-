@@ -13,6 +13,7 @@ Sandboxed with bwrap_unshare_net by the MCP loader.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -147,8 +148,16 @@ def _scx_list() -> dict[str, Any]:
         return {"error": str(exc)}
 
 
+# Scheduler names are a closed vocabulary in practice (scx_bpfland,
+# scx_lavd, scx_rusty, ...). Anything else — including leading-dash
+# flag injection into the sudo argv — is refused before any process runs.
+_SCX_SCHEDULER_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.+-]{0,63}$")
+
+
 def _scx_set(scheduler: str) -> dict[str, Any]:
     """Set the sched_ext scheduler."""
+    if not isinstance(scheduler, str) or not _SCX_SCHEDULER_RE.match(scheduler):
+        return {"error": f"invalid scheduler name: {scheduler!r}"}
     if not shutil.which("scxctl"):
         return {"error": "scxctl not installed"}
     try:
