@@ -24,6 +24,7 @@ init_runtime_state
 # --- Hardware-scaled Celina slice + model selection (hardware.json driven) ---
 if [[ -f /etc/macubuntu/hardware.json ]] && command -v jq >/dev/null 2>&1; then
     HW_TIER="$(jq -r '.tier // "balanced"' /etc/macubuntu/hardware.json)"
+    HW_RAM_TIER="$(jq -r '.ram_tier // ""' /etc/macubuntu/hardware.json)"
     HW_RAM_MB="$(jq -r '.ram_mb // 0' /etc/macubuntu/hardware.json)"
     HW_VRAM_MB="$(jq -r '.vram_mb // 0' /etc/macubuntu/hardware.json)"
 else
@@ -60,10 +61,19 @@ case "$HW_TIER" in
 esac
 
 # Parse profile-based slice ceilings if available; do not execute profile shell code.
-if [[ -f "$REPO_DIR/profiles/${HW_TIER}.env" ]]; then
-    load_hardware_profile "$REPO_DIR/profiles/${HW_TIER}.env"
+# Hardware profiles are named by RAM tier (8gb/16gb/32gb), not by the legacy
+# lite/balanced/workstation tier — loading by HW_TIER silently never matched
+# (guest stage-24: slice written 3G/4G/40 vs profile 3500M/4200M/35).
+SLICE_PROFILE="${HW_RAM_TIER:-}"
+if [[ -z "$SLICE_PROFILE" || ! -f "$REPO_DIR/profiles/${SLICE_PROFILE}.env" ]]; then
+    SLICE_PROFILE="$HW_TIER"
+fi
+if [[ -f "$REPO_DIR/profiles/${SLICE_PROFILE}.env" ]]; then
+    load_hardware_profile "$REPO_DIR/profiles/${SLICE_PROFILE}.env"
     SLICE_HIGH="${CELINA_SLICE_HIGH:-$SLICE_HIGH}"
     SLICE_MAX="${CELINA_SLICE_MAX:-$SLICE_MAX}"
+    SLICE_CPU="${CELINA_CPU_WEIGHT:-$SLICE_CPU}"
+    SLICE_IO="${CELINA_IO_WEIGHT:-$SLICE_IO}"
 fi
 
 # Write hardware-scaled celina-ai.slice for user systemd (Celina AI runtime guard)
@@ -89,6 +99,16 @@ SLICEEOF
     else
         record_warn "celina-ai.slice user unit written but 'systemctl --user daemon-reload' failed — Celina tier resource limits are not active until the next session"
     fi
+fi
+
+# Generate llama-server router preset (~/.config/celina/models.ini). The
+# generator existed with no installer caller (guest verify: models.ini
+# never deployed); stage 70 is its designated home.
+if [[ "$DRY_RUN" == "1" ]]; then
+    echo "  [dry-run] would generate ~/.config/celina/models.ini (preset_generator)"
+else
+    run env PYTHONPATH="$REPO_DIR/features/celina" python3 -c "from celina_pkg.llm.preset_generator import generate_router_preset; generate_router_preset()" \
+        || record_warn "models.ini generation failed (see output above)"
 fi
 
 # --- XDG-compliant Celina directory provisioning (hardware-adaptive, 0700 private) ---
@@ -230,7 +250,9 @@ if [[ "$DRY_RUN" == "1" ]]; then
     echo "  [dry-run] ollama pull ${FINAL_OLLAMA_MODEL} (hardware-matched default: $CELINA_MODEL)"
 elif [[ -n "$FINAL_OLLAMA_MODEL" && "$FINAL_OLLAMA_MODEL" != "auto" ]]; then
     echo "  [real] ollama pull ${FINAL_OLLAMA_MODEL}"
-    if command -v ollama >/dev/null 2>&1 && ollama pull "${FINAL_OLLAMA_MODEL}"; then
+    # 9>&- : do not let the long-running pull inherit the installer lock fd
+    # (guest stage-24: orphaned pull kept the flock, blocking the next run).
+    if command -v ollama >/dev/null 2>&1 && ollama pull "${FINAL_OLLAMA_MODEL}" 9>&-; then
         # Record a digest only after a successful pull. A reported digest is not
         # independent provenance or proof that the model runs on this machine.
         DIGESTS_FILE="$HOME/.config/celina/model-digests.sha256"

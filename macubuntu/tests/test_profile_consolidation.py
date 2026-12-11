@@ -86,7 +86,9 @@ def test_stage49_only_previews_explicit_choice(tmp_path, override, expected):
 def test_hardware_stages_use_scoped_parser_not_shell_source():
     expected = {
         "35-memory-zram.sh": ('load_hardware_profile "$PROFILE_FILE"', 'load_hardware_profile "$REPO_DIR/profiles/8gb.env"'),
-        "70-feature-celina.sh": ('load_hardware_profile "$REPO_DIR/profiles/${HW_TIER}.env"',),
+        # Ram-tier-first profile selection (guest stage-24: legacy HW_TIER
+        # names like "lite" have no profile file and silently fell back).
+        "70-feature-celina.sh": ('load_hardware_profile "$REPO_DIR/profiles/${SLICE_PROFILE}.env"',),
         "99-verify.sh": ('load_hardware_profile "$REPO_DIR/profiles/${HW_RAM_TIER}.env"',),
     }
     for name, fragments in expected.items():

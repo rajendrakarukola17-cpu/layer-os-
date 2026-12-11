@@ -95,6 +95,13 @@ def test_verify_info_never_counts_and_undeployed_asserts_warn():
     assert 'report_status "WARNING" "models.ini" "not deployed' in verify
 
 
+def test_stage70_profile_by_ram_tier_models_ini_and_lock_fd():
+    s70 = (MACUBUNTU / "stages" / "70-feature-celina.sh").read_text(encoding="utf-8")
+    assert "HW_RAM_TIER" in s70
+    assert "generate_router_preset" in s70
+    assert 'ollama pull "${FINAL_OLLAMA_MODEL}" 9>&-' in s70
+
+
 def test_stage20_theme_installers_run_with_term():
     # Every theme install.sh invocation must carry TERM (setterm-safe).
     for needle in ("./install.sh -l -c Dark", "./install.sh -l", "-c Dark -N glassy"):
