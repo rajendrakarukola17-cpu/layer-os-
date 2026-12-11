@@ -760,8 +760,9 @@ capture in `gear05` after `running()` and measured release assessment
 after confirmed cleanup. **Identity checks and child exit are explicitly
 not treated as proof** of ownership or memory release (see module
 docstring): `verified` needs starttime-pinned pid + exact argv +
-socket-inode ownership for binding, and pid-absent + GPU-absent +
-host-band for release, with missing measurements = unverified.
+socket-inode ownership for binding, and pid-absent + GPU-absent for
+release, with missing measurements = unverified. (Superseded on the
+host-band clause by §8.1: the band is context only since `242806d`.)
 15-test suite passes on WSL and in-guest (live child socket binding).
 Remaining BD-5 decisions (enforcement point, tolerance band,
 injected-runner seam) are grouped for the completion review; V5 real
@@ -807,28 +808,32 @@ failure modes. The mechanism stays **observe-only**; nothing here gates
 dispatch yet.
 
 - **Capture window:** `llama_server.load` captures pid/argv/starttime
-  immediately after `Popen`. If the child dies instantly, starttime is
-  `None` (→ unverified) or, in the vanishingly small pid-recycle window,
-  a reuser's — backstopped by the argv checks. For enforcement, compare
-  the **full** argv tuple against the spawn-captured argv (stronger than
-  the current token checks); planned as the pre-enforcement hardening.
-- **TOCTOU:** evidence captured after `running()` but before chat leaves
-  a check-then-chat window (child dies → foreign server rebinds the port).
-  Enforcement design must re-verify immediately before chat and again
-  post-chat (socket-inode ownership makes foreign rebound detectable),
-  and treat unverified as refusal. A `pidfd` (Linux pidfd_open/poll) is
-  the stronger future primitive: it pins the exact process incarnation
-  and reports its exit without pid-reuse ambiguity — evaluated, not
-  adopted yet (platform surface + test cost).
+  immediately after `Popen`, before any `poll()` — so even a child that
+  dies instantly is an unreaped zombie whose `/proc/<pid>/stat` still
+  yields the correct starttime; unverified then comes from the empty
+  cmdline/socket checks, not a missing starttime. Full-argv equality
+  against the spawn-captured argv is now **required** for `verified`
+  (review fix: token checks restricted to `-m`/`--port` value positions,
+  `expected_argv=None` can never verify).
+- **TOCTOU:** `verify_owned_endpoint` now re-reads starttime after all
+  other reads and fails if it changed mid-call; gear05 re-captures
+  evidence post-chat (observe-only). The remaining capture→chat window
+  (child dies → foreign server rebinds the port) is addressed at
+  enforcement time by immediate pre-chat re-verification plus this
+  post-chat re-capture, with unverified = refusal. A `pidfd` (Linux
+  pidfd_open/poll) remains the stronger future primitive: it pins the
+  exact process incarnation and reports its exit without pid-reuse
+  ambiguity — evaluated, not adopted yet (platform surface + test cost).
 - **Socket ownership:** listen-state (0A) inode from `/proc/net/tcp[6]`
   (field 9) ∩ pid fd `socket:[inode]` set. Dual-stack appears in tcp6
   (unioned). TIME_WAIT/established excluded. `hidepid` can hide other
   users' fds — our child is same-uid, and any unreadable evidence yields
   unverified, never assumed.
 - **Unavailable evidence:** non-Linux, missing `/proc`, missing
-  `expected_starttime`, or absent GPU tooling (incl. ROCm-only hosts)
-  all yield `verified=False` fail-closed. `expected_starttime=None`
-  can never verify.
+  `expected_starttime`, missing `expected_argv`, a GPU row with unknown
+  (`[N/A]`) memory for the pid, or absent GPU tooling (incl. ROCm-only
+  hosts) all yield `verified=False` fail-closed (review fix: unknown
+  GPU rows and unpinned pid-absence are `None`, never `True`).
 - **Memory semantics corrected this session:** global `MemAvailable`
   recovery is **context only** — it neither proves per-model release
   nor vetoes per-model evidence. `verified` now requires per-model

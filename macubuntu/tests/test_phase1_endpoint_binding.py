@@ -85,10 +85,55 @@ def test_verify_owned_endpoint_verified_only_when_all_pass(tmp_path):
     root = _fake_proc(tmp_path)
     ev = pb.verify_owned_endpoint(
         4242, model_path=Path("/models/m.gguf"), port=8080,
-        expected_starttime=555, proc_root=root, tcp_text=TCP_SAMPLE,
+        expected_starttime=555,
+        expected_argv=["llama-server", "-m", "/models/m.gguf", "--port", "8080"],
+        proc_root=root, tcp_text=TCP_SAMPLE,
     )
     assert ev["verified"] is True
     assert ev["checks"]["listening_socket_owned"] is True
+
+
+def test_verify_owned_endpoint_requires_expected_argv(tmp_path):
+    root = _fake_proc(tmp_path)
+    ev = pb.verify_owned_endpoint(
+        4242, model_path=Path("/models/m.gguf"), port=8080,
+        expected_starttime=555, proc_root=root, tcp_text=TCP_SAMPLE,
+    )
+    assert ev["checks"]["argv_exact_match"] is None
+    assert ev["verified"] is False
+
+
+def test_verify_owned_endpoint_model_only_counts_in_value_position(tmp_path):
+    foreign = ("evil", "-m", "/tmp/other.gguf", "--note", "/models/m.gguf",
+               "--port", "8080", "/models/m.gguf")
+    root = _fake_proc(tmp_path, argv=foreign)
+    ev = pb.verify_owned_endpoint(
+        4242, model_path=Path("/models/m.gguf"), port=8080,
+        expected_starttime=555, expected_argv=list(foreign),
+        proc_root=root, tcp_text=TCP_SAMPLE,
+    )
+    assert ev["checks"]["argv_model_match"] is False
+    assert ev["verified"] is False
+
+
+def test_verify_owned_endpoint_rereads_starttime_at_end(tmp_path, monkeypatch):
+    root = _fake_proc(tmp_path)
+    real_read = pb.read_starttime
+    values = iter([555, 556])
+
+    def flaky_read(pid, proc_root=Path("/proc")):
+        return next(values, 556)
+
+    monkeypatch.setattr(pb, "read_starttime", flaky_read)
+    ev = pb.verify_owned_endpoint(
+        4242, model_path=Path("/models/m.gguf"), port=8080,
+        expected_starttime=555,
+        expected_argv=["llama-server", "-m", "/models/m.gguf", "--port", "8080"],
+        proc_root=root, tcp_text=TCP_SAMPLE,
+    )
+    assert ev["checks"]["starttime_match"] is False
+    assert ev["verified"] is False
+    assert real_read(4242, proc_root=root) == 555
 
 
 @pytest.mark.parametrize("starttime,argv,port,inodes_tcp,expect_key", [
@@ -101,7 +146,8 @@ def test_verify_owned_endpoint_any_mismatch_unverified(tmp_path, starttime, argv
     root = _fake_proc(tmp_path, starttime=starttime, argv=argv)
     ev = pb.verify_owned_endpoint(
         4242, model_path=Path("/models/m.gguf"), port=port,
-        expected_starttime=555, proc_root=root, tcp_text=inodes_tcp,
+        expected_starttime=555, expected_argv=list(argv),
+        proc_root=root, tcp_text=inodes_tcp,
     )
     assert ev["checks"][expect_key] is False
     assert ev["verified"] is False
@@ -223,9 +269,9 @@ def test_live_socket_binding_against_real_child():
     probe.bind(("127.0.0.1", 0))
     port = probe.getsockname()[1]
     probe.close()
+    cmd = [sys.executable, "-c", code, "-m", "/models/m.gguf", "--port", str(port)]
     proc = subprocess.Popen(
-        [sys.executable, "-c", code, "-m", "/models/m.gguf", "--port", str(port)],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     try:
         deadline = time.monotonic() + 15
@@ -240,7 +286,7 @@ def test_live_socket_binding_against_real_child():
         while time.monotonic() < deadline + 15:
             ev = pb.verify_owned_endpoint(
                 proc.pid, model_path=Path("/models/m.gguf"), port=port,
-                expected_starttime=starttime,
+                expected_starttime=starttime, expected_argv=list(cmd),
             )
             if ev["verified"]:
                 break
@@ -248,7 +294,7 @@ def test_live_socket_binding_against_real_child():
         assert ev is not None and ev["verified"] is True, ev
         wrong = pb.verify_owned_endpoint(
             proc.pid, model_path=Path("/models/m.gguf"), port=port,
-            expected_starttime=starttime + 1,
+            expected_starttime=starttime + 1, expected_argv=list(cmd),
         )
         assert wrong["verified"] is False
     finally:
@@ -261,3 +307,133 @@ def test_gear05_capture_evidence_is_observe_only():
     ev = gear05._capture_binding_evidence(fake, Path("/models/m.gguf"), 8080)
     assert ev["verified"] is False
     assert fake.endpoint_binding_evidence is ev
+
+
+def test_assess_requires_expected_starttime_for_pid_absent(tmp_path):
+    empty = tmp_path / "emptyproc"
+    empty.mkdir()
+    out = pb.assess_memory_release(
+        4242, expected_starttime=None, baseline_available_kb=100000,
+        current_available_kb=100000, tolerance_kb=1024,
+        gpu_csv_text="777, 128\n", proc_root=empty,
+    )
+    assert out["checks"]["pid_absent"] is None
+    assert out["verified"] is False
+
+
+def test_assess_gpu_unknown_row_is_unverified(tmp_path):
+    root = _fake_proc(tmp_path)
+    out = pb.assess_memory_release(
+        4242, expected_starttime=999, baseline_available_kb=100000,
+        current_available_kb=100000, tolerance_kb=1024,
+        gpu_csv_text="4242, [N/A]\n", proc_root=root,
+    )
+    assert out["checks"]["pid_absent"] is True
+    assert out["checks"]["gpu_pid_absent"] is None
+    assert out["verified"] is False
+
+
+@pytest.mark.skipif(not Path("/proc/net/tcp").exists(), reason="no procfs net table")
+def test_gear05_capture_with_owned_argv_live():
+    code = (
+        "import socket, sys, time\n"
+        "port = int(sys.argv[sys.argv.index('--port') + 1])\n"
+        "s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n"
+        "s.bind(('127.0.0.1', port)); s.listen(1)\n"
+        "time.sleep(60)\n"
+    )
+    probe = socket.socket()
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    cmd = [sys.executable, "-c", code, "-m", "/models/m.gguf", "--port", str(port)]
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        deadline = time.monotonic() + 15
+        starttime = None
+        while time.monotonic() < deadline:
+            starttime = pb.read_starttime(proc.pid)
+            if starttime is not None:
+                time.sleep(0.3)
+                break
+            time.sleep(0.1)
+        fake = types.SimpleNamespace(
+            _proc=types.SimpleNamespace(pid=proc.pid),
+            owned_starttime=starttime, owned_argv=list(cmd),
+        )
+        ev = gear05._capture_binding_evidence(fake, Path("/models/m.gguf"), port)
+        assert ev["verified"] is True, ev
+        assert fake.endpoint_binding_evidence is ev
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+
+
+def test_llama_server_captures_owned_identity_at_spawn(monkeypatch):
+    from celina_pkg import llama_server
+
+    class FakeProc:
+        def __init__(self):
+            self.pid = os.getpid()
+            self.stderr = None
+
+        def poll(self):
+            return None
+
+        def terminate(self):
+            pass
+
+        def wait(self, timeout=None):
+            return 0
+
+        def kill(self):
+            pass
+
+    fake = FakeProc()
+    monkeypatch.setattr(llama_server.subprocess, "Popen", lambda *a, **k: fake)
+    server = llama_server.LlamaServer(
+        model_path="/models/m.gguf", port=18081, ready_timeout_s=0.2,
+    )
+    with pytest.raises((RuntimeError, TimeoutError)):
+        server.load("/models/m.gguf")
+    assert server.owned_pid == fake.pid
+    assert server.owned_argv
+    assert server.owned_argv[0] == server.binary
+    assert "-m" in server.owned_argv and "/models/m.gguf" in server.owned_argv
+    assert server.owned_starttime == pb.read_starttime(fake.pid)
+    assert server.owned_starttime is not None
+    # Retained after unload (load() already unloaded on timeout): still set.
+    assert server.owned_pid == fake.pid
+
+
+def test_llama_generate_malformed_tolerance_does_not_mask_reply(monkeypatch, tmp_path):
+    from celina_pkg import llama_server
+
+    model = tmp_path / "m.gguf"
+
+    class FakeServer:
+        def __init__(self, model_path=None, ctx=4096, port=8081):
+            self.model_path = model_path
+
+        def start_ready(self, _p):
+            pass
+
+        def running(self):
+            return True
+
+        def served_model_strict(self):
+            return (str(model), "")
+
+        def chat(self, messages, **kwargs):
+            return {"model": str(model),
+                    "choices": [{"message": {"content": "hello"}}]}
+
+        def unload(self):
+            return True
+
+    monkeypatch.setattr(llama_server, "LlamaServer", FakeServer)
+    monkeypatch.setattr(gear05, "_is_latched", lambda _p: False)
+    out = gear05._llama_generate(
+        model, "hi", {"memory_tolerance_kb": "abc"},
+    )
+    assert out == "hello"

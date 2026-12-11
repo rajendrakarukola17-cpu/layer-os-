@@ -117,11 +117,13 @@ def pid_socket_inodes(pid: int, proc_root: Path = Path("/proc")) -> set[str]:
 
 
 def _argv_has_model(argv: list[str], model_path: str) -> bool:
+    # Value position only: a foreign binary merely *mentioning* the model
+    # path (e.g. as another flag's value or a positional) must not pass.
     for i, tok in enumerate(argv):
         if tok in ("-m", "--model"):
             if i + 1 < len(argv) and argv[i + 1] == model_path:
                 return True
-        elif tok == model_path or tok == f"--model={model_path}":
+        elif tok == f"--model={model_path}":
             return True
     return False
 
@@ -149,11 +151,11 @@ def verify_owned_endpoint(
 ) -> dict:
     """Kernel-level binding evidence for ``pid`` serving model/port.
 
-    ``verified`` is True only when every required check is positively
-    True. When ``expected_argv`` (the spawn-captured argv) is given, the
-    live `/proc` cmdline must match it exactly as an additional required
-    check — token-presence checks alone would pass a foreign binary
-    carrying `-m <model> --port <n>` tokens.
+    ``verified`` is True only when every check (including exact argv
+    match against the spawn-captured ``expected_argv``) is positively
+    True; omitting ``expected_argv`` therefore can never verify —
+    token-presence checks alone would pass a foreign binary carrying
+    `-m <model> --port <n>` tokens.
     """
     checks: dict[str, bool | None] = {
         "process_exists": False,
@@ -193,12 +195,12 @@ def verify_owned_endpoint(
     else:
         checks["listening_socket_owned"] = bool(port_inodes & own_inodes)
 
-    required = [
-        v for k, v in checks.items()
-        if k != "argv_exact_match" or expected_argv is not None
-    ]
+    # Re-read starttime after all other reads: a change means the pid's
+    # incarnation turned over mid-call (TOCTOU) — never verified.
+    if read_starttime(pid, proc_root) != current_starttime:
+        checks["starttime_match"] = False
     return {
-        "verified": all(v is True for v in required),
+        "verified": all(v is True for v in checks.values()),
         "pid": pid,
         "checks": checks,
         "port_socket_inodes": sorted(port_inodes or []),
@@ -258,6 +260,23 @@ def parse_gpu_memory_csv(text: str) -> dict[int, int]:
     return result
 
 
+def _gpu_pid_absent(*, text: str, pid: int) -> bool | None:
+    """False if a parseable GPU row exists for pid; None if its row is
+    present but memory is unknown (e.g. ``[N/A]``); True if no row."""
+    for line in text.splitlines():
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) < 2:
+            continue
+        try:
+            row_pid = int(parts[0])
+        except ValueError:
+            continue
+        if row_pid != pid:
+            continue
+        return False if _INT_RE.search(parts[1]) else None
+    return True
+
+
 def assess_memory_release(
     pid: int,
     *,
@@ -277,9 +296,13 @@ def assess_memory_release(
     gate ``verified`` in either direction.
     """
     current_starttime = read_starttime(pid, proc_root)
-    if current_starttime is None:
-        pid_absent: bool | None = True
-    elif expected_starttime is not None and current_starttime != expected_starttime:
+    if expected_starttime is None:
+        # Without the spawn-time identity pin, "absent" is unknowable:
+        # the pid number may have been recycled and already exited again.
+        pid_absent: bool | None = None
+    elif current_starttime is None:
+        pid_absent = True
+    elif current_starttime != expected_starttime:
         pid_absent = True  # original process gone; pid reused by another
     else:
         pid_absent = False
@@ -288,7 +311,7 @@ def assess_memory_release(
     if gpu_csv_text is None:
         gpu_pid_absent = None
     else:
-        gpu_pid_absent = pid not in parse_gpu_memory_csv(gpu_csv_text)
+        gpu_pid_absent = _gpu_pid_absent(text=gpu_csv_text, pid=pid)
 
     host_within_band: bool | None
     if baseline_available_kb is None or current_available_kb is None:

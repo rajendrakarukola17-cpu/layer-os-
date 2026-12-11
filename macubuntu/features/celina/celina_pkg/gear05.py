@@ -781,12 +781,16 @@ def _assess_memory_release_after_cleanup(
                         gpu_text = ran.stdout
             except Exception:  # noqa: BLE001 - missing tooling stays unverified
                 gpu_text = None
+            try:
+                tol = int(tolerance_kb)  # malformed option must never mask a reply
+            except (TypeError, ValueError):
+                tol = 0
             evidence = assess_memory_release(
                 pid,
                 expected_starttime=getattr(server, "owned_starttime", None),
                 baseline_available_kb=baseline_available_kb,
                 current_available_kb=read_mem_available_kb(),
-                tolerance_kb=int(tolerance_kb),
+                tolerance_kb=tol,
                 gpu_csv_text=gpu_text,
             )
     except Exception as exc:  # noqa: BLE001 - observe-only
@@ -915,6 +919,10 @@ def _llama_generate(model_path: Path, prompt: str, options: dict[str, Any]) -> s
                 raise RuntimeError(
                     f"wrong model in chat response for {model_path.name}: {served_in_reply!r}"
                 )
+        # Post-chat re-capture (observe-only): refreshes stored binding
+        # evidence after the chat window so a stale pre-chat snapshot is
+        # never the final word for this request.
+        _capture_binding_evidence(server, model_path, int(options.get("port", 8081)))
         reply_text = str(reply.get("choices", [{}])[0].get("message", {}).get("content", ""))
     except Exception as exc:
         failure = exc
@@ -931,7 +939,7 @@ def _llama_generate(model_path: Path, prompt: str, options: dict[str, Any]) -> s
         _assess_memory_release_after_cleanup(
             server,
             baseline_available_kb,
-            tolerance_kb=int(options.get("memory_tolerance_kb", 0)),
+            tolerance_kb=options.get("memory_tolerance_kb", 0),
         )
     if failure is not None:
         raise failure

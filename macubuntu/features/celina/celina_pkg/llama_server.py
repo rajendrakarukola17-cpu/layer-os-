@@ -303,6 +303,12 @@ class LlamaServer:
         running would hold a port and a fraction of the model in RAM, which is
         worse than not starting it.
         """
+        # Clear stale owned identity at entry so an early failure below
+        # (unconfirmed prior cleanup / occupied port) cannot leave the
+        # previous spawn's pid/argv/starttime readable as current.
+        self.owned_pid = None
+        self.owned_argv = []
+        self.owned_starttime = None
         if self.unload() is not True:
             self.state = STATE_FAILED
             raise RuntimeError("previous server cleanup was not confirmed")
