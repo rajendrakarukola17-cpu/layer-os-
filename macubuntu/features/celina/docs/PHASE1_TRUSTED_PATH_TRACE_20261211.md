@@ -141,8 +141,12 @@ in-body):
   invocation with unsanitized scheduler string (argv-list, but
   flag-injection via leading `-` not excluded in trace).**
   Highest-risk site in this inventory; entry is string-routed MCP
-  tool call (0 static callers). **Unresolved: validate scheduler
-  against `scx_loader list` output before sudo, or remove sudo path.**
+  tool call (0 static callers).
+  **RESOLVED in `c636a51`:** scheduler must match
+  `^[A-Za-z0-9_][A-Za-z0-9_.+-]{0,63}$` before any process runs
+  (10 invalid-input tests refuse without invoking subprocess);
+  valid names reach the same sudo argv. Residual: sudo itself
+  remains (same-user MCP host trust assumption above).
 - `mcp_client._ensure_started` spawns configured MCP servers
   (argv from MCP config; scrubbed env token present).
 
@@ -163,9 +167,13 @@ operator-invoked release tooling, 0 static callers).
   Static callers within `celina_pkg`: 0 (entry via tools/skill flow:
   `tools/router`, `tools/__init__` reference ponytail). Gate before
   install (e.g. `skilspector_tool.scan_and_gate` → `scan_skill`
-  subprocess) not established for this path in this trace —
-  **unresolved: prove scan-gate precedes clone/install on every
-  entry, or remove/disable the fetcher.**
+  subprocess) not established for this path in this trace.
+  **RESOLVED in `c636a51` by removal:** `install()` no longer
+  fetches anything — it reports local availability only and fails
+  closed with an explicit no-download message (Phase 1 Q12=C
+  hold); unused subprocess/shutil imports removed. A future
+  reviewed provisioning path would need pinning + scan-gate proof
+  before re-enabling any fetch.
 - `tools/apps._resolve_youtube_direct_watch_url`: `yt-dlp
   ytsearch1:<query>` (query = user text, argv element) — network
   metadata query, no code execution beyond yt-dlp itself.
@@ -399,8 +407,8 @@ entry possible).
 
 ## Appendix B — unresolved items carried forward
 
-1. `_scx_set` sudo path validation/removal (entry: MCP host).
-2. `ponytail_skill.install` fetch→scan-gate ordering proof, or disable.
+1. ~~`_scx_set` sudo path validation/removal~~ **RESOLVED `c636a51`** (allowlist regex; full-suite log `full-scx-hardening.log` SHA-256 `7c549bb0aa77065a8c65a285be7c95d62d31ab714f4b2cfb90fdc691de71e351`, 6970 passed/17 skipped/0 failed on the exact tree).
+2. ~~`ponytail_skill.install` fetch→scan-gate ordering proof, or disable~~ **RESOLVED by disablement `c636a51`** (fetcher removed; same full-suite evidence as item 1).
 3. Generic executors (`os_shim._run`, `artemis_bridge`, `mcp _run_cmd`):
    per-caller argv provenance for remaining modes/tools.
 4. MCP stdio servers: RPC-input validation (paths, prompts, schedulers).
