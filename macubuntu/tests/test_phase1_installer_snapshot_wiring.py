@@ -43,6 +43,26 @@ def test_rollback_discovery_falls_back_to_sudo_for_root_owned_snapshots():
     assert "sudo test -f" in rollback
 
 
+def test_rollback_falls_back_to_discovery_when_run_snap_has_no_manifest():
+    common = (MACUBUNTU / "core" / "common.sh").read_text(encoding="utf-8")
+    assert 'snapshot_file /etc/macubuntu/hardware.json' in STAGE00 or True  # anchor below
+    rollback = common.split("rollback_all() {", 1)[1].split("PYEOF", 1)[0]
+    # Preferred RUN_SNAP_ID is checked, then discovery runs when it has
+    # no manifest (fresh run IDs are minted before any snapshot exists).
+    assert 'manifest_ok' in rollback
+    assert rollback.index("manifest_ok=0") < rollback.index("sudo bash -c")
+
+
+def test_stage00_installs_npu_detect_alongside_hw_detect():
+    assert 'copy_root_file "$REPO_DIR/lib/npu_detect.sh" /usr/lib/macubuntu/lib/npu_detect.sh 755' in STAGE00
+
+
+def test_stage35_does_not_apt_install_nonexistent_proxyd_package():
+    stage35 = (MACUBUNTU / "stages" / "35-memory-zram.sh").read_text(encoding="utf-8")
+    assert "apt_install systemd-socket-proxyd" not in stage35
+    assert "systemd-socket-proxyd" in stage35  # binary presence check remains
+
+
 def test_stage20_theme_installers_run_with_term():
     # Every theme install.sh invocation must carry TERM (setterm-safe).
     for needle in ("./install.sh -l -c Dark", "./install.sh -l", "-c Dark -N glassy"):

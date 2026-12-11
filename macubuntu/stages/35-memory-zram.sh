@@ -605,7 +605,11 @@ fi
 # spawns only when a request actually misses Gear 0/0.5.
 if [[ "$HW_RAM_TIER" == "8gb" ]] && command -v apt_install >/dev/null 2>&1; then
     step "Deploying systemd-socket-proxyd zero-RAM standby for llama-server (8gb)..."
-    apt_install systemd-socket-proxyd || record_fail "apt: systemd-socket-proxyd"
+    # systemd-socket-proxyd is a binary shipped by the `systemd` package
+    # (no apt package of that name exists — guest stage-13 evidence).
+    if [[ ! -x /usr/lib/systemd/systemd-socket-proxyd && ! -x /lib/systemd/systemd-socket-proxyd ]]; then
+        apt_install systemd || record_fail "apt: systemd (socket-proxyd provider)"
+    fi
     if [[ "$DRY_RUN" == "1" ]]; then
         echo "      [dry-run] would create celina-llama-proxy.socket + proxy service"
         echo "      [dry-run] would write /etc/systemd/system/celina-llama-proxy.socket"

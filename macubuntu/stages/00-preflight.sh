@@ -304,6 +304,7 @@ else
     # Install probe library + systemd oneshot for boot-time re-probing
     run sudo install -d -m 755 /usr/lib/macubuntu/lib
     copy_root_file "$REPO_DIR/lib/hw_detect.sh" /usr/lib/macubuntu/lib/hw_detect.sh 755
+    copy_root_file "$REPO_DIR/lib/npu_detect.sh" /usr/lib/macubuntu/lib/npu_detect.sh 755
     run sudo install -d -m 755 /etc/systemd/system
     copy_root_file "$REPO_DIR/system/systemd/macubuntu-hw-probe.service" /etc/systemd/system/macubuntu-hw-probe.service 644
     run sudo systemctl daemon-reload 2>/dev/null || true
@@ -346,6 +347,7 @@ if command -v systemd-sysext >/dev/null 2>&1; then
         rm -rf "$SYSEXT_ROOT"
         mkdir -p "$SYSEXT_ROOT/usr/lib/macubuntu/lib"
         install -m 755 "$REPO_DIR/lib/hw_detect.sh" "$SYSEXT_ROOT/usr/lib/macubuntu/lib/hw_detect.sh"
+        install -m 755 "$REPO_DIR/lib/npu_detect.sh" "$SYSEXT_ROOT/usr/lib/macubuntu/lib/npu_detect.sh"
 
         # systemd-sysext only merges /usr and /opt — /etc units go via confext, not sysext
         sudo install -d -m 755 /etc/systemd/system
