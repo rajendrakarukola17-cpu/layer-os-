@@ -33,6 +33,14 @@ def test_stage10_gext_pin_exists_on_pypi():
     assert "gnome-extensions-cli==0.11.0" in STAGE10
 
 
+def test_rollback_discovery_falls_back_to_sudo_for_root_owned_snapshots():
+    common = (MACUBUNTU / "core" / "common.sh").read_text(encoding="utf-8")
+    rollback = common.split("rollback_all() {", 1)[1].split("PYEOF", 1)[0]
+    # Plain ls first (owned test roots), sudo fallback for 0700 root-owned dirs.
+    assert "sudo ls -1dt" in rollback
+    assert "sudo test -f" in rollback
+
+
 def test_stage20_theme_installers_run_with_term():
     # Every theme install.sh invocation must carry TERM (setterm-safe).
     for needle in ("./install.sh -l -c Dark", "./install.sh -l", "-c Dark -N glassy"):

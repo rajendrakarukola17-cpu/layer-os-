@@ -432,9 +432,21 @@ _snapshot_prune() {
 rollback_all() {
     local snap_id="${1:-$RUN_SNAP_ID}"
     if [[ -z "$snap_id" ]]; then
+        # Snapshot root/dirs are root-owned 0700 (snapshot_file installs
+        # them via sudo): an unprivileged ls sees nothing and rollback
+        # reported "No snapshot" even with a valid manifest present
+        # (guest stage-11 reproduction). Fall back to sudo discovery.
         snap_id="$(ls -1dt "$SNAPSHOT_ROOT"/* 2>/dev/null | head -1 | xargs -r basename)"
+        if [[ -z "$snap_id" ]]; then
+            snap_id="$(sudo ls -1dt "$SNAPSHOT_ROOT"/* 2>/dev/null | head -1 | xargs -r basename)"
+        fi
     fi
-    [[ -n "$snap_id" && -f "$SNAPSHOT_ROOT/$snap_id/manifest.json" ]] || { echo "❌ No snapshot to roll back"; return 1; }
+    local manifest_ok=0
+    [[ -n "$snap_id" && -f "$SNAPSHOT_ROOT/$snap_id/manifest.json" ]] && manifest_ok=1
+    if [[ "$manifest_ok" != "1" && -n "$snap_id" ]] && sudo test -f "$SNAPSHOT_ROOT/$snap_id/manifest.json" 2>/dev/null; then
+        manifest_ok=1
+    fi
+    [[ "$manifest_ok" == "1" ]] || { echo "❌ No snapshot to roll back"; return 1; }
     if [[ "${DRY_RUN:-0}" == "1" ]]; then
         echo "      [dry-run] rollback $snap_id"
         return 0
