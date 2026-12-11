@@ -166,6 +166,42 @@ def test_show_notification_with_quotes_does_not_crash():
     assert result is not None
     assert isinstance(result, osh.ShimResult)
 
+
+def _capture_run(shim, monkeypatch):
+    captured = {}
+
+    def fake_run(cmd, label, stdin_text=None):
+        captured["cmd"] = cmd
+        return osh.ShimResult(True, "ok", label, shim.platform)
+
+    monkeypatch.setattr(shim, "_run", fake_run)
+    return captured
+
+
+def test_windows_notification_escapes_powershell_expansion(monkeypatch):
+    """Title/body inside the double-quoted PS string must not expand $(...)."""
+    shim = osh.UniversalOSShim()
+    shim.platform = osh.OSPlatform.WINDOWS
+    captured = _capture_run(shim, monkeypatch)
+    shim.show_notification("$(evil)", "body `tick $var")
+    ps = captured["cmd"][-1]
+    assert "`$(evil)" in ps
+    assert "$(evil)" not in ps.replace("`$(evil)", "")
+    assert "``tick" in ps  # backtick doubled so it cannot escape the next char
+    assert "`$var" in ps
+
+
+def test_windows_screenshot_path_escapes_powershell_expansion(monkeypatch):
+    """Output path inside $bmp.Save("...") must not expand $(...) or break out."""
+    shim = osh.UniversalOSShim()
+    shim.platform = osh.OSPlatform.WINDOWS
+    captured = _capture_run(shim, monkeypatch)
+    shim.take_screenshot('C:\\shots\\$(evil)".png')
+    ps = captured["cmd"][-1]
+    assert "`$(evil)" in ps
+    assert '$(evil)' not in ps.replace("`$(evil)", "")
+    assert '`"' in ps  # embedded double quote escaped for the PS string
+
 # --------------------------------------------------------------------------- #
 # gear0_os_execute convenience
 # --------------------------------------------------------------------------- #

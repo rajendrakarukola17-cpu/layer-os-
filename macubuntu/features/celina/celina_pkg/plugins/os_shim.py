@@ -279,8 +279,11 @@ class UniversalOSShim:
                     .replace("'", "&apos;")
                 )
 
-            safe_title = _xml_escape(title)
-            safe_body = _xml_escape(body)
+            # The values land inside a double-quoted PowerShell string, which
+            # still expands $(...) subexpressions and ` escapes; neutralize
+            # both after XML escaping (backtick first, then dollar).
+            safe_title = _xml_escape(title).replace("`", "``").replace("$", "`$")
+            safe_body = _xml_escape(body).replace("`", "``").replace("$", "`$")
             ps = (
                 "Add-Type -AssemblyName System.Windows.Forms; "
                 "$toastXml = New-Object Windows.Data.Xml.Dom.XmlDocument; "
@@ -315,13 +318,15 @@ class UniversalOSShim:
         elif self.platform == OSPlatform.MACOS:
             return self._run(["screencapture", str(out)], f"screencapture {output_path}")
         elif self.platform == OSPlatform.WINDOWS:
+            # Escape for the double-quoted PowerShell string: `, $, "
+            safe_out = str(out).replace("`", "``").replace("$", "`$").replace('"', '`"')
             ps = (
                 f"Add-Type -AssemblyName System.Windows.Forms; "
                 f"$screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; "
                 f"$bmp = New-Object System.Drawing.Bitmap($screen.Width, $screen.Height); "
                 f"$gfx = [System.Drawing.Graphics]::FromImage($bmp); "
                 f"$gfx.CopyFromScreen(0, 0, 0, 0, $screen.Size); "
-                f'$bmp.Save("{out}")'
+                f'$bmp.Save("{safe_out}")'
             )
             return self._run(["powershell", "-Command", ps], "powershell screenshot")
         return ShimResult(
