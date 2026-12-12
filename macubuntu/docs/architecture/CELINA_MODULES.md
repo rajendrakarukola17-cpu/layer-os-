@@ -38,7 +38,7 @@ Ordered by inbound imports (how much of the package depends on them).
 | Module | Inbound |
 | --- | --- |
 | `celina_pkg` | 110 |
-| `celina_pkg.sqlite_utils` | 14 |
+| `celina_pkg.sqlite_utils` | 15 |
 | `celina_pkg.approval` | 9 |
 | `celina_pkg.connectors.base` | 7 |
 | `celina_pkg.gear05` | 5 |
@@ -222,12 +222,12 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.tools.clipboard` (inbound 3)
 - `celina_pkg.tools.media` (inbound 3)
 - `celina_pkg.approval_audit` (inbound 2)
-- `celina_pkg.automation` (inbound 2)
 - `celina_pkg.landlock_policy` (inbound 2)
 - `celina_pkg.main_brain` (inbound 2)
 - `celina_pkg.shortcuts.engine` (inbound 2)
 - `celina_pkg.tools.system` (inbound 2)
 - `celina_pkg.approval_coordinator` (inbound 1)
+- `celina_pkg.automation` (inbound 1)
 - `celina_pkg.command_runner` (inbound 1)
 - `celina_pkg.download_models` (inbound 1)
 - `celina_pkg.ebpf_sensor` (inbound 1)
@@ -243,6 +243,7 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.tools.memory` (inbound 1)
 - `celina_pkg.tools.router` (inbound 1)
 - `celina_pkg.tools.shell` (inbound 1)
+- `celina_pkg.tools.vision` (inbound 1)
 - `celina_pkg.tools.web` (inbound 1)
 - `celina_pkg.voice` (inbound 1)
 - `celina_pkg.web_scraper` (inbound 1)
@@ -341,7 +342,6 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.spotlight_index` (inbound 0)
 - `celina_pkg.state_ops` (inbound 0)
 - `celina_pkg.token_speed` (inbound 0)
-- `celina_pkg.tools.vision` (inbound 0)
 - `celina_pkg.tools.visual_intelligence` (inbound 0)
 - `celina_pkg.tools.web_watch` (inbound 0)
 - `celina_pkg.turbo_mode` (inbound 0)

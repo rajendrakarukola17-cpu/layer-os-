@@ -103,11 +103,11 @@
     },
     "celina_pkg.automation": {
       "class": "optional",
-      "inbound": 2
+      "inbound": 1
     },
     "celina_pkg.autonomy": {
       "class": "experimental",
-      "inbound": 5
+      "inbound": 4
     },
     "celina_pkg.autonomy.checkpoint": {
       "class": "experimental",
@@ -1179,7 +1179,7 @@
     },
     "celina_pkg.tools.vision": {
       "class": "optional",
-      "inbound": 0
+      "inbound": 1
     },
     "celina_pkg.tools.visual_intelligence": {
       "class": "optional",
