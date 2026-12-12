@@ -17,7 +17,7 @@ in flight (see session report for final HEAD).
 |---|---|---|---|---|---|
 | G01 Lifecycle | Owned-per-request gear05, dispatch, smolLM, micro, mirage unified semantics; latch+CLI; kernel binding + measured memory-release evidence implemented observe-only (`c287c60`, proc_binding) | Full suite green incl. binding suite (live local-socket child) | Binding suite passes in guest too (15); **no real llama-server/model** — V5/V9 pending P2 | None | P2 pins + V5/V9 VM runs; binding/GPU criteria decisions (BD-5 review) |
 | G02 Admission/writers | BD-1 enrollment implemented env-gated (`267f124`, default OFF); xproc gate + writer_gate partial | Enrollment/xproc/coordinator suites green (WSL + guest VM) | Guest-VM (TCG) enrollment tests pass; no production wiring | None | Enablement decision (Q4 held); V6 |
-| G03 Installer/update/uninstall | Journaled coordinator prototype, stages dry-run guarded; legacy updater disabled; D‑06 reviewed — current uninstall unsafe live (inverted ydotool fix, missing inventory, no snapshot/lock); snapshot/rollback/verify defects fixed with guest proof (§8.4) | Stage/installer fixture sweeps green incl. snapshot-wiring tests | **Live-guest (§§7–8):** stage-00 live rc=0; dry-run zero-write; subset live install + stage‑35/45/70 rc=0; interruption→rollback works (discovery+append fixes); **verify HEALTHY Required 0 under both default-8gb and macos-only profiles** (subset scope). Full stage-set live install on hardware not run | None | Remaining stages live (25/32/33/40/50/55/60/61), V3/V4; D‑06 redesign held |
+| G03 Installer/update/uninstall | Journaled coordinator prototype, stages dry-run guarded; legacy updater disabled; D‑06 reviewed — current uninstall unsafe live (inverted ydotool fix, missing inventory, no snapshot/lock); snapshot/rollback/verify defects fixed with guest proof (§8.4); stage‑32 degrade-on-upstream-Release-404 and stage‑40 libimobiledevice6 package-name fixes committed (`0254af9`) | Stage/installer fixture sweeps green incl. snapshot-wiring tests; full suite 7064 passed/17 skipped/0 failed on exact main tree (`8eb8304`) | **Live-guest (§§7–8):** stage-00 live rc=0; dry-run zero-write; subset live install + stage‑35/45/70 rc=0; interruption→rollback works (discovery+append fixes); **stage‑32 re-run: degrades gracefully on upstream Release 404 (records failure, continues to sched_ext, no hard-exit)**; **stage‑40 re-run: rc=0 PASS**; **verify HEALTHY Required 0 under both default-8gb and macos-only profiles** (subset scope). Representative store driver: capture+verify ok=True, restore rows+integrity ok, tamper refused, interrupted capture fails closed, gate reopened. Full stage-set live install on hardware not run | None | Remaining stages live (25/33/40/50/55/60/61 confirmed in guest), V3/V4; D‑06 redesign held |
 | G04 Data/migration/backup | Snapshot/sign/sandbox-restore harness; in-place restore **disabled by design** | Backup/storage guard suites green | Backup tamper/sandbox sequence executed in guest (good/tampered/signed all correct, §7); no representative production stores | None | Coordinated capture protocol + V10 |
 | G05 Recovery/safe mode | Narrow inspection only | Fixtures only | None | None | V7/V8 VM drills |
 | G06 Security review | Fail-closed seams, broker default-off | Security fixture suites green | None | **No independent review** | Reviewer assignment; V12 |
@@ -139,19 +139,38 @@ no artifact bytes fetched, no token requested/stored.
 
 ## F. Grouped approvals (single list; recommended order)
 
-1. ** governance:** push decision; candidate freeze + gate owners;
-   pre-existing-doc commits (with evidence-doc corrections);
-   Connect scope decision.
-2. **Protected/pins:** BD-1 enrollment implementation + pin regen;
-   per-artifact pin approvals + access routes for 20 repos +
-   llama.cpp build naming (BD-7/G07); then BD-6 wiring.
-3. **Enablements:** admission wiring (Q4), retirement/cutover
-   (Q6/Q7), token impl (Q5), D-06 redesign when unheld, key
-   ceremony/backend (Q13/Q14), W2 apply decision.
-4. **Real environments:** BD-8 VM V1–V15 (incl. binding-mechanism
-   selection, GPU-memory criteria, pin re-verification step).
-5. **Release machinery:** exact-candidate CI, SBOM/signing,
-   independent review (G06), pilot (G16).
+**Current state (this session, HEAD `8eb8304`, tree `45d4e68b`):**
+- Committed to `main`: `e77c3ac` (installer keepalive fd/stdout closure), `0254af9` (stage-32 degrade + stage-40 package fix), `1808a9b` (_is_tool_error dedupe), `13e7ce6` (module manifest regen), `8eb8304` (slice-a audit reconciliation: storage helper, silent-swallow, Rust panic, MD5 warning, artemis path).
+- Full suite on exact tree `8eb8304`: **7064 passed, 17 skipped, 0 failed** (WSL, pinned venv, `pytest macubuntu/tests -o addopts='' -p no:cacheprovider -q`, logs hashed in evidence doc).
+- Guest VM (QEMU KVM/TCG, disposable overlay): stage-32 degrades on upstream Release 404 (records, continues), stage-40 rc=0 PASS, verify HEALTHY Required 0 both profiles, store driver capture+restore+tamper-refused+interrupted-fails-closed all pass, lock-free proof holders_after_15s=0.
+- Pre-existing user work left uncommitted: `OPENCODE_NEXT_AGENT_HANDOFF.md`, `PHASE1_AGENT_HANDOFF.md`, `macubuntu/features/celina/docs/PHASE1_PINNING_RESEARCH.md`.
+- **Phase 1 remains NO-GO: 0/16 gates PASS.**
 
-Risk order rationale: (2) unblocks all real evidence; (4) produces
-it; (5) cannot precede (1)+(2)+(4). **Phase 1 remains NO-GO.**
+### Group 1 — Governance (enables everything)
+- **Push decision:** 103 commits ahead of `origin/main`, not pushed. Push requires separate approval.
+- **Candidate freeze + gate owners:** freeze SHA `8eb8304` + tree `45d4e68b`; assign owners to G01–G16.
+- **Pre-existing-doc commits:** corrections of record live in evidence docs §§5.4/8 only; do not edit dirty handoffs/`Work_Notes` unilaterally.
+- **Connect scope decision:** audit/design/threat-model only; no feature promotion on mock/fixture evidence.
+
+### Group 2 — Protected/pins (unblocks real evidence)
+- **BD-1 enrollment implementation + pin regen:** already implemented (`267f124`), default OFF, env-gated. Default-on needs separate approval + VM evidence.
+- **Per-artifact pin approvals (BD-7/G07):** 32 pins BLOCKED (null SHA-256, licenses not verified). 8 resolved rows metadata-reverified; 20 repos HTTP 401 (401 ≠ token required); 3 not-present pins confirmed. Owner sign-off per artifact needed before any download.
+- **llama.cpp build naming:** no build named/pinned; nightly b13171 publishes 38 assets with GitHub API SHA-256 digests. Naming needs owner approval.
+- **BD-6 canonical manifest wiring:** blocked until BD-5 complete + G07 trusted pins.
+
+### Group 3 — Enablements
+- **Admission wiring (Q4), retirement/cutover (Q6/Q7), token impl (Q5):** held, need approval.
+- **D-06 redesign:** current `uninstall.sh` unsafe to run live (inverted ydotool fix, wrong eBPF scope, unconditional deletes, missing inventory). Receipt redesign direction endorsed but incomplete. Re-scoped P1, not closed.
+- **Key ceremony/backend (Q13/Q14), W2 apply decision:** owner unassigned, no key material in tree by design.
+
+### Group 4 — Real environments (produces evidence)
+- **BD-8 VM V1–V15:** binding-mechanism selection, GPU-memory criteria, pin re-verification step. Guest VM evidence partial (stages 00/25/32/33/35/40/45/50/55/60/61/70 + verify + store driver + hard power-off drills). Full stage-set on hardware not run.
+- **KVM timing rerun:** optional (owner elevation via `wsl -u root`, authorized).
+
+### Group 5 — Release machinery (cannot precede 1+2+4)
+- **Exact-candidate CI (G10):** freeze SHA+tree → CI job in pinned container → documented full command + stage dry-run sweeps → retain logs/pip-freeze. Owner: UNASSIGNED.
+- **SBOM/signing (G14):** SBOM from locked deps + system packages + model pins → checksum + sign with release key → verify on install. Owner: UNASSIGNED. No key material in tree.
+- **Independent security review (G06):** reviewer receives threat models, trusted-path trace (230 sites), BD-5 audit residuals. Owner: UNASSIGNED.
+- **Pilot (G16):** signed candidate only → small cohort on supported configs → observation period with backup/rollback ready. Owner: UNASSIGNED. Not started.
+
+**Risk order rationale:** (2) unblocks all real evidence; (4) produces it; (5) cannot precede (1)+(2)+(4). **Minimum to finish Phase 1:** Group 2 approvals (pins + BD-1 default-on decision) → Group 4 VM/hardware evidence (V5/V9 binding, GPU memory, real llama-server) → Group 5 release machinery + independent review → Group 1 push. **Phase 1 remains NO-GO until required evidence and release decision exist.**
