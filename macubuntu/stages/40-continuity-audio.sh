@@ -118,7 +118,7 @@ if [[ "$DRY_RUN" == "1" ]]; then
 else
     if ! apt_install_each \
         gnome-remote-desktop sane-airscan \
-        usbmuxd libimobiledevice-1.0-6 libimobiledevice6 libimobiledevice-utils \
+        usbmuxd libimobiledevice-1.0-6 libimobiledevice-utils \
         ifuse gvfs-backends v4l2loopback-dkms v4l2loopback-utils mokutil; then
         record_fail "40-continuity-audio: apt_install_each failed for continuity/audio packages"
     fi

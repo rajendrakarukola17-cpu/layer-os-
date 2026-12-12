@@ -121,20 +121,19 @@ if is_true "$ENABLE_LOW_LATENCY_KERNEL"; then
             echo "$REPO_ENTRY"
         } | write_root_file "$SOURCE_FILE" 644
 
-        # apt update + install
+        # apt update + install. Upstream repo availability is external
+        # state (deb.xanmod.org Release 404s verified in guest
+        # 2026-12-12): record the failure and continue to the independent
+        # sched_ext section below instead of hard-exiting the stage.
+        # record_fail still drives the final non-zero pipeline exit.
         step "Running apt update..."
         if ! run sudo apt-get update; then
-            record_fail "apt-get update failed for $LOW_LATENCY_KERNEL_CHOICE"
-            exit 1
-        fi
-
-        step "Installing $PKG_NAME..."
-        if ! run sudo apt-get install -y "$PKG_NAME"; then
+            record_fail "apt-get update failed for $LOW_LATENCY_KERNEL_CHOICE (upstream repo Release unavailable?)"
+        elif ! run sudo apt-get install -y "$PKG_NAME"; then
             record_fail "apt install $PKG_NAME failed"
-            exit 1
+        else
+            step "Kernel $PKG_NAME installed successfully."
         fi
-
-        step "Kernel $PKG_NAME installed successfully."
     fi
 fi
 

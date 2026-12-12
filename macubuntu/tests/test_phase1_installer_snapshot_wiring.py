@@ -149,6 +149,19 @@ def test_router_providers_delegates_tool_error_detection():
     assert "return _receipts_is_tool_error(output)" in providers
 
 
+def test_stage32_kernel_repo_failure_degrades_not_aborts():
+    s32 = (MACUBUNTU / "stages" / "32-low-latency-kernel.sh").read_text(encoding="utf-8")
+    assert "apt-get update failed for $LOW_LATENCY_KERNEL_CHOICE (upstream repo Release unavailable?)" in s32
+
+
+def test_stage40_libimobiledevice_package_names_exist():
+    import re
+
+    s40 = (MACUBUNTU / "stages" / "40-continuity-audio.sh").read_text(encoding="utf-8")
+    assert not re.search(r"(?<![\w-])libimobiledevice6(?![\w-])", s40)
+    assert "libimobiledevice-1.0-6" in s40
+
+
 def test_stage20_theme_installers_run_with_term():
     # Every theme install.sh invocation must carry TERM (setterm-safe).
     for needle in ("./install.sh -l -c Dark", "./install.sh -l", "-c Dark -N glassy"):
