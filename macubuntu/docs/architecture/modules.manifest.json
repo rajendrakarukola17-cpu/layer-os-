@@ -1099,7 +1099,7 @@
     },
     "celina_pkg.sqlite_utils": {
       "class": "core",
-      "inbound": 14
+      "inbound": 15
     },
     "celina_pkg.state_ops": {
       "class": "optional",
