@@ -330,6 +330,10 @@ cleanup() {
         kill "$SUDO_KEEPALIVE" 2>/dev/null || true
         pkill -P "$SUDO_KEEPALIVE" 2>/dev/null || true
     fi
+    if [[ -n "${SUDO_PID:-}" ]]; then
+        kill "$SUDO_PID" 2>/dev/null || true
+        pkill -P "$SUDO_PID" 2>/dev/null || true
+    fi
     if [[ "${DRY_RUN:-0}" != "1" && -n "${WORKDIR:-}" && -d "${WORKDIR:-}" ]]; then
         rm -rf "$WORKDIR" || true
     fi
@@ -457,7 +461,7 @@ if [[ "${DRY_RUN:-0}" != "1" ]]; then
             sleep 50
             kill -0 "$$" 2>/dev/null || exit
         done
-    ) 2>/dev/null &
+    ) 9>&- >/dev/null 2>&1 &
     SUDO_PID=$!
 fi
 

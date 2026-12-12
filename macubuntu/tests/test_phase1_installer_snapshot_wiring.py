@@ -137,7 +137,10 @@ def test_verify_ulauncher_required_only_when_thirdparty_allowed():
 
 def test_install_keepalive_does_not_hold_tee_pipe():
     install = (MACUBUNTU / "install.sh").read_text(encoding="utf-8")
-    assert ") 9>&- >/dev/null 2>&1 &" in install
+    # Both sudo-keepalive subshells (lock-section and stage-section) must
+    # close fd 9 AND stdout, or the tee pipe never reaches EOF at exit.
+    assert install.count(") 9>&- >/dev/null 2>&1 &") >= 2
+    assert 'kill "$SUDO_PID"' in install
 
 
 def test_stage20_theme_installers_run_with_term():
