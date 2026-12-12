@@ -303,13 +303,18 @@ if [[ "${DRY_RUN:-0}" != "1" ]]; then
     sudo -v
 
     # Keep sudo ticket alive (short sleep loop, killed in cleanup)
+    # stdout must ALSO be /dev/null: the keepalive inherits the tee pipe
+    # write-end otherwise — main shell waits for tee EOF at exit, tee waits
+    # for the pipe, keepalive waits for main: permanent deadlock holding
+    # the flock (guest stage-34/35 pstree proof: main do_wait <- tee,
+    # keepalive subshell + sleep holding the pipe).
     (
         while true; do
             sudo -n true
             sleep 2
             kill -0 "$$" 2>/dev/null || exit
         done
-    ) 9>&- 2>/dev/null &
+    ) 9>&- >/dev/null 2>&1 &
     SUDO_KEEPALIVE=$!
 
     # 9>&- on tee too: neither helper may inherit the flock fd, or the

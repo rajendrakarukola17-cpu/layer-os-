@@ -135,6 +135,11 @@ def test_verify_ulauncher_required_only_when_thirdparty_allowed():
     assert 'check_cmd ulauncher            "Ulauncher"             "$INSTALL_THIRDPARTY"' in verify
 
 
+def test_install_keepalive_does_not_hold_tee_pipe():
+    install = (MACUBUNTU / "install.sh").read_text(encoding="utf-8")
+    assert ") 9>&- >/dev/null 2>&1 &" in install
+
+
 def test_stage20_theme_installers_run_with_term():
     # Every theme install.sh invocation must carry TERM (setterm-safe).
     for needle in ("./install.sh -l -c Dark", "./install.sh -l", "-c Dark -N glassy"):
