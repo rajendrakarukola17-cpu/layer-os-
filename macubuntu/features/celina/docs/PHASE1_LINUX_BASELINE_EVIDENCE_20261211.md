@@ -913,3 +913,144 @@ installs are outside snapshot rollback by design; D‑06 receipt redesign
 implementation (review complete, held); binding enforcement wiring
 (observe-only by decision). **Phase 1 remains NO-GO, 0/16 gates PASS** —
 guest verify-healthy is subset-scope evidence, not a gate pass.
+
+## 9. 2026-12-12 addendum — exact-HEAD suite, 312 attribution, binding exclusivity, WSL-host ownership experiment
+
+### 9.1 Full suite on exact HEAD `fa7bac7` (fresh LF clone, WSL)
+
+Method: `git clone -c core.autocrlf=false` of the Windows repo into
+`/home/tester/phase1-env-20261211/clone-candidate`, checkout
+`fa7bac7307b1cf677f2953926d169679d1142e15`, verified tree
+`426fece805058475272a356e5333afd5762e3c80`, `git status` dirty = 0.
+Command (recorded in `logs/full-candidate.log.env`):
+
+```
+PYTHONPATH=<clone>/macubuntu/features/celina PATH=/home/tester/phase1-env-20261211/venv/bin:$PATH \
+  /home/tester/phase1-env-20261211/venv/bin/python -m pytest <clone>/macubuntu/tests/ \
+  -o addopts='' -p no:cacheprovider -q
+```
+
+Environment: Python 3.14.4 (pinned venv), Ubuntu WSL2 kernel
+`6.18.58.1-microsoft-standard-WSL2`, `bash` 5.3.9 at `/usr/bin/bash`.
+
+**Result: 7064 passed, 17 skipped, 0 failed, exit 0, 269 s**
+(`logs/full-candidate.log`, finished 2026-12-12T09:33:39Z).
+This is the first full-suite run recorded on this exact tree.
+
+### 9.2 The earlier "312 failed" run — attribution by reproduction + baseline
+
+The 312-failure run (6682 passed / 89 skipped / 312 failed) was
+executed in the dirty detached clone
+`/home/tester/phase1-env-20261211/media-git` (HEAD `cc5ae8c`,
+18 dirty paths incl. copied Windows files). Its log was **not
+retained** in `logs/` (searched 2026-12-12 — no file contains
+"312 failed"), so a literal failure-set diff is impossible; the
+following controlled comparisons were executed instead:
+
+- Focused tests (`test_read_version_sh_returns_4_4_0`,
+  `test_live_socket_binding_against_real_child`) with correct PATH
+  (`venv/bin:$PATH`): **pass in both** the clean clone and media-git.
+- Same focused tests with `PATH=<venv>/bin` only (no `/usr/bin`):
+  **fail in both trees** with the exact recorded signature
+  `FileNotFoundError: [Errno 2] No such file or directory: 'bash'`
+  (subprocess lookup). 51 test files reference `"bash"`, 191 use
+  `subprocess` (177 `"bash"` lines) — a PATH-less invocation
+  plausibly fails tests at the 312 scale.
+- Clean-clone full-suite baseline on `753606f86e7a3f0504babf526eea79af22329697`
+  (tree `930e3e5641861a8d2d7db7747c42c0a4893e8523`; the
+  `753606f..fa7bac7` delta is docs-only, 5 files, +337/-5),
+  identical method/env/clone procedure:
+  **7064 passed, 17 skipped, 0 failed, exit 0, 267 s**
+  (`logs/full-baseline753.log` + `.env`, finished
+  2026-12-12T09:38:16Z) — identical counts to the candidate run
+  in §9.1, as expected for a docs-only delta.
+
+Attribution: the 312 failures track the **invocation environment**
+(PATH without system directories), not the candidate delta and not
+the dirty tree per se — identical outcomes in both trees under
+both PATH conditions for the traced signature. The earlier
+headline numbers from that run remain unverified and are not used
+as evidence anywhere in this record.
+
+### 9.3 Binding exclusivity fix (`proc_binding`, observe-only preserved)
+
+`verify_owned_endpoint` previously set
+`listening_socket_owned = bool(port_inodes & own_inodes)`: a foreign
+`SO_REUSEPORT` listener sharing the port would not fail
+verification even though the kernel load-balances the request
+stream. Fix adds a seventh check,
+`listening_socket_exclusive` (every loopback listen inode on the
+port belongs to the owned pid; empty/unreadable/dead-pid cases fail
+closed), which `verified` now also requires. No dispatch gating
+changed (BD-5 enforcement still pending decision).
+
+Tests (`test_phase1_endpoint_binding.py`, WSL focused run:
+**31 passed**, incl. by name
+`test_verify_competing_listener_on_port_is_not_exclusive` PASSED and
+`test_live_reuseport_competitor_breaks_exclusivity` PASSED — the
+latter is a live-kernel pair of SO_REUSEPORT listeners where both
+opt in; the check logic, not the kernel default, is what fails
+verification there).
+
+### 9.4 WSL-host real-server ownership experiment (quarantine artifacts)
+
+Host caveat: WSL2 Ubuntu (not the QEMU guest, not hardware).
+Artifacts re-hashed this session before use (consistent with
+pre-recorded digests): `smollm2-135m-q4_k_m.gguf`
+SHA-256 `2e8040ce…c68c2d`, llama-server b13171 tarball
+`9dfd0678…401e9b`. First launch failed: `libgomp.so.1` absent in
+WSL (guest had it). Remediated **without distro change**: Ubuntu
+`libgomp1_16-20260322-1ubuntu1.1_amd64.deb` (SHA-256
+`ae9eb46d…9d4cf`) downloaded into quarantine and extracted locally;
+only `LD_LIBRARY_PATH` for the experiment pointed at it.
+
+Recorded (`logs/runtime-ownership-exp.json`): llama-server b13171 +
+smollm2 on loopback port 34101, pid 2335883, starttime 17896769.
+
+- Health OK; chat completion OK; `verify_owned_endpoint`
+  **verified=True** with all seven checks True (single listen
+  inode `8162624` in both port table and pid fd set; exact argv).
+- Plain competing bind: `FAILED errno=98 Address already in use`.
+- Live SO_REUSEPORT competitor attempt: **never joined the port**
+  (single inode throughout; re-verified True after competitor
+  exit). Consistent with the kernel rule that REUSEPORT sharing
+  requires every group member to opt in before bind — llama-server
+  does not opt in, so kernel refusal, not our check, provided the
+  exclusivity here. The check itself is proven by §9.3 unit/live
+  tests where both sides opt in.
+- Memory at load (after one chat): VmRSS **169412 kB**, PSS
+  **164349 kB**, Private_Clean 115628 + Private_Dirty 47652
+  (USS≈163280 kB), Shared_Clean 6132 kB; `/proc/<pid>/io`
+  read_bytes 21540864, write_bytes 0 (mmap page-ins are not
+  read_bytes — recorded, not interpreted as model residency proof).
+- SIGTERM exit code 0. `assess_memory_release`: `pid_absent=True`,
+  `gpu_pid_absent=None` (no GPU query — **GPU still NOT TESTED**),
+  `host_memory_within_band=False` (context only, tolerance 0),
+  `verified=False` — honestly unverified, as designed.
+- After owned death, a foreign fake HTTP endpoint on the same port
+  claimed `smollm2-135m-q4_k_m.gguf` via `/v1/models` and health
+  OK, while `verify_owned_endpoint` for the old pid returned
+  **verified=False** (`process_exists=False`,
+  `starttime_match=False`, port inode = fake's, pid inodes = ∅).
+  Endpoint assertions alone would have accepted the fake.
+
+Scope limits (unchanged): single-instant verification per capture;
+pre/post-chat captures in `gear05._llama_generate` narrow but do
+not cryptographically bind replies to the child (documented
+residual, `gear05.py:824-827`); no GPU host; WSL ≠ hardware.
+
+### 9.5 Focused admission / recovery suites (independent verification)
+
+- Admission (G02), 6 test files on exact tree `426fece8…`:
+  **59 passed** (`logs/focused-admission-g02.log`).
+- Backup/validation + installer snapshot wiring (G03/G04):
+  **89 passed** (`logs/focused-recovery-installer.log`).
+- Security-package integrity: all 24 references in
+  `PHASE1_SECURITY_REVIEW_PACKAGE.md` verified to exist;
+  `shell=True` grep over `celina_pkg` hits only 2 docstrings
+  (consistent with the AST trace's 0 sites).
+
+**Phase 1 remains NO-GO, 0/16 gates PASS.** §9.1–9.5 are fixture /
+WSL-host evidence; no Real (hardware) or Release column is filled
+by them. G07 unchanged (32/32 BLOCKED); BD-5 enforcement, BD-1
+default-on, D-06, pins, push, signing, pilot all still held.

@@ -1,5 +1,13 @@
 # Phase 1 — Model Necessity Analysis (2026-12-12)
 
+> **SUPERSEDED (2026-12-12):** This file's descope recommendation
+> (specialists/voice/main-brain "explicitly descopeable") is withdrawn
+> per owner instruction — Gear 0, Main Brain, specialists, and voice
+> must NOT be descoped without explicit owner approval. See
+> `PHASE1_MODEL_REQUIREMENTS_AUDIT_20261212.md` for the gate/caller
+> requirements audit that replaces this analysis. Factual catalog
+> observations below are retained for history; conclusions are not.
+
 **Purpose: Identify which of the 32 proposed model pins are actually needed
 for Phase 1 vs. future features. Do not assume all 32 are necessary.**
 
