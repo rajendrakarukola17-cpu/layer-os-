@@ -19,9 +19,11 @@ import requests
 from requests.adapters import HTTPAdapter
 
 from . import config, provider_router
-from .router_receipts import _TOOL_ERROR_MARKERS
 from .router_receipts import (
     _build_self_correction_hint as _receipts_build_self_correction_hint,
+)
+from .router_receipts import (
+    _is_tool_error as _receipts_is_tool_error,
 )
 
 # ---------------------------------------------------------------------------
@@ -115,14 +117,7 @@ def _parse_tool_args(raw: Any) -> dict[str, Any]:
 
 
 def _is_tool_error(output: str) -> bool:
-    low = (output or "").strip().lower()
-    if not low:
-        return True
-    if low.startswith("cancelled by user"):
-        return False
-    return any(low.startswith(m) or f"\n{m}" in low for m in _TOOL_ERROR_MARKERS) or (
-        "not found" in low[:120] and len(low) < 240
-    )
+    return _receipts_is_tool_error(output)
 
 
 # ---------------------------------------------------------------------------

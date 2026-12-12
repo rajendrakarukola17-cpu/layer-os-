@@ -143,6 +143,12 @@ def test_install_keepalive_does_not_hold_tee_pipe():
     assert 'kill "$SUDO_PID"' in install
 
 
+def test_router_providers_delegates_tool_error_detection():
+    providers = (MACUBUNTU / "features" / "celina" / "celina_pkg" / "router_providers.py").read_text(encoding="utf-8")
+    assert "_is_tool_error as _receipts_is_tool_error" in providers
+    assert "return _receipts_is_tool_error(output)" in providers
+
+
 def test_stage20_theme_installers_run_with_term():
     # Every theme install.sh invocation must carry TERM (setterm-safe).
     for needle in ("./install.sh -l -c Dark", "./install.sh -l", "-c Dark -N glassy"):
