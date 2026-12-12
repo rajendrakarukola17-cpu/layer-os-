@@ -16,4 +16,6 @@ base64 = "0.22"
 opt-level = 3
 lto = true
 codegen-units = 1
-panic = "abort"
+# panic must stay "unwind" (the default): every exported FFI function wraps
+# its body in catch_unwind, which an aborting panic makes dead code — a
+# release-build panic would cross the C ABI and abort the host process.

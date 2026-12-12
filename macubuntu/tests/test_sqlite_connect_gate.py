@@ -21,6 +21,7 @@ import unittest
 CELINA_PKG = pathlib.Path(__file__).resolve().parents[1] / "features" / "celina" / "celina_pkg"
 
 COVERED = [
+    "gear0_storage.py",
     "gear0.py",
     "l0_cache.py",
     "memory.py",

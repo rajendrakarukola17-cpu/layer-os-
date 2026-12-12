@@ -86,12 +86,17 @@ def ensure_storage_layout() -> None:
 
 
 def _shared_conn() -> sqlite3.Connection:
-    """Get connection to the shared cross-backend SQLite database."""
+    """Get connection to the shared cross-backend SQLite database.
+
+    Routes through sqlite_utils.init_production_db (the single production
+    connection policy: WAL + synchronous=NORMAL + foreign_keys + one 30s
+    busy-timeout knob). The previous inline pragmas duplicated the timeout
+    knob sqlite_utils explicitly forbids and omitted foreign_keys.
+    """
     ensure_storage_layout()
-    conn = sqlite3.connect(str(SHARED_DB))
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=3000")
-    conn.execute("PRAGMA synchronous=NORMAL")
+    from .sqlite_utils import init_production_db
+
+    conn = init_production_db(SHARED_DB)
 
     # Schema comes from the migration registry (PRAGMA user_version), not four
     # inline CREATEs: an existing database keeps its rows and is stamped.
@@ -174,17 +179,25 @@ def initialize_storage() -> None:
 def record_backend_switch(
     from_backend: str, to_backend: str, success: bool = True, notes: str = ""
 ) -> None:
-    """Record a backend switch in the shared audit trail."""
+    """Record a backend switch in the shared audit trail.
+
+    Failures are logged and propagated: a silently dropped audit row reads
+    exactly like a successful switch, which is how storage loss stays
+    invisible. Callers that must continue despite this failure should catch
+    at their own boundary.
+    """
     try:
-        conn = _shared_conn()
-        conn.execute(
-            "INSERT INTO backend_switches (from_backend, to_backend, success, notes) VALUES (?, ?, ?, ?)",
-            (from_backend, to_backend, 1 if success else 0, notes),
-        )
-        conn.commit()
-        conn.close()
+        with closing(_shared_conn()) as conn:
+            conn.execute(
+                "INSERT INTO backend_switches (from_backend, to_backend, success, notes) VALUES (?, ?, ?, ?)",
+                (from_backend, to_backend, 1 if success else 0, notes),
+            )
+            conn.commit()
     except Exception:
-        pass
+        logging.getLogger(__name__).exception(
+            "record_backend_switch failed (%s -> %s)", from_backend, to_backend
+        )
+        raise
 
 
 # ---------------------------------------------------------------------------

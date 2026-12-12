@@ -86,3 +86,79 @@ adapter → pattern → selective source reuse only after license review,
 in that order.
 
 **Phase 1 remains NO-GO, 0/16 gates PASS.** This audit changes no gate.
+
+## Standing simplification rules (owner-directed, 2026-12-11)
+
+Less code ≠ fewer lines at any cost. Target: reusable, understandable,
+measured. Binding rules for all future (incl. any Rust) work:
+
+1. Reuse existing tested functionality before writing new code; no
+   duplicate implementations, registries, schedulers, buses, or
+   permission systems. One responsibility, one authority.
+2. Small single-purpose functions; explicit errors; stdlib before new
+   dependencies; simple data structures before generic abstractions;
+   borrowing over cloning; typed interfaces over loose dicts.
+3. Derive macros (serde/thiserror/clap/strum) only where they remove
+   boilerplate without hiding business logic; no macros hiding complexity.
+4. Python: Ruff formatting/linting when adopted (not yet in the venv —
+   adoption is a recorded future step, not silently added now);
+   preserve public interfaces/behavior unless a migration plan approves.
+5. Rust only behind measured hot paths/security boundaries (PyO3/maturin
+   where a native win is proven); small stable typed API; no FFI for trivia.
+6. Modules by coherent responsibility — no god files, no confetti dirs,
+   no circular deps, no giant utils dumping ground.
+7. Profile before optimizing; no allocation/thread/process growth
+   without measured benefit; benchmark before/after on named hardware.
+8. Never simplify away permission checks, validation, auth, audit,
+   sandboxing, or approvals. No `unwrap/expect/panic` in production paths
+   without a documented invariant; no `unsafe` without demonstrated need,
+   documented invariants, and dedicated tests.
+9. Pre-merge review asks: exists already? duplicated? stdlib enough?
+   new dependency justified? abstraction justified? startup/RAM/thread
+   cost? security weakened? independently testable? understandable?
+10. Every change summary states: complexity removed, duplication
+    consolidated, dependencies added/removed, benchmark deltas.
+
+Rust-specific guidance adopted for any future slice: edition 2024,
+release+LTO measured before adopting, Tokio only where async pays,
+cargo fmt/clippy/test/audit/deny in CI prep, feature-minimal deps,
+license verification per crate before adoption. No Rust code exists in
+the tree today; the first candidate remains `proc_binding`-class
+native parsing only after Phase 1 gates and a measured baseline.
+
+## OS-ecosystem reference map (stored research, owner-directed 2026-12-11)
+
+Study list for future stages — **reuse mature Linux subsystems; never
+recreate them**. Nothing here is adopted now; classifications are
+`REUSE` (keep system component) / `INTEGRATE` / `ADAPT` / `DEFER` /
+`REJECT` per the roadmap rules above. Priority Rust references verified
+via GitHub API 2026-12-11 (license/activity): Tokio MIT (active),
+PyO3 Apache-2.0, Wasmtime Apache-2.0, Aya Apache-2.0, ripgrep
+Unlicense, bottom MIT; zbus and rust-landlock report NOASSERTION via
+API (dual-license crates — verify per-crate LICENSE files at adoption
+time before any dependency). All six priority repos actively pushed
+2026-11/12, none archived.
+
+| Area | Reference projects | RayanOS mapping | Stance |
+|---|---|---|---|
+| Desktop/WM | KDE Plasma, COSMIC (Rust), GNOME Shell, KWin | macubuntu GNOME-based experience; do not swap shells casually | Study COSMIC (Rust arch) + GNOME (current base); DEFER shell decisions |
+| Boot/services | systemd, ubuntu-image, osbuild, OSTree, Calamares | Installer + systemd units + snapshot rollback (not atomic OS) | REUSE systemd; DEFER image/atomic (OSTree) to P3 |
+| Hardware/drivers | fwupd, udev, HW-probe, linux kernel | hw_detect/npu_detect Stage 00 contract | REUSE kernel/udev/fwupd; diagnostics layer only |
+| Power/performance | TLP, power-profiles-daemon, TuneD, thermald, system76-power | Stage 35/50 profiles; one resource policy, no competing managers | REUSE ppd/TLP exclusivity as-is; coordinate, don't duplicate (P1) |
+| Audio/video/graphics | PipeWire, WirePlumber, Mesa, FFmpeg, wlroots, libinput, Gamescope | Voice/audio paths, screenshot/OCR | REUSE PipeWire/WirePlumber/Mesa; no custom stack |
+| Networking/devices | NetworkManager, BlueZ, KDE Connect, LocalSend, Syncthing, Deskflow | Stage 40 continuity (guest-run §8.4); Connect future | REUSE NM/BlueZ; continuity integrations per-device verified later (Stage F) |
+| Security/isolation | Polkit, AppArmor, Bubblewrap, Flatpak, Firejail, Wasmtime, Landlock | Writer gate, BD‑1, broker (future), sandbox paths | P0: AppArmor+Landlock+Bubblewrap evaluation; Celina never root; OS-enforced authorization |
+| Apps/updates | Flatpak, AppImageKit, PackageKit, OSTree | APT base retained; Flatpak complementary (stage 45/60 guest-proven) | REUSE APT; Flatpak supplement |
+| Files/search | Nautilus, Dolphin, Tracker, Baloo, fd, ripgrep | Spotlight FTS index, tools | REUSE Tracker/ripgrep-class tools; no custom indexer duplicates |
+| Complete OSes | Pop!_OS, Fedora Silverblue, KDE Linux, NixOS, Mission OS | Integration patterns only (atomicity, generations, Rust services) | Study, verify maturity claims; DEFER adoption |
+
+Non-violation rules (owner-directed): never replace a mature subsystem
+to say “Rust”; never run competing services (TLP vs TuneD vs ppd);
+never cut idle RAM by disabling essential services blind; never build a
+custom kernel/compositor/driver stack without evidenced reason; every
+borrowed repo passes license/maintenance/compatibility/security review
+first. Priorities: P0 foundation+security (systemd/D-Bus/cgroups/PSI/
+Polkit, AppArmor/Landlock/Bubblewrap) → P1 performance/hardware
+(COSMIC-study, PipeWire, NetworkManager, ppd, fwupd/BlueZ/udev/Mesa) →
+P2 experience (KDE Connect/LocalSend/Syncthing/Flatpak) → P3 advanced
+OSTree/reproducible images. All post-Phase‑1.

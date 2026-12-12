@@ -73,7 +73,7 @@ _UNMIGRATED_BASELINE: dict[str, int] = {
     "celina_pkg/gear0_lists.py": 1,
     "celina_pkg/gear0_memory.py": 1,
     "celina_pkg/gear0_routines.py": 1,
-    "celina_pkg/gear0_storage.py": 3,
+    "celina_pkg/gear0_storage.py": 1,  # _shared_conn migrated to the helper; snapshot dst (timeout=0.05) remains
     "celina_pkg/graph_store.py": 9,
     "celina_pkg/kg_promoter.py": 2,
     "celina_pkg/macos_glue.py": 1,

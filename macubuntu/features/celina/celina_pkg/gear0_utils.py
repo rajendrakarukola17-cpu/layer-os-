@@ -304,7 +304,12 @@ def gear0_sha256(text: str) -> str:
 
 
 def gear0_md5(text: str) -> str:
-    """MD5 hash of text. Uses Rust FFI when available, falls back to Python stdlib."""
+    """MD5 hash of text (legacy/user-requested checksum only).
+
+    MD5 is not cryptographically secure: never use this for authentication,
+    signatures, integrity, or any security decision. Uses Rust FFI when
+    available, falls back to Python stdlib.
+    """
     ffi_result = _ffi_call("gear0_md5", text)
     if ffi_result is not None:
         return ffi_result
