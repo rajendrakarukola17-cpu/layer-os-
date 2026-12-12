@@ -64,6 +64,11 @@ def _load_gear0_ffi() -> bool:
         _GEAR0_FFI_LIB.gear0_base64_decode.restype = ctypes.c_char_p
         _GEAR0_FFI_LIB.gear0_ffi_free.argtypes = [ctypes.c_char_p]
         _GEAR0_FFI_LIB.gear0_ffi_free.restype = None
+        # Optional export: older .so builds may predate the distance routine.
+        _dl = getattr(_GEAR0_FFI_LIB, "gear0_damerau_levenshtein", None)
+        if _dl is not None:
+            _dl.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+            _dl.restype = ctypes.c_int64
         _GEAR0_FFI_AVAILABLE = True
     except Exception:
         _GEAR0_FFI_LIB = None
@@ -92,6 +97,23 @@ def _ffi_call(fn_name: str, input_str: str) -> str | None:
         decoded = result.decode("utf-8")
         _GEAR0_FFI_LIB.gear0_ffi_free(result_ptr)
         return decoded
+    except Exception:
+        return None
+
+
+def _ffi_call_dl(a: str, b: str) -> int | None:
+    """Call the Rust Damerau-Levenshtein export, or None to use the fallback."""
+    if not _GEAR0_FFI_AVAILABLE and not _load_gear0_ffi():
+        return None
+    if _GEAR0_FFI_LIB is None:
+        return None
+    fn = getattr(_GEAR0_FFI_LIB, "gear0_damerau_levenshtein", None)
+    if fn is None:
+        return None
+    try:
+        result = fn(a.encode("utf-8"), b.encode("utf-8"))
+        # Negative values are the Rust-side "invalid/oversized" sentinel.
+        return int(result) if result >= 0 else None
     except Exception:
         return None
 
@@ -485,9 +507,20 @@ def gear0_clipboard_write(text: str) -> str:
 
 
 def gear0_damerau_levenshtein(s1: str, s2: str) -> int:
-    """Damerau-Levenshtein distance (includes transpositions)."""
+    """Damerau-Levenshtein distance (includes transpositions).
+
+    Uses the Rust FFI export when available; falls back to pure Python for
+    oversized strings or if the shared library cannot serve the request.
+    """
+    ffi_result = _ffi_call_dl(s1, s2)
+    if ffi_result is not None:
+        return ffi_result
+    return _damerau_levenshtein_py(s1, s2)
+
+
+def _damerau_levenshtein_py(s1: str, s2: str) -> int:
     if len(s1) < len(s2):
-        return gear0_damerau_levenshtein(s2, s1)
+        return _damerau_levenshtein_py(s2, s1)
     if len(s2) == 0:
         return len(s1)
 
