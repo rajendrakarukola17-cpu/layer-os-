@@ -712,6 +712,7 @@ def _capture_binding_evidence(server: Any, model_path: Path, port: int) -> dict[
             "argv_port_match": None,
             "argv_exact_match": None,
             "listening_socket_owned": None,
+            "listening_socket_exclusive": None,
         },
         "error": "no owned pid captured",
     }

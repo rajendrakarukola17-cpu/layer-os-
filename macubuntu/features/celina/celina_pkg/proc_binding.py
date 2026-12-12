@@ -10,8 +10,13 @@ Prepared for BD-5 (not yet a dispatch gate). Honest semantics:
   together. ``verified`` here therefore requires **all** of: the owned
   pid exists, its kernel starttime matches the value captured for that
   pid (guards pid reuse), its argv names the exact model path and port,
-  and the listening socket inode for the port is present in that pid's
-  fd table (``socket:[inode]``).
+  the listening socket inode for the port is present in that pid's
+  fd table (``socket:[inode]``), and that pid is the *sole* loopback
+  listener on the port (``listening_socket_exclusive``: every listen
+  inode for the port belongs to the owned pid). A foreign
+  ``SO_REUSEPORT`` listener sharing the port would otherwise pass a
+  mere intersection check while the kernel load-balances requests
+  between the two sockets.
 - Memory release is measured, never inferred from exit: the original
   pid (starttime-pinned) must be gone and the pid must hold no GPU
   memory (vendor query — absent tooling means *unverified*, not
@@ -176,6 +181,7 @@ def verify_owned_endpoint(
         "argv_port_match": None,
         "argv_exact_match": None,
         "listening_socket_owned": None,
+        "listening_socket_exclusive": None,
     }
     if pid is None or pid <= 0:
         return {"verified": False, "pid": pid, "checks": checks,
@@ -206,10 +212,17 @@ def verify_owned_endpoint(
     own_inodes = pid_socket_inodes(pid, proc_root)
     if port_inodes is None or own_inodes is None:
         checks["listening_socket_owned"] = None
+        checks["listening_socket_exclusive"] = None
     elif not checks["process_exists"]:
         checks["listening_socket_owned"] = False
+        checks["listening_socket_exclusive"] = False
     else:
         checks["listening_socket_owned"] = bool(port_inodes & own_inodes)
+        # Exclusivity: ownership of *a* listen socket is not ownership of
+        # the port. With SO_REUSEPORT a foreign listener on the same port
+        # shares the request stream, so verified requires every loopback
+        # listen inode for the port to belong to the owned pid.
+        checks["listening_socket_exclusive"] = bool(port_inodes) and port_inodes <= own_inodes
 
     # Re-read starttime after all other reads: a change means the pid's
     # incarnation turned over mid-call (TOCTOU) — never verified.

@@ -145,6 +145,27 @@ def test_verify_owned_endpoint_verified_only_when_all_pass(tmp_path):
     assert ev["checks"]["listening_socket_owned"] is True
 
 
+def test_verify_competing_listener_on_port_is_not_exclusive(tmp_path):
+    """A second listen inode on the same port (e.g. foreign SO_REUSEPORT)
+    must fail exclusivity even though the owned pid owns one listener:
+    the kernel would share the request stream between the two sockets."""
+    root = _fake_proc(tmp_path)  # pid 4242 owns inode 11111 only
+    competing = TCP_SAMPLE + (
+        "   3: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000"
+        "     0        0 99999 1 0000000000000000 100 0 0 10 0\n"
+    )
+    ev = pb.verify_owned_endpoint(
+        4242, model_path=Path("/models/m.gguf"), port=8080,
+        expected_starttime=555,
+        expected_argv=["llama-server", "-m", "/models/m.gguf", "--port", "8080"],
+        proc_root=root, tcp_text=competing,
+    )
+    assert ev["checks"]["listening_socket_owned"] is True
+    assert ev["checks"]["listening_socket_exclusive"] is False
+    assert ev["verified"] is False
+    assert ev["port_socket_inodes"] == ["11111", "99999"]
+
+
 def test_verify_owned_endpoint_requires_expected_argv(tmp_path):
     root = _fake_proc(tmp_path)
     ev = pb.verify_owned_endpoint(
@@ -352,6 +373,69 @@ def test_live_socket_binding_against_real_child():
     finally:
         proc.terminate()
         proc.wait(timeout=10)
+
+
+@pytest.mark.skipif(not Path("/proc/net/tcp").exists(), reason="no procfs net table")
+def test_live_reuseport_competitor_breaks_exclusivity():
+    """Real-kernel proof: with two SO_REUSEPORT listeners on one port,
+    the owned pid still owns a listen socket but is no longer verified."""
+    code = (
+        "import socket, sys, time\n"
+        "port = int(sys.argv[sys.argv.index('--port') + 1])\n"
+        "s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n"
+        "s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)\n"
+        "s.bind(('127.0.0.1', port)); s.listen(1)\n"
+        "time.sleep(60)\n"
+    )
+    probe = socket.socket()
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    cmd = [sys.executable, "-c", code, "-m", "/models/m.gguf", "--port", str(port)]
+    owned = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    foreign = None
+    try:
+        deadline = time.monotonic() + 15
+        starttime = None
+        ev = None
+        while time.monotonic() < deadline:
+            starttime = pb.read_starttime(owned.pid)
+            if starttime is None:
+                time.sleep(0.1)
+                continue
+            ev = pb.verify_owned_endpoint(
+                owned.pid, model_path=Path("/models/m.gguf"), port=port,
+                expected_starttime=starttime, expected_argv=list(cmd),
+            )
+            if ev["verified"]:
+                break
+            time.sleep(0.2)
+        assert ev is not None and ev["verified"] is True, ev
+        assert ev["checks"]["listening_socket_exclusive"] is True
+        foreign = subprocess.Popen(
+            cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        # Wait until the foreign listener is visible in the port table
+        # (two distinct listen inodes), then re-verify the owned pid.
+        ev2 = None
+        while time.monotonic() < deadline + 15:
+            ev2 = pb.verify_owned_endpoint(
+                owned.pid, model_path=Path("/models/m.gguf"), port=port,
+                expected_starttime=starttime, expected_argv=list(cmd),
+            )
+            if len(ev2["port_socket_inodes"]) >= 2:
+                break
+            time.sleep(0.2)
+        assert ev2 is not None and len(ev2["port_socket_inodes"]) >= 2, ev2
+        assert ev2["checks"]["listening_socket_owned"] is True
+        assert ev2["checks"]["listening_socket_exclusive"] is False
+        assert ev2["verified"] is False
+    finally:
+        owned.terminate()
+        owned.wait(timeout=10)
+        if foreign is not None:
+            foreign.terminate()
+            foreign.wait(timeout=10)
 
 
 def test_gear05_capture_evidence_is_observe_only():
