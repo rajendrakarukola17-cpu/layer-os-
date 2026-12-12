@@ -139,10 +139,10 @@ no artifact bytes fetched, no token requested/stored.
 
 ## F. Grouped approvals (single list; recommended order)
 
-**Current state (this session, HEAD `8eb8304`, tree `45d4e68b`):**
-- Committed to `main`: `e77c3ac` (installer keepalive fd/stdout closure), `0254af9` (stage-32 degrade + stage-40 package fix), `1808a9b` (_is_tool_error dedupe), `13e7ce6` (module manifest regen), `8eb8304` (slice-a audit reconciliation: storage helper, silent-swallow, Rust panic, MD5 warning, artemis path).
-- Full suite on exact tree `8eb8304`: **7064 passed, 17 skipped, 0 failed** (WSL, pinned venv, `pytest macubuntu/tests -o addopts='' -p no:cacheprovider -q`, logs hashed in evidence doc).
-- Guest VM (QEMU KVM/TCG, disposable overlay): stage-32 degrades on upstream Release 404 (records, continues), stage-40 rc=0 PASS, verify HEALTHY Required 0 both profiles, store driver capture+restore+tamper-refused+interrupted-fails-closed all pass, lock-free proof holders_after_15s=0.
+**Current state (this session, HEAD `753606f`, tree `930e3e56`):**
+- Committed to `main`: `e77c3ac` (installer keepalive fd/stdout closure), `0254af9` (stage-32 degrade + stage-40 package fix), `1808a9b` (_is_tool_error dedupe), `13e7ce6` (module manifest regen), `8eb8304` (slice-a audit reconciliation: storage helper, silent-swallow, Rust panic, MD5 warning, artemis path), `30cb5a2` (checklist evidence), `dd417d0` (Phase 1A closure report), `9481702` (llama-server binding evidence corrections), `c0f5eb5` (vision helper consolidation), `753606f` (module manifest regen after Slice B).
+- Full suite on exact tree `753606f`: **7064 passed, 17 skipped, 0 failed** (WSL, pinned venv, `pytest macubuntu/tests -o addopts='' -p no:cacheprovider -q`, logs hashed in evidence doc).
+- Guest VM (QEMU KVM/TCG, disposable overlay): stage-32 degrades on upstream Release 404 (records, continues), stage-40 rc=0 PASS, verify HEALTHY Required 0 both profiles, store driver capture+restore+tamper-refused+interrupted-fails-closed all pass, lock-free proof holders_after_15s=0, real llama-server binding verified=True at one instant (PID 3311, socket inode 25603, starttime 1762, VmRSS 166700 kB).
 - Pre-existing user work left uncommitted: `OPENCODE_NEXT_AGENT_HANDOFF.md`, `PHASE1_AGENT_HANDOFF.md`, `macubuntu/features/celina/docs/PHASE1_PINNING_RESEARCH.md`.
 - **Phase 1 remains NO-GO: 0/16 gates PASS.**
 

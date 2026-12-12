@@ -63,7 +63,31 @@ Both digests matched pre-recorded expected values before transfer. Local hash ma
 2. **No GPU in VM**: host/GPU memory-release cannot be fully assessed; gpu_pid_absent=None
 3. **Same-source hash**: digests match publisher-published values; no independent signatures/mirrors
 4. **Disposable VM**: guest overlay preserved but ephemeral; results reproducible on fresh VM with same artifacts
+5. **Single-point-in-time binding**: `verify_owned_endpoint` checks pid/socket/argv/starttime at one instant. It does NOT prove:
+   - requests remain bound to the same pid throughout a multi-turn conversation
+   - the binding survives process restarts (new pid, new starttime)
+   - no competing listener can bind the same port (REUSEPORT, socket hijacking)
+   - the pid doesn't spawn children that inherit the socket fd
+   - memory is fully released (only VmRSS at one point + process exit observed; no GPU query, no /proc/<pid>/smaps or /proc/<pid>/maps leak check)
+6. **CPU/process memory measured**: VmRSS only (166700 kB at load). No smaps/PSS/Uss/RssAnon breakdown, no /proc/<pid>/status VmPeak, no /proc/<pid>/io read/write bytes, no GPU memory query (no nvidia-smi in VM). Process exit (SIGTERM → gone from /proc) was observed, but exit alone is NOT proof of all resource release — file descriptors, shared memory segments, mmap'd regions, or GPU allocations could persist beyond process exit.
+
+## Conclusion for BD-5/G01 — scope-limited
+
+**Proven (real evidence, not fixture):**
+- Endpoint-to-child binding at one instant: pid 3311 owns socket inode 25603 on port 8080, starttime 1762 matches spawn capture, argv exactly matches `-m /home/tester/smollm2-135m-q4_k_m.gguf --host 127.0.0.1 --port 8080 -c 512 -t 2`
+- Model loaded into the process (VmRSS 166700 kB vs 3932 kB baseline)
+- Process terminated on SIGTERM and disappeared from /proc (pid_absent=True with starttime pin)
+- Chat completion endpoint responded correctly
+
+**NOT proven:**
+- Request-bound-to-same-pid throughout multi-turn conversation
+- Binding survives restart (new pid would need new starttime capture)
+- No competing listeners / REUSEPORT / socket hijacking resistance
+- Full resource release (no GPU query, no smaps leak check, no /proc/<pid>/io)
+- GPU memory release (no GPU in VM)
+
+**Candidate tree used**: HEAD `753606f86e7a3f0504babf526eea79af22329697`, tree `930e3e5641861a8d2d7db7747c42c0a4893e8523` — this is a development commit on `main`, NOT an approved frozen release candidate.
 
 ## Conclusion for BD-5/G01
 
-Endpoint-to-child binding on a real llama-server is **verified: True** with starttime-pinned pid, exact argv match, and socket inode ownership. Per-model memory-release (pid absent) is confirmed. Host/GPU memory-release needs a GPU-enabled host. This constitutes real (not fixture) evidence for G01/BD-5 binding criteria.
+Endpoint-to-child binding on a real llama-server is **verified: True at one instant** with starttime-pinned pid, exact argv match, and socket inode ownership. Per-model memory-release (pid absent after exit) is confirmed at process level only. Host/GPU memory-release and request-lifecycle binding need a GPU-enabled host and extended testing. This constitutes real (not fixture) evidence for G01/BD-5 binding criteria, but is NOT sufficient to claim the full ownership or memory-release contract is proven.
