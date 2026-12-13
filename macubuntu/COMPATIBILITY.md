@@ -6,6 +6,28 @@
 
 ---
 
+## 0. RAM: hard minimum vs. tier labels
+
+`8 GB` appears in two different roles and they must not be conflated:
+
+- **Hard minimum (requirement):** `core/common.sh` (`MACUBUNTU_MIN_RAM_GB=8`) refuses installation below 8 GB in the stage-00 preflight. Below it the ZRAM percentages and the Celina tier table have no defined row.
+- **Tier labels (capacity classes):** `8gb` / `16gb` / `32gb` name tuning profiles and model-context budgets (`profiles/8gb.env`, `lib/hw_detect.sh`, `model_selector.py`). A tier label is not proof that a given model fits.
+
+| Detected RAM (MiB, MemTotal) | Tier | Installer | Runtime admission |
+|---|---|---|---|
+| below 8192 | none | **REFUSED** (hard gate) | Fixture suites only; no supported claim |
+| 8192 – 12287 | 8-tier | Supported minimum | Model choice still bounded by actual available memory |
+| 12288 – 24575 | 16-tier | Supported | same |
+| 24576 and above | 32-tier | Supported | same |
+
+Evidence and limits:
+- RAM totals are MiB from `/proc/meminfo`; 12 GiB = 12288 MiB and 24 GiB = 24576 MiB.
+- Admission uses live `MemAvailable` (and PSI), bounded by cgroup v2/v1 limits through `resource_headroom.effective_available_mb()` in `guardrails`, `inference_adaptive` and `context_compressor`. The `gear05` model-spawn path does **not yet** gate on memory, so a tier label alone never authorizes a load.
+- **Sub-8 GB:** the Phase 1 disposable guest ran 115 fixture tests at 3 GiB, but there is no real-model load, installation, recovery or soak evidence. Support is **not** claimed and the minimum is unchanged.
+- **WSL2 on a 15.1 GB host currently exposes 7.3 GiB**, below the installer minimum even though the physical host is 16-class.
+
+---
+
 ## 1. GPU, Video Decode (VA-API) & Local AI Acceleration
 
 | GPU Stack | Wayland Compositor & Safari Firefox | Hardware Video Decode (`vainfo`) | Ollama Local AI Acceleration | Notes & Automatic Fallbacks |
