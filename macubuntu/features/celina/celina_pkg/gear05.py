@@ -98,6 +98,36 @@ WORKER_MODELS: dict[str, dict[str, Any]] = {
 # (164 MiB) recorded in the Phase 1 G08 evidence.
 WORKER_MIN_FREE_MB = 512
 
+# Concurrent spawn reservations: checking headroom and reserving it must be a
+# single atomic step, otherwise two workers can both pass the check and
+# together overcommit the same free memory. Each in-flight spawn reserves one
+# floor; the reservation is released on every path out of _llama_generate.
+_WORKER_RESERVATIONS = 0
+_WORKER_RESERVATION_LOCK = threading.Lock()
+
+
+def _reserve_worker_slot() -> None:
+    """Atomically reserve one worker floor against current cgroup-aware headroom."""
+    global _WORKER_RESERVATIONS
+    from .resource_headroom import effective_available_mb
+
+    with _WORKER_RESERVATION_LOCK:
+        free_mb = effective_available_mb()
+        needed_mb = WORKER_MIN_FREE_MB * (_WORKER_RESERVATIONS + 1)
+        if free_mb < needed_mb:
+            raise RuntimeError(
+                f"insufficient memory headroom: {free_mb} MiB available, "
+                f"{needed_mb} MiB needed for {_WORKER_RESERVATIONS + 1} concurrent "
+                "worker(s) (cgroup-aware estimate; not a model-size claim)"
+            )
+        _WORKER_RESERVATIONS += 1
+
+
+def _release_worker_slot() -> None:
+    global _WORKER_RESERVATIONS
+    with _WORKER_RESERVATION_LOCK:
+        _WORKER_RESERVATIONS = max(0, _WORKER_RESERVATIONS - 1)
+
 
 def _have_module(module: str) -> bool:
     return importlib.util.find_spec(module) is not None
@@ -841,16 +871,6 @@ def _llama_generate(model_path: Path, prompt: str, options: dict[str, Any]) -> s
             "operator verifies the worker stopped and clears the latch"
         )
 
-    from .resource_headroom import effective_available_mb
-
-    free_mb = effective_available_mb()
-    if free_mb < WORKER_MIN_FREE_MB:
-        raise RuntimeError(
-            f"insufficient memory headroom for {model_path.name}: {free_mb} MiB "
-            f"available (floor {WORKER_MIN_FREE_MB} MiB; cgroup-aware estimate, "
-            "not a model-size claim)"
-        )
-
     from .llama_server import LlamaServer
 
     server = LlamaServer(
@@ -870,6 +890,7 @@ def _llama_generate(model_path: Path, prompt: str, options: dict[str, Any]) -> s
 
     reply_text = ""
     failure: Exception | None = None
+    reserved = False
     baseline_available_kb: int | None = None
     try:
         from .proc_binding import read_mem_available_kb
@@ -884,6 +905,8 @@ def _llama_generate(model_path: Path, prompt: str, options: dict[str, Any]) -> s
                 "llama-server does not provide owned startup (start_ready); "
                 f"refusing to chat to an unverified endpoint for {model_path.name}"
             )
+        _reserve_worker_slot()
+        reserved = True
         start_ready(str(model_path))
         running = getattr(server, "running", None)
         if not callable(running):
@@ -950,17 +973,21 @@ def _llama_generate(model_path: Path, prompt: str, options: dict[str, Any]) -> s
         # Cleanup must be attempted on every path out of the try block,
         # including BaseExceptions (e.g. KeyboardInterrupt), which are not
         # caught above and keep propagating unless cleanup itself fails.
-        cleanup_error = _confirm_cleanup(server, model_path)
-        if cleanup_error is not None:
-            _latch_cleanup_uncertain(model_path)
-            raise CleanupUnconfirmed(cleanup_error) from failure
-        # Cleanup confirmed at the process layer; now record *measured*
-        # memory-release evidence (observe-only — exit alone is not proof).
-        _assess_memory_release_after_cleanup(
-            server,
-            baseline_available_kb,
-            tolerance_kb=options.get("memory_tolerance_kb", 0),
-        )
+        try:
+            cleanup_error = _confirm_cleanup(server, model_path)
+            if cleanup_error is not None:
+                _latch_cleanup_uncertain(model_path)
+                raise CleanupUnconfirmed(cleanup_error) from failure
+            # Cleanup confirmed at the process layer; now record *measured*
+            # memory-release evidence (observe-only — exit alone is not proof).
+            _assess_memory_release_after_cleanup(
+                server,
+                baseline_available_kb,
+                tolerance_kb=options.get("memory_tolerance_kb", 0),
+            )
+        finally:
+            if reserved:
+                _release_worker_slot()
     if failure is not None:
         raise failure
     return reply_text

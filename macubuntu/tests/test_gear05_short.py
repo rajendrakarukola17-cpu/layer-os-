@@ -428,3 +428,66 @@ class TestSpawnAdmission:
         monkeypatch.setattr("celina_pkg.llama_server.LlamaServer", _FakeServer)
         with pytest.raises(RuntimeError, match="reached spawn"):
             gear05._llama_generate(self._model(tmp_path), "hi", {})
+
+    def test_concurrent_reservations_do_not_overcommit(self, monkeypatch):
+        monkeypatch.setattr(gear05, "_WORKER_RESERVATIONS", 0)
+        monkeypatch.setattr(
+            "celina_pkg.resource_headroom.effective_available_mb",
+            lambda *a, **k: gear05.WORKER_MIN_FREE_MB,
+        )
+        gear05._reserve_worker_slot()
+        assert gear05._WORKER_RESERVATIONS == 1
+        with pytest.raises(RuntimeError, match="insufficient memory headroom"):
+            gear05._reserve_worker_slot()
+        gear05._release_worker_slot()
+        assert gear05._WORKER_RESERVATIONS == 0
+
+    def test_threaded_reservations_allow_only_one(self, monkeypatch):
+        import threading
+
+        monkeypatch.setattr(gear05, "_WORKER_RESERVATIONS", 0)
+        monkeypatch.setattr(
+            "celina_pkg.resource_headroom.effective_available_mb",
+            lambda *a, **k: gear05.WORKER_MIN_FREE_MB,
+        )
+        barrier = threading.Barrier(2)
+        results: list[str] = []
+
+        def attempt() -> None:
+            barrier.wait()
+            try:
+                gear05._reserve_worker_slot()
+                results.append("reserved")
+            except RuntimeError:
+                results.append("refused")
+
+        threads = [threading.Thread(target=attempt) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert sorted(results) == ["refused", "reserved"]
+        assert gear05._WORKER_RESERVATIONS == 1
+        gear05._release_worker_slot()
+
+    def test_reservation_released_when_spawn_fails(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(gear05, "_is_latched", lambda _p: False)
+        monkeypatch.setattr(gear05, "_WORKER_RESERVATIONS", 0)
+        monkeypatch.setattr(
+            "celina_pkg.resource_headroom.effective_available_mb", lambda *a, **k: 4096
+        )
+
+        class _Fake:
+            def __init__(self, **_kwargs):
+                pass
+
+            def start_ready(self, _model):
+                raise RuntimeError("spawn failed")
+
+            def unload(self):
+                return True
+
+        monkeypatch.setattr("celina_pkg.llama_server.LlamaServer", _Fake)
+        with pytest.raises(RuntimeError, match="spawn failed"):
+            gear05._llama_generate(self._model(tmp_path), "hi", {})
+        assert gear05._WORKER_RESERVATIONS == 0
