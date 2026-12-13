@@ -158,11 +158,19 @@ def test_stage00_gates_pass_with_logged_overrides_and_parity(stage_env):
     # that truncation made a red run look like "the SecureBoot line is the
     # cause", which it is not -- that line is a report, printed on every run.
     # The tail is where a failing stage explains itself.
-    assert result.returncode == 0, "\n".join(
-        [f"exit={result.returncode}", "--- stdout (tail 40) ---"]
-        + result.stdout.splitlines()[-40:]
-        + ["--- stderr (tail 40) ---"]
-        + result.stderr.splitlines()[-40:]
+    # GitHub keeps only the FIRST LINE of an assertion message in the annotation.
+    # Put the diagnosis there: the last stderr line a failing gate emitted is the
+    # sentence that says why, while the first line of stdout is just the banner.
+    stderr_tail = [ln.strip() for ln in result.stderr.splitlines() if ln.strip()]
+    diagnosis = stderr_tail[-1] if stderr_tail else "<no stderr>"
+    assert result.returncode == 0, (
+        f"preflight exited {result.returncode}: {diagnosis}\n"
+        + "\n".join(
+            ["--- stdout (tail 40) ---"]
+            + result.stdout.splitlines()[-40:]
+            + ["--- stderr (tail 40) ---"]
+            + result.stderr.splitlines()[-40:]
+        )
     )
     assert "All hard preflight gates passed." in result.stdout
     assert "GATE OVERRIDE: 'ARCH' is being skipped" in result.stderr
