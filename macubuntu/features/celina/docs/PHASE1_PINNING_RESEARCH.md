@@ -47,7 +47,7 @@ Notes:
 | `ultralytics/yolo11` | `yolo11n.onnx` | Only `.pt` weights (`yolo11n.pt` …) — ONNX is an export product, not shipped |
 | `brittlewis12/Llama-3.2-3B-Instruct-GGUF` | SQL-instruct Q4 | General instruct only (see above) |
 
-## Gated — cannot resolve unauthenticated (20 repos, HTTP 401)
+## Unresolved access failures (20 repos, HTTP 401)
 
 `LemonadeTile/Arch-Router-1.5B-GGUF`, `PaddlePaddle/PaddleOCR-VL-GGUF`,
 `Qwen/Qwen3.5-32B-GGUF`, `Qwen/Qwen3.5-9B-GGUF`, `Qwen/Qwen3.5-Coder-7B-GGUF`,
@@ -60,10 +60,15 @@ Notes:
 `numind/NuExtract-1.5-GGUF`, `svara/svara-tts-v1-gguf`,
 `urchade/gliner2_multi-v1`.
 
-Resolving these needs a Hugging Face account token + per-repo license
-acceptance — an identity/credential decision for you, not research I can
-complete anonymously. (Several — Qwen3.5 family, BotPsy — are also the
-Gear 0.5 worker candidates, so this gates the endpoint-binding work too.)
+These are recorded as **unresolved access failures**, nothing more:
+an HTTP 401 from the unauthenticated API is consistent with a gated
+repo, a private or renamed repository, or auth-required API behaviour
+for that org — the research did not distinguish these, and a 401 is
+**not proof that any particular credential is required or would
+suffice**. No token has been requested or stored. Resolving any of
+these needs a user decision on access route (or explicit descoping);
+several — Qwen3.5 family, BotPsy — are also Gear 0.5 worker
+candidates, so this additionally blocks endpoint-binding work.
 
 ## llama-server binary
 
@@ -82,8 +87,9 @@ research step once you approve naming a build. Nothing was downloaded.
 2. For the 4 not-present pins: decide quant flavour (TinyBERT), conversion
    vs new source (SpeechBrain ECAPA), export step (YOLO11), SQL-variant
    sourcing (brittlewis12) — or drop those pins from the release scope.
-3. For the 20 gated repos: provide HF token + license acceptances, or
-   descope them explicitly.
+3. For the 20 unresolved-access repos: decide an access route
+   (credentials/license acceptances are yours to provide — none will be
+   requested or stored by the agent), or descope them explicitly.
 4. llama-server: approve naming a specific nightly build to pin by digest.
 
 Until sign-off: all 32 entries remain BLOCKED with null hashes, and the
