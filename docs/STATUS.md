@@ -28,7 +28,22 @@ another repository's CI.
 
 ---
 
-## 1. Verified remote CI state — `1654679` (`origin/main`)
+## 1. Verified remote CI state
+
+### 1a. Fix branch `arena/c9a7ff43-rayanos-phase1` @ `0fdf473` (PR [#12](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/12))
+
+Every run below is a run of **this** repository on `0fdf473f3ce64cbbca15169b23125182a45e2a9c`.
+
+| Workflow | Run | Result | Notes |
+|---|---|---|---|
+| `Celina CI` | [49151428590](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49151428590) `failure` | **FAIL** | **Job `lint` now PASSES** (was the step-7 F401 failure on `main`, steps 8–10 now execute). Job `test` fails at step 5 `Run Groups A+B tests` → `tools/test_critical_a_b.py`, one item: `A5 wal_on_all_connections: connections=12, WAL=11, busy_timeout=11`. |
+| `macubuntu Security, Reliability & Hardware CI` | [49151428616](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49151428616) `failure` | **FAIL** | Step 35 `P4 D5` **PASSES** (was the failure on `main`). Now fails inside the full test suite with the single annotation `tests.test_phase1_stages_00_99_gates_verify::test_stage00_gates_pass_with_logged_overrides_and_parity: AssertionError: SecureBoot: unknown`. |
+| `ops-layer` | [49151428615](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49151428615) `failure` | **FAIL** | Job `install / rollback / health layer` **success**. Job `macubuntu test suite` step 10 `Pytest` fails; it emits no test-level annotation (see §1c). |
+| `CodeQL Advanced` | [49151428595](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49151428595) `success` | PASS | — |
+| `Codacy Security Scan` | [49151428672](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49151428672) `success` | PASS | Non-required. |
+| `Baseline Test Suite (Python 3.12 Non-Root)` | [49151428605](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49151428605) `success` | PASS | — |
+
+### 1b. `1654679` (`origin/main`) — the baseline
 
 Every workflow run below is a run of **this** repository on the assessed SHA. Result is
 what GitHub reports, not an expectation.
@@ -44,6 +59,31 @@ what GitHub reports, not an expectation.
 Preceding commits on `main` (`229f93a`, `6032d85`, `432e4fc`) were also all-failure, so
 this was not a one-off.
 
+### 1c. Why the two remaining failures are not the same failure
+
+`A5` and the `SecureBoot` assertion are **pre-existing defects that the earlier red lint job
+had been hiding**, not regressions from this branch. Proof: both were reproduced on a clean
+worktree of `1654679` before any fix was applied.
+
+| Item | Reproduced at `1654679`? | Cause | Status on this branch |
+|---|---|---|---|
+| `A5 wal_on_all_connections` (`connections=12, WAL=11`) | **yes** — identical counts | `gear0_storage._snapshot_db` opened 2 SQLite connections with no `busy_timeout`/`journal_mode`. It is the storage layer, so the "durable-write" invariant exempted the one module that snapshots live databases. | **fixed** + 2 behavioural regression tests |
+| `SecureBoot: unknown` report line | **yes** — renders blank on every host | `core/common.sh` captured the *output* of `detect_secure_boot_enabled` (which signals via exit code and prints nothing) and compared the empty string to `"1"/"enabled"/"true"`. The other three callers branch on the exit code. | **fixed** + regression test that fails on the old code |
+
+`Celina CI / test` had **never executed** at `1654679`: it is `needs: lint`, and lint failed
+at step 7. The `A5` gate was therefore unreachable rather than passing, and the acceptance
+docs in `features/celina/UPDATE-*` that record "18/18 PASS" describe older local runs, not
+any CI run of this repository.
+
+**`ops-layer / Pytest` is not yet diagnosed at test level.** The job emits no annotation of
+its own, and the job log blob host (`*.blob.core.windows.net`) is unreachable from the
+assessment environment, so the failing test name is **NOT VERIFIED**. Locally, the exact CI
+invocation (`PATH` = venv, `PYTHONPATH=features/celina`, minimal `requirements-ci.txt` deps)
+reproduces exactly **one** failure, `test_stage00_gates_pass_with_logged_overrides_and_parity`,
+for the environment-only reason in §5. On the runner that test is expected to pass (Python
+3.12, Ubuntu 24.04). A step-level `::error::` annotation was added to `ops-layer.yml` in this
+branch so the next run names its failing test instead of only reporting `exit code 1`.
+
 ---
 
 ## 2. Gate status — this repository, assessed SHA `1654679` + fix branch
@@ -54,14 +94,15 @@ Status vocabulary: **PASS** (evidence observed) · **FAIL** (observed failure) �
 
 | Gate | Status | Evidence |
 |---|---|---|
-| **G0 — supply chain** | **FAIL** | Red CI (§1). Also `RY-03` (**NOT VERIFIED**, see §3). Protected hashes: 6/6 match locally. Root `LICENSE` present. |
-| **G1 — static analysis, types, tests** | **FAIL** at `1654679`; fixes made, **remote re-run NOT RUN** | Local results in §5. No CI run exists for the fix commit. |
-| **G2 — adversarial security / red-team** | **PASS (local, offline) only** | `bandit -r celina_pkg -ll` → 0 findings; `tests/acceptance/test_agent5_adversarial_verification.py` and the acceptance/audit suites pass locally (§5). **Remote: NOT VERIFIED** — `Celina CI / test` never ran at `1654679`. |
-| **G3 — installer abuse / upgrade / rollback (offline dry-run)** | **PASS (local)** | `ops-layer / install / rollback / health layer` **success** at `1654679` (remote), and `./ops/bin/verify_layer.sh` passes locally. |
+| **G0 — supply chain** | **FAIL** | Required CI is still red on the fix branch (§1a). Progress: the two gates that failed on `main` **now pass remotely** — `Celina CI / lint` (F401 + step-8/9/10) and `macubuntu Security` step 35 `P4 D5`. `RY-03` remains **NOT VERIFIED** (§3). Protected hashes 6/6 match locally. Root `LICENSE` present. |
+| **G1 — static analysis, types, tests** | **FAIL** on the fix branch; **PASS is not yet established remotely** | Remote: `Celina CI / lint` **PASS**; but `Celina CI / test` and `ops-layer / Pytest` are `failure` (§1a). Two real defects fixed since (§1c); **the next run is required to prove it**, this branch's run does not. |
+| **G2 — adversarial security / red-team** | **PASS (local, offline) only** | `bandit -r celina_pkg -ll` → 0 findings; the 48-test acceptance suite passes locally (§5). **Remote: NOT VERIFIED** — `Celina CI / test` has never completed green on any SHA of this repository. |
+| **G3 — installer abuse / upgrade / rollback (offline dry-run)** | **PASS (remote + local)** | `ops-layer / install / rollback / health layer` **success** on both `1654679` and `0fdf473` (remote), and `./ops/bin/verify_layer.sh` passes locally. |
 | **G4 — live Ubuntu 26.04 VM / 8 GB hardware** | **NOT VERIFIED** | No live VM or hardware run exists, and none can be produced from a CI runner or from this non-Ubuntu sandbox. CI is *not* evidence for G4. |
 
 **Verdict: `NOT RELEASE-VERIFIED` / `NO-GO`.** G0 and G1 do not have passing evidence on
-any merged SHA, and G4 has no evidence at all.
+any merged SHA, and G4 has no evidence at all. Two of the three gates that were red at
+`1654679` are now observably green **on the branch**, which is progress, not a release.
 
 ---
 
@@ -126,10 +167,26 @@ project targets 3.12), `ruff 0.17.6`, `bandit 1.8.0`, `mypy 1.13.0`, `shellcheck
 | ci.yml shellcheck | `shellcheck -S error` over every `*.sh` | **PASS** — 0 findings |
 | ops-layer job 1 | `./ops/bin/verify_layer.sh` | **PASS** (2 host gates SKIP: not an Ubuntu target host) |
 | ops-layer job 2 | `PYTHONPATH=features/celina pytest -q -W ignore tests/` | **7150 passed, 34 skipped, 1 deselected, 0 failed** in 245 s |
+| ops-layer job 2, **exact** CI env | same, with `PATH` = venv and only `tools/requirements-ci.txt` installed | **7150 passed, 1 failed** — only `test_stage00_gates_pass_with_logged_overrides_and_parity`, because this sandbox has no Python 3.12 (see below) |
+| Celina CI test job | `python3 tools/test_critical_a_b.py` | **PASS** — `16 PASS, 0 FAIL, 2 SKIP`, `Groups A+B closed` (was `A5` FAIL) |
+| checkpoint behaviour | `pytest tests/test_gear0_checkpoint_phase1.py` | **PASS** — 33 tests, incl. 2 new behavioural locks on WAL/busy_timeout |
+| SecureBoot report | `pytest tests/test_ai_os_boundaries.py` | **PASS** — 6 tests; the new one fails on the pre-fix code and passes after |
 | config integrity | `validate_configs.py` | **PASS** — 3/3 (needs `jsonschema`; without it the tool fails closed) |
 | manifest/codeowners/version/pins | `manifest_integrity.py --verify`, `validate_codeowners.py`, `check_version_consistency.py`, `check_tool_pins_sync.py`, `update_protected_hashes.py --check` | **PASS** — incl. 6/6 protected hashes |
 | module map | `classify_modules.py --check` | **PASS** — 300 modules, regenerated (inbound 110 → 109) |
 | acceptance suite (G2, offline) | `pytest tests/acceptance/test_agent5_adversarial_verification.py` | **PASS** — 48/48 |
+
+### 5a. The one test this sandbox cannot run
+
+`test_stage00_gates_pass_with_logged_overrides_and_parity` shells out to
+`stages/00-preflight.sh`, which enforces `Python >= 3.12` and correctly reports
+`found 3.11 (/usr/bin/python3)`. This sandbox has no 3.12 interpreter and no way to fetch
+one: the runtime and `requirements.lock` both require 3.12 exactly (`av==19.0.2`,
+`numpy==2.5.5`), and every distribution host outside PyPI/npm is egress-blocked
+(`pbs-installer` → `ConnectError: TLS/SSL connection has been closed`). The test is
+**expected to pass on a 3.12 runner** — the same test passed on the GitHub runner in
+`macubuntu Security` once; the `ops-layer` job has not named its failure yet (§1c). That
+expectation is **not evidence**, and is recorded as `NOT RUN here`.
 
 ### 5b. Two truth-invariant tests encoded the wrong repository — corrected
 
@@ -176,6 +233,15 @@ until a run on the pushed SHA shows it.**
 
 ## 7. Recommended next task
 
-1. Push the fix branch and confirm all five workflows are green **on that SHA**; add the
-   run IDs here (and only then consider G0/G1 passing).
-2. Then, and only then, RY-03 on a networked host, and G4 on a real host.
+1. **Confirm the `ops-layer` failure** on the next pushed SHA. That run now carries
+   `::error::` annotations naming each failing test (added to `ops-layer.yml` in this
+   branch), so the name comes from CI rather than from inference. If it is the
+   Python-3.12-only case, the cause is the test's own host assumption, not the code.
+2. If `Celina CI / test` and `ops-layer / Pytest` are green on that SHA, record the run IDs
+   here and only then consider **G0/G1** passing. **G4 and RY-03 stay `NOT VERIFIED`**
+   regardless — neither can be closed by CI.
+3. Only after G0–G3 carry passing evidence on one merged SHA: RY-03 on a networked host,
+   then G4 on a real Ubuntu 26.04 / 8 GB host. `v0.1.0-rc1` is not tagged before that.
+
+**Nothing in this document authorises a release.** The verdict is `NO-GO` and the branch
+under assessment is unmerged.

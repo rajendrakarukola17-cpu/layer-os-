@@ -26,7 +26,7 @@ presented as CI success.
 | Gate | Status | Exact evidence | What is missing |
 |---|---|---|---|
 | **G0 — supply chain, secrets, protected core, `RY-03`** | **FAIL** | Three required workflows red: `Celina CI` [49143095210](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49143095210) `failure`, `macubuntu Security` [49143095284](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49143095284) `failure`, `ops-layer` [49143095174](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49143095174) `failure`. | Green CI on a merged SHA; `RY-03` model pins (`NOT VERIFIED`, §3). |
-| **G1 — static analysis, types, flake-free tests** | **FAIL** at `1654679`; **remote re-run NOT RUN** | `Celina CI / lint` failed at step 7 (3 × F401); steps 8–10 skipped; `ops-layer / macubuntu test suite` failed at step 10. | A remote run of the fix commit. Local results only (§4). |
+| **G1 — static analysis, types, flake-free tests** | **FAIL** | `Celina CI / lint` was red at `1654679` (step 7, 3 × F401) and is **green at `0fdf473`**. But `Celina CI / test` and `ops-layer / Pytest` are red on `0fdf473` (§4). | Green `test` and `Pytest` jobs on the same SHA as a green `lint`. |
 | **G2 — adversarial security / red-team (offline)** | **NOT VERIFIED** | `Celina CI / test` was **skipped** at `1654679` (`needs: lint`), so the acceptance suite has not run remotely on any recent SHA. Locally it passes. | A remote `Celina CI / test` run on a green lint. |
 | **G3 — installer abuse / upgrade / rollback (offline / dry-run)** | **PASS (offline)** | `ops-layer / install / rollback / health layer` **success** at `1654679`; `./ops/bin/verify_layer.sh` passes locally. | Nothing for the offline scope. Live install stays under G4. |
 | **G4 — live Ubuntu 26.04 VM / 8 GB hardware** | **NOT VERIFIED** | No live VM or hardware run exists. | All of `G4-1`–`G4-8` on a real host. **CI cannot supply this.** |
@@ -57,10 +57,37 @@ repeatedly against a blocked network.
 
 ---
 
-## 4. What was fixed locally in this session (remote CI: NOT RUN)
+## 4. Round 2 — pushed, and what the remote CI then showed
 
-Root causes and fixes are recorded in `docs/STATUS.md` §5 and in commit `05a45a0`.
-Summary:
+Commit `0fdf473` (branch `arena/c9a7ff43-rayanos-phase1`, PR
+[#12](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/12)) was pushed and CI
+ran on it. **Two of the three red required gates turned green remotely**; the third and a
+newly-reached one are red for reasons that are *not* the original failures:
+
+| Gate | `1654679` (main) | `0fdf473` (branch) | Meaning |
+|---|---|---|---|
+| `Celina CI / lint` | `failure` (step 7, 3 × F401) | **PASS** (steps 7–10 execute) | Fixed and **proven remotely**. |
+| `ci.yml` P4-D5 (step 35) | `failure` | **PASS** | Fixed and **proven remotely**. |
+| `Celina CI / test` | `skipped` (never ran) | `failure` at `Run Groups A+B tests` | Reached for the first time; exposed `A5 wal_on_all_connections` (12 connections, 11 with WAL). |
+| `macubuntu Security` full suite | `skipped` behind P4-D5 | `failure`: `test_stage00_..._gates_verify` → `SecureBoot: unknown` | Reached for the first time; exposed a real reporting bug. |
+| `ops-layer / Pytest` | `failure` | `failure` | **Not yet named by CI** — no annotation, and the log host is blocked here. An annotation emitter was added so the next run names it. |
+
+Both newly-exposed defects were **reproduced on a clean worktree of `1654679`** before being
+touched, so neither is a regression from this branch, and both were fixed at the root:
+
+- `gear0_storage._snapshot_db` now sets `busy_timeout` on both checkpoint connections and
+  `journal_mode=WAL` on the destination (setting WAL on the read-only source would fail —
+  that distinction is asserted). Two behavioural tests lock it.
+- `core/common.sh` branched on the *output* of `detect_secure_boot_enabled`, which prints
+  nothing and signals via exit code, so the hardware report rendered a blank state on every
+  host. Now branches on the exit code, matching the other three callers. The regression test
+  fails on the old code.
+
+---
+
+## 4b. What was fixed before the first push (commit `05a45a0`)
+
+Root causes and fixes are recorded in `docs/STATUS.md` §5. Summary:
 
 1. **`ci.yml` P4-D5 gate** — the pip pattern matched the flag itself
    (`-`, `--require-hashes`), so a correctly hash-pinned install could never pass. Rewritten
@@ -76,8 +103,9 @@ Summary:
    absolutises it.
 
 Local: **7150 passed, 34 skipped, 0 failed** (1 test deselected as Python-3.12-only; see
-`docs/STATUS.md` §5). **A local pass is not remote CI success — the remote run is the
-missing evidence.**
+`docs/STATUS.md` §5a). **A local pass is not remote CI success — and that was not academic:
+the first pushed run disproved "the suite is green", because two jobs had been skipped
+behind the lint failure and had never executed at all.**
 
 Two truth-invariant tests had to be corrected to make an honest doc possible: one matched
 CI run URLs only for the **other** repository (`.../rayanos/actions/runs/...`), the other

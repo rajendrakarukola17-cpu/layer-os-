@@ -666,9 +666,25 @@ preflight_hard_gates() {
     # MOK enrollment, and this installer does not enroll keys on the user's
     # behalf. Refusing here would lock out every Secure Boot machine, so the
     # state is surfaced and the modules that need signing degrade later.
+    # detect_secure_boot_enabled signals through its EXIT CODE (0 enabled,
+    # 1 disabled/unknown); it prints nothing. Capturing its output therefore
+    # yields the empty string, and the old `|| echo unknown` branch was
+    # unreachable -- the report printed a blank state on every host, which is
+    # how CI caught it (`SecureBoot: unknown` followed by an empty value).
+    # Branch on the exit code, which is what the other three callers do.
     local sb_state
-    sb_state="$(detect_secure_boot_enabled 2>/dev/null || echo unknown)"
-    if [[ "$sb_state" == "1" || "$sb_state" == "enabled" || "$sb_state" == "true" ]]; then
+    if detect_secure_boot_enabled 2>/dev/null; then
+        sb_state="ENABLED"
+    else
+        # exit 1 covers both "disabled" and "could not determine"; say which so
+        # the report stays honest rather than silently claiming Secure Boot is off.
+        if command -v mokutil >/dev/null 2>&1 && mokutil --sb-state 2>/dev/null | grep -qi "SecureBoot disabled"; then
+            sb_state="disabled (legacy BIOS or Secure Boot off)"
+        else
+            sb_state="unknown (no mokutil, or no UEFI SecureBoot variable)"
+        fi
+    fi
+    if [[ "$sb_state" == "ENABLED" ]]; then
         echo "    SecureBoot:   ENABLED — unsigned kernel modules (zram tuning, v4l2loopback) will need MOK enrollment; continuing."
     else
         echo "    SecureBoot:   ${sb_state}"
