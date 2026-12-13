@@ -78,6 +78,10 @@ def _load_gear0_ffi() -> bool:
 
 def _ffi_call(fn_name: str, input_str: str) -> str | None:
     """Call a Rust FFI function with input_str, return decoded result or None."""
+    if "\x00" in input_str:
+        # The C ABI is NUL-terminated: an embedded NUL would be silently
+        # truncated. Let the pure-Python implementation handle it instead.
+        return None
     if not _GEAR0_FFI_AVAILABLE and not _load_gear0_ffi():
         return None
     if _GEAR0_FFI_LIB is None:
@@ -103,6 +107,9 @@ def _ffi_call(fn_name: str, input_str: str) -> str | None:
 
 def _ffi_call_dl(a: str, b: str) -> int | None:
     """Call the Rust Damerau-Levenshtein export, or None to use the fallback."""
+    if "\x00" in a or "\x00" in b:
+        # NUL-terminated C strings cannot represent embedded NULs.
+        return None
     if not _GEAR0_FFI_AVAILABLE and not _load_gear0_ffi():
         return None
     if _GEAR0_FFI_LIB is None:
