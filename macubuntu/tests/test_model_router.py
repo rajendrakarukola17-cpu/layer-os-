@@ -179,6 +179,20 @@ def test_get_ram_tier_headroom():
     assert model_selector.get_ram_tier(32768) == "HEADROOM"  # 32 GiB
 
 
+def test_ram_tier_uses_total_hardware_not_available_memory(monkeypatch):
+    """8/16/32 is a hardware class from MemTotal, never MemAvailable."""
+    from celina_pkg import model_selector
+
+    monkeypatch.setattr(model_selector, "detect_total_ram_gb", lambda: 16.0)
+    monkeypatch.setattr("celina_pkg.config.detect_available_ram_mb", lambda: 64)
+    assert model_selector.get_ram_tier() == "BALANCED"
+
+    # A small machine stays 8-tier even if a measurement claims huge availability.
+    monkeypatch.setattr(model_selector, "detect_total_ram_gb", lambda: 4.0)
+    monkeypatch.setattr("celina_pkg.config.detect_available_ram_mb", lambda: 100_000)
+    assert model_selector.get_ram_tier() == "CONSTRAINED"
+
+
 def test_ram_tier_label_is_not_a_resource_check():
     """The capacity label must not be confused with actually available memory.
 
