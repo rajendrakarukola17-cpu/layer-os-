@@ -82,12 +82,13 @@ PYEOF
 )"
 
 
-# --- Classify System RAM Tier (explicit 8 / 16 / 32 GB bands) ---------------
+# --- Classify System RAM Tier (12/24 GiB bands) ------------------------------
 # Accounts for firmware-reserved RAM: a "16 GB" laptop often reports
 # ~15,200 MB in /proc/meminfo, a "32 GB" box ~31,000 MB.
-if (( RAM_MB < 12000 )); then
+# RAM_MB is MiB, so 12 GiB = 12288 and 24 GiB = 24576.
+if (( RAM_MB < 12288 )); then
     RAM_TIER="8gb"
-elif (( RAM_MB < 24000 )); then
+elif (( RAM_MB < 24576 )); then
     RAM_TIER="16gb"
 else
     RAM_TIER="32gb"

@@ -172,9 +172,11 @@ def detect_effective_tier(
                 pass
         if not base_tier:
             total_mb, _ = _read_meminfo_mb()
-            if total_mb < 12000:
+            # 12/24 GiB bands in MiB; the tier is a capacity label, and the
+            # PSI/available-memory checks below still gate the actual decision.
+            if total_mb < 12288:
                 base_tier = "8gb"
-            elif total_mb < 24000:
+            elif total_mb < 24576:
                 base_tier = "16gb"
             else:
                 base_tier = "32gb"

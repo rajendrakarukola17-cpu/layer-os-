@@ -123,24 +123,34 @@ def binary_available(name: str) -> bool:
 # Unified 3-Tier RAM classifier (matches core/detect.sh detect_hw_tier())
 # ---------------------------------------------------------------------------
 
-CONSTRAINED_RAM_MB = 10240  # <= 10 GB / 8 GB class
-BALANCED_RAM_MB = 22528  # 10-22 GB / 16 GB class
+# 12/24 GiB bands, expressed in MiB: <12 GiB = 8-tier, 12-<24 GiB = 16-tier,
+# >=24 GiB = 32-tier. Values are capacity labels only; callers must still
+# check actually available memory (cgroup limits, MemAvailable, PSI).
+CONSTRAINED_RAM_MB = 12288  # 12 GiB
+BALANCED_RAM_MB = 24576  # 24 GiB
 
 
 def get_ram_tier(ram_mb: int | None = None) -> str:
     """Return the canonical 3-tier RAM classifier: CONSTRAINED | BALANCED | HEADROOM.
 
     Cutoffs match core/detect.sh detect_hw_tier() exactly:
-      CONSTRAINED: <= 10240 MB (<= ~10 GB)
-      BALANCED:    10241 - 22528 MB (~16 GB)
-      HEADROOM:    >= 22529 MB (~32 GB+)
+      CONSTRAINED: below 12288 MiB (< 12 GiB)
+      BALANCED:    12288 - 24575 MiB (12 to <24 GiB)
+      HEADROOM:    24576 MiB and above (>= 24 GiB)
+
+    The result is a capacity label, never a substitute for checking actually
+    available resources at the point of allocation.
     """
     if ram_mb is None:
         ram_gb = detect_total_ram_gb()
         ram_mb = int(ram_gb * 1024)
-    if ram_mb <= CONSTRAINED_RAM_MB:
+    try:
+        ram_mb = int(ram_mb)
+    except (TypeError, ValueError):
+        ram_mb = 0  # unknown/invalid memory -> most conservative tier
+    if ram_mb < CONSTRAINED_RAM_MB:
         return "CONSTRAINED"
-    if ram_mb <= BALANCED_RAM_MB:
+    if ram_mb < BALANCED_RAM_MB:
         return "BALANCED"
     return "HEADROOM"
 

@@ -23,9 +23,11 @@ from typing import Any
 
 from . import config
 
-# Constrained-RAM threshold (<= 10 GB enables LCP + 8-bit KV quantization by default)
-# Matches core/detect.sh detect_hw_tier() CONSTRAINED cutoff (<= 10240 MB)
-CONSTRAINED_RAM_GB_THRESHOLD = 10
+# Constrained-RAM threshold (<12 GiB enables LCP + 8-bit KV quantization by default)
+# Matches core/detect.sh detect_hw_tier() CONSTRAINED cutoff (<12288 MiB).
+# This is a capacity label only: the available-memory checks at the call sites
+# (avail_mb, PSI) still decide whether work actually fits.
+CONSTRAINED_RAM_GB_THRESHOLD = 12
 
 
 @dataclasses.dataclass(frozen=True)

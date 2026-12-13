@@ -271,12 +271,14 @@ detect_ram_total_mb() {
 detect_hw_tier() {
     local ram_mb
     ram_mb="$(detect_ram_total_mb)"
-    if (( ram_mb <= 10240 )); then
-        echo "CONSTRAINED"   # <= 10 GB / 8 GB class
-    elif (( ram_mb <= 22528 )); then
-        echo "BALANCED"      # 10-22 GB / 16 GB class
+    # 12/24 GiB bands: <12 GiB = 8-tier, 12-<24 GiB = 16-tier, >=24 GiB = 32-tier.
+    # ram_mb is MiB (MemTotal kB / 1024), so 1 GiB = 1024 MiB.
+    if (( ram_mb < 12288 )); then
+        echo "CONSTRAINED"   # < 12 GiB / 8 GB class
+    elif (( ram_mb < 24576 )); then
+        echo "BALANCED"      # 12-24 GiB / 16 GB class
     else
-        echo "HEADROOM"      # >= 23 GB / 32 GB+ class
+        echo "HEADROOM"      # >= 24 GiB / 32 GB+ class
     fi
 }
 

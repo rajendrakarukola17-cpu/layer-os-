@@ -153,25 +153,50 @@ def test_get_model_selection_summary():
 
 
 def test_get_ram_tier_constrained():
-    """get_ram_tier returns CONSTRAINED for <= 10 GB."""
+    """Below 12 GiB is the 8-tier."""
     from celina_pkg import model_selector
-    assert model_selector.get_ram_tier(8192) == "CONSTRAINED"   # 8 GB
-    assert model_selector.get_ram_tier(10240) == "CONSTRAINED"  # 10 GB boundary
+    assert model_selector.get_ram_tier(8192) == "CONSTRAINED"   # 8 GiB
+    assert model_selector.get_ram_tier(12287) == "CONSTRAINED"  # 1 MiB below 12 GiB
+    assert model_selector.get_ram_tier(0) == "CONSTRAINED"      # unknown memory
+    assert model_selector.get_ram_tier(-1) == "CONSTRAINED"     # invalid memory
+    assert model_selector.get_ram_tier("not-a-number") == "CONSTRAINED"
 
 
 def test_get_ram_tier_balanced():
-    """get_ram_tier returns BALANCED for 10-22 GB."""
+    """12 GiB to below 24 GiB is the 16-tier (14-15 GiB included)."""
     from celina_pkg import model_selector
-    assert model_selector.get_ram_tier(10241) == "BALANCED"
-    assert model_selector.get_ram_tier(16384) == "BALANCED"   # 16 GB
-    assert model_selector.get_ram_tier(22528) == "BALANCED"   # 22 GB boundary
+    assert model_selector.get_ram_tier(12288) == "BALANCED"  # exact 12 GiB boundary
+    assert model_selector.get_ram_tier(14336) == "BALANCED"  # 14 GiB
+    assert model_selector.get_ram_tier(15360) == "BALANCED"  # 15 GiB
+    assert model_selector.get_ram_tier(16384) == "BALANCED"  # 16 GiB
+    assert model_selector.get_ram_tier(24575) == "BALANCED"  # 1 MiB below 24 GiB
 
 
 def test_get_ram_tier_headroom():
-    """get_ram_tier returns HEADROOM for >= 23 GB."""
+    """24 GiB and above is the 32-tier."""
     from celina_pkg import model_selector
-    assert model_selector.get_ram_tier(22529) == "HEADROOM"
-    assert model_selector.get_ram_tier(32768) == "HEADROOM"   # 32 GB
+    assert model_selector.get_ram_tier(24576) == "HEADROOM"  # exact 24 GiB boundary
+    assert model_selector.get_ram_tier(32768) == "HEADROOM"  # 32 GiB
+
+
+def test_ram_tier_label_is_not_a_resource_check():
+    """The capacity label must not be confused with actually available memory.
+
+    Under a 512 MiB address-space cap the classifier still reports the
+    physical-capacity tier; callers must check available memory separately.
+    """
+    import resource
+    import subprocess
+    import sys
+
+    def _cap():
+        resource.setrlimit(resource.RLIMIT_AS, (512 * 1024 * 1024,) * 2)
+
+    code = "from celina_pkg import model_selector; print(model_selector.get_ram_tier(16384))"
+    out = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, preexec_fn=_cap
+    )
+    assert out.stdout.strip() == "BALANCED", out.stderr
 
 
 def test_tier_num_ctx():
