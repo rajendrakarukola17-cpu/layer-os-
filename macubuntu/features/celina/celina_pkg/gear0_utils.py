@@ -62,7 +62,7 @@ def _load_gear0_ffi() -> bool:
         _GEAR0_FFI_LIB.gear0_base64_encode.restype = ctypes.c_char_p
         _GEAR0_FFI_LIB.gear0_base64_decode.argtypes = [ctypes.c_char_p]
         _GEAR0_FFI_LIB.gear0_base64_decode.restype = ctypes.c_char_p
-        _GEAR0_FFI_LIB.gear0_ffi_free.argtypes = [ctypes.c_char_p]
+        _GEAR0_FFI_LIB.gear0_ffi_free.argtypes = [ctypes.c_void_p]
         _GEAR0_FFI_LIB.gear0_ffi_free.restype = None
         # Optional export: older .so builds may predate the distance routine.
         _dl = getattr(_GEAR0_FFI_LIB, "gear0_damerau_levenshtein", None)
@@ -90,17 +90,22 @@ def _ffi_call(fn_name: str, input_str: str) -> str | None:
 
     try:
         fn = getattr(_GEAR0_FFI_LIB, fn_name)
-        fn.restype = ctypes.c_void_p  # Keep raw pointer for free()
+        fn.restype = ctypes.c_void_p  # Keep the raw allocation address for free()
         result_ptr = fn(input_str.encode("utf-8"))
         if not result_ptr:
             return None
-        result = ctypes.cast(result_ptr, ctypes.c_char_p).value
-        if result is None:
+        try:
+            raw = ctypes.cast(result_ptr, ctypes.c_char_p).value
+            if raw is None:
+                return None
+            return raw.decode("utf-8")
+        finally:
+            # Rust allocated this pointer with CString::into_raw; it must be
+            # released exactly once, by gear0_ffi_free, on every path. A null
+            # pointer is never freed here. This does not make arbitrary
+            # pointers safe: only pointers returned by these functions may be
+            # passed, and only once.
             _GEAR0_FFI_LIB.gear0_ffi_free(result_ptr)
-            return None
-        decoded = result.decode("utf-8")
-        _GEAR0_FFI_LIB.gear0_ffi_free(result_ptr)
-        return decoded
     except Exception:
         return None
 
