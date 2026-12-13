@@ -22,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import time
 import uuid
@@ -67,8 +68,25 @@ def _table_names(conn: sqlite3.Connection) -> set[str]:
     return {str(r[0]) for r in rows}
 
 
+_SAFE_TABLE_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
+
+
+def _quoted_table(conn: sqlite3.Connection, table: str) -> str:
+    """Quote a table identifier after strict grammar and schema validation."""
+    if not isinstance(table, str) or not _SAFE_TABLE_IDENT.fullmatch(table):
+        raise ValueError(f"unsafe table identifier: {table!r}")
+    if table not in _table_names(conn):
+        raise ValueError(f"unknown table identifier: {table!r}")
+    return '"' + table + '"'
+
+
 def _count(conn: sqlite3.Connection, table: str) -> int:
-    return int(conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0])
+    return int(
+        conn.execute(
+            "SELECT COUNT(*) FROM "  # nosec B608 - identifier validated against sqlite_master
+            + _quoted_table(conn, table)
+        ).fetchone()[0]
+    )
 
 
 def classify(db_path: str | Path) -> dict:
@@ -92,7 +110,9 @@ def classify(db_path: str | Path) -> dict:
                 embedders = [
                     str(r[0])
                     for r in conn.execute(
-                        f'SELECT DISTINCT embedder_id FROM "{V2_TABLE}" ORDER BY embedder_id'
+                        "SELECT DISTINCT embedder_id FROM "  # nosec B608 - identifier validated against sqlite_master
+                        + _quoted_table(conn, V2_TABLE)
+                        + " ORDER BY embedder_id"
                     ).fetchall()
                 ]
     except sqlite3.Error:

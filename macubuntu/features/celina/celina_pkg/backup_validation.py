@@ -52,6 +52,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import sqlite3
 import stat
@@ -64,6 +65,26 @@ from .sqlite_utils import init_production_db
 
 class BackupValidationError(RuntimeError):
     """Snapshot/validation refusal (fail closed)."""
+
+
+_SAFE_TABLE_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
+
+
+def _quoted_table(conn: sqlite3.Connection, table: str) -> str:
+    """Quote a table identifier only after validating it against sqlite_master.
+
+    SQLite cannot bind identifiers as parameters, so an untrusted name is
+    rejected unless it matches a strict grammar and names a real table.
+    """
+    if not isinstance(table, str) or not _SAFE_TABLE_IDENT.fullmatch(table):
+        raise BackupValidationError(f"unsafe table identifier: {table!r}")
+    existing = {
+        str(row[0])
+        for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+    }
+    if table not in existing:
+        raise BackupValidationError(f"unknown table identifier: {table!r}")
+    return '"' + table + '"'
 
 
 def _sha256_file(path: Path) -> str:
@@ -138,7 +159,9 @@ def validate_snapshot(path: Path, *, expected_sha256: str | None = None,
             if report["integrity"] == "ok":
                 try:
                     count = conn.execute(
-                        f'SELECT COUNT(*) FROM "{probe_table}"').fetchone()
+                        "SELECT COUNT(*) FROM "  # nosec B608 - identifier validated against sqlite_master
+                        + _quoted_table(conn, probe_table)
+                    ).fetchone()
                     report["probe_rows"] = int(count[0]) if count else None
                 except sqlite3.Error:
                     report["probe_rows"] = None
@@ -342,7 +365,10 @@ _SET_FORMAT = "celina.backup-set.prototype.v1"
 def _probe_values(path: Path, probe_table: str) -> set[str]:
     try:
         with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
-            rows = conn.execute(f'SELECT * FROM "{probe_table}"').fetchall()
+            rows = conn.execute(
+                "SELECT * FROM "  # nosec B608 - identifier validated against sqlite_master
+                + _quoted_table(conn, probe_table)
+            ).fetchall()
     except sqlite3.Error as exc:
         raise BackupValidationError(f"cannot read probe values from {path}: {exc}") from exc
     return {str(row[0]) for row in rows}
