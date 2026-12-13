@@ -16,6 +16,7 @@ banner + exit 1 exist only in non-dry mode, which this suite never
 runs). systemctl is a non-logging failing stub (read-only probes);
 the .mubundle self-test writes only to its own /tmp sandbox.
 """
+
 import hashlib
 import os
 import shutil
@@ -25,9 +26,22 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent  # macubuntu/
-LOG_STUBS = ["sudo", "apt-get", "apt", "apt-cache", "dpkg", "flatpak",
-             "systemctl", "install", "touch",
-             "curl", "gpg", "git", "udevadm", "add-apt-repository"]
+LOG_STUBS = [
+    "sudo",
+    "apt-get",
+    "apt",
+    "apt-cache",
+    "dpkg",
+    "flatpak",
+    "systemctl",
+    "install",
+    "touch",
+    "curl",
+    "gpg",
+    "git",
+    "udevadm",
+    "add-apt-repository",
+]
 # mkdir/chmod/cp/mv deliberately unstubbed: Stage 99's .mubundle
 # self-test (scripts/pack-update.sh) legitimately uses them inside its
 # own /tmp sandbox, and the sandboxed-HOME snapshot catches any
@@ -69,6 +83,7 @@ def stage_env(tmp_path):
     }
     try:
         import pwd
+
         env["TARGET_USER"] = pwd.getpwuid(os.getuid()).pw_name
     except Exception:
         env.setdefault("TARGET_USER", os.environ.get("USER", ""))
@@ -78,7 +93,11 @@ def stage_env(tmp_path):
 def _run(stage: str, env) -> subprocess.CompletedProcess:
     return subprocess.run(
         [shutil.which("bash"), str(REPO_ROOT / "stages" / stage)],
-        cwd=str(REPO_ROOT), env=env, capture_output=True, text=True, timeout=300,
+        cwd=str(REPO_ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=300,
     )
 
 
@@ -97,9 +116,9 @@ def _fake_old_python(fake_bin):
     stub = fake_bin / "python3"
     stub.write_text(
         "#!/bin/sh\n"
-        "case \"$*\" in\n"
-        "*\"%d.%d\"*) echo 3.11 ;;\n"
-        "*\"1 if sys.version_info\"*) echo 0 ;;\n"
+        'case "$*" in\n'
+        '*"%d.%d"*) echo 3.11 ;;\n'
+        '*"1 if sys.version_info"*) echo 0 ;;\n'
         "esac\n"
         "exit 0\n"
     )
@@ -110,7 +129,9 @@ def _fake_old_python(fake_bin):
 def test_stage00_arch_gate_failure_aborts_before_anything(stage_env):
     home, stub_log, env, fake_bin = stage_env
     uname = fake_bin / "uname"
-    uname.write_text('#!/bin/sh\ncase "$*" in\n*-m*) echo i386 ;;\n*) exec /usr/bin/uname "$@" ;;\nesac\n')
+    uname.write_text(
+        '#!/bin/sh\ncase "$*" in\n*-m*) echo i386 ;;\n*) exec /usr/bin/uname "$@" ;;\nesac\n'
+    )
     uname.chmod(0o755)
     env["DRY_RUN"] = "1"
     env["MACUBUNTU_SKIP_GATES"] = "ROOT OS RAM DISK FSTYPE"  # ARCH enforced
@@ -131,13 +152,26 @@ def test_stage00_gates_pass_with_logged_overrides_and_parity(stage_env):
     env["MACUBUNTU_SKIP_GATES"] = "ROOT OS ARCH RAM DISK FSTYPE"
     before = _snapshot_tree(home)
     result = _run("00-preflight.sh", env)
-    assert result.returncode == 0, result.stdout + result.stderr
+    # Report the TAIL, not the head. The preflight prints ~60 lines of hardware
+    # report before it reaches whatever actually fails, and a pytest assertion
+    # message is truncated in the GitHub Actions annotation. On a 3.12 runner
+    # that truncation made a red run look like "the SecureBoot line is the
+    # cause", which it is not -- that line is a report, printed on every run.
+    # The tail is where a failing stage explains itself.
+    assert result.returncode == 0, "\n".join(
+        [f"exit={result.returncode}", "--- stdout (tail 40) ---"]
+        + result.stdout.splitlines()[-40:]
+        + ["--- stderr (tail 40) ---"]
+        + result.stderr.splitlines()[-40:]
+    )
     assert "All hard preflight gates passed." in result.stdout
     assert "GATE OVERRIDE: 'ARCH' is being skipped" in result.stderr
     assert "Hard 7-way parity gate PASSED" in result.stdout
     assert "[dry-run] would install lib/hw_detect.sh" in result.stdout
-    assert ("[dry-run] would run: systemd-sysext merge macubuntu" in result.stdout
-            or "systemd-sysext not available" in result.stdout)
+    assert (
+        "[dry-run] would run: systemd-sysext merge macubuntu" in result.stdout
+        or "systemd-sysext not available" in result.stdout
+    )
     _assert_clean(home, stub_log, before)
 
 
