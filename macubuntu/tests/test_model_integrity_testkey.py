@@ -73,6 +73,16 @@ def test_test_only_key_rejects_truncated_model(signed_fixture) -> None:
         mi.verify_model_hash_strict(signed_fixture, lock_id="fixture-model")
 
 
+def test_interrupted_download_recovers_after_completion(signed_fixture) -> None:
+    """After the download completes, the same path verifies again."""
+    full = signed_fixture.read_bytes()
+    signed_fixture.write_bytes(full[:5])
+    with pytest.raises(mi.ModelIntegrityError, match="digest mismatch"):
+        mi.verify_model_hash_strict(signed_fixture, lock_id="fixture-model")
+    signed_fixture.write_bytes(full)
+    assert mi.verify_model_hash_strict(signed_fixture, lock_id="fixture-model") is True
+
+
 def test_test_only_key_rejects_corrupt_signature(signed_fixture) -> None:
     data = bytearray(mi.MODEL_SIGNATURE.read_bytes())
     data[0] ^= 0xFF
