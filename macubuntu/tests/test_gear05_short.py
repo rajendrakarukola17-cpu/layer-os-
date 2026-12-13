@@ -389,3 +389,42 @@ class TestServerReadiness:
         )
         assert resp.text == "injected"
         assert _FakeServer.instances == [], "injected generator should not touch LlamaServer"
+
+
+class TestSpawnAdmission:
+    """Spawn requires cgroup-aware headroom; the floor is a reserve, not a model-size claim."""
+
+    def _model(self, tmp_path: Path) -> Path:
+        model = tmp_path / "smollm2-135m-q4_k_m.gguf"
+        model.write_bytes(b"GGUF")
+        return model
+
+    def test_refuses_when_headroom_below_floor(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(gear05, "_is_latched", lambda _p: False)
+        monkeypatch.setattr(
+            "celina_pkg.resource_headroom.effective_available_mb",
+            lambda *a, **k: gear05.WORKER_MIN_FREE_MB - 1,
+        )
+        with pytest.raises(RuntimeError, match="insufficient memory headroom"):
+            gear05._llama_generate(self._model(tmp_path), "hi", {})
+
+    def test_proceeds_when_headroom_sufficient(self, tmp_path, monkeypatch):
+        reached = RuntimeError("reached spawn")
+
+        class _FakeServer:
+            def __init__(self, **_kwargs):
+                pass
+
+            def start_ready(self, _model):
+                raise reached
+
+            def unload(self):
+                return True
+
+        monkeypatch.setattr(gear05, "_is_latched", lambda _p: False)
+        monkeypatch.setattr(
+            "celina_pkg.resource_headroom.effective_available_mb", lambda *a, **k: 4096
+        )
+        monkeypatch.setattr("celina_pkg.llama_server.LlamaServer", _FakeServer)
+        with pytest.raises(RuntimeError, match="reached spawn"):
+            gear05._llama_generate(self._model(tmp_path), "hi", {})

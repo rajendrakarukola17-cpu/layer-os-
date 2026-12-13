@@ -91,6 +91,13 @@ WORKER_MODELS: dict[str, dict[str, Any]] = {
     },
 }
 
+# Conservative admission floor for an owned worker spawn. This is a policy
+# reserve, NOT a model-size estimate: it is deliberately not derived from the
+# GGUF file size (weights are mmap'd and KV cache grows with context). Revisit
+# after measuring per-worker RSS; 512 MiB is roughly 2x the llama-server PSS
+# (164 MiB) recorded in the Phase 1 G08 evidence.
+WORKER_MIN_FREE_MB = 512
+
 
 def _have_module(module: str) -> bool:
     return importlib.util.find_spec(module) is not None
@@ -832,6 +839,16 @@ def _llama_generate(model_path: Path, prompt: str, options: dict[str, Any]) -> s
             f"cleanup not confirmed for {model_path.name}: an earlier cleanup "
             "for this model was not confirmed; refusing new work until an "
             "operator verifies the worker stopped and clears the latch"
+        )
+
+    from .resource_headroom import effective_available_mb
+
+    free_mb = effective_available_mb()
+    if free_mb < WORKER_MIN_FREE_MB:
+        raise RuntimeError(
+            f"insufficient memory headroom for {model_path.name}: {free_mb} MiB "
+            f"available (floor {WORKER_MIN_FREE_MB} MiB; cgroup-aware estimate, "
+            "not a model-size claim)"
         )
 
     from .llama_server import LlamaServer
