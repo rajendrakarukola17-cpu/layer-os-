@@ -9,7 +9,7 @@
 # ============================================================================
 set -Eeuo pipefail
 
-REPO_DIR="${REPO_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+REPO_DIR="${REPO_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 SYSEXT_NAME="macubuntu"
 # Stage 00 stages into $WORKDIR/sysext (never the repo tree) and passes
 # SYSEXT_SRC explicitly; the repo-tree default keeps standalone use working.
