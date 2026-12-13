@@ -35,6 +35,8 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
+from .resource_headroom import effective_available_mb
+
 # Lock down telemetry and offline mode BEFORE importing headroom
 os.environ.setdefault("HEADROOM_OFFLINE", "1")
 os.environ.setdefault("HEADROOM_BEACON", "off")
@@ -455,6 +457,7 @@ def _should_use_ml_kompress(policy: CompressionTierPolicy) -> bool:
     if policy.tier == "16gb" and env_flag not in {"1", "true", "yes", "on"}:
         return False
     _total_mb, avail_mb = _read_meminfo_mb()
+    avail_mb = effective_available_mb(avail_mb)
     psi = _read_psi_some_avg10()
     return avail_mb >= policy.ml_min_free_mb and psi < policy.ml_max_psi_avg10
 

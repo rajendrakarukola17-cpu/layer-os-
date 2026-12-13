@@ -4,9 +4,9 @@
   "package": "celina_pkg",
   "root": "features/celina/celina_pkg",
   "counts": {
-    "total": 299,
+    "total": 300,
     "core": 42,
-    "optional": 139,
+    "optional": 140,
     "experimental": 118
   },
   "core_roots": [
@@ -768,6 +768,10 @@
     "celina_pkg.request_telemetry": {
       "class": "core",
       "inbound": 1
+    },
+    "celina_pkg.resource_headroom": {
+      "class": "optional",
+      "inbound": 3
     },
     "celina_pkg.router": {
       "class": "core",

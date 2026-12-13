@@ -22,6 +22,7 @@ import time
 from typing import Any
 
 from . import config
+from .resource_headroom import effective_available_mb
 
 # Constrained-RAM threshold (<12 GiB enables LCP + 8-bit KV quantization by default)
 # Matches core/detect.sh detect_hw_tier() CONSTRAINED cutoff (<12288 MiB).
@@ -127,8 +128,8 @@ def build_adaptive_inference_profile(
     from . import os_hardening
 
     tot_ram = int(ram_gb) if ram_gb is not None else int(config.detect_system_ram_gb())
-    avail_mb = (
-        int(avail_ram_mb) if avail_ram_mb is not None else int(config.detect_available_ram_mb())
+    avail_mb = effective_available_mb(
+        int(avail_ram_mb) if avail_ram_mb is not None else None
     )
     constrained = tot_ram <= CONSTRAINED_RAM_GB_THRESHOLD or avail_mb <= 3072
 

@@ -26,6 +26,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from . import config
+from .resource_headroom import effective_available_mb
 
 try:
     import pydantic as _pydantic  # type: ignore[import-not-found]
@@ -410,8 +411,8 @@ class ForgeGuardrailStack:
         self.loop_detector = ActionLoopDetector()
 
     def compute_hardware_budget(self, *, avail_ram_mb: int | None = None) -> ForgeBudget:
-        avail = (
-            int(avail_ram_mb) if avail_ram_mb is not None else int(config.detect_available_ram_mb())
+        avail = effective_available_mb(
+            int(avail_ram_mb) if avail_ram_mb is not None else None
         )
         if avail < 1200:
             return ForgeBudget(
