@@ -50,7 +50,7 @@ MODEL_TIERS = {
         "active_ram_gb": 2.9,
         "disk_gb": 23.0,
         "description": "35B MoE standard configuration",
-        "best_for": "24+ GB RAM, maximum capability",
+        "best_for": "16+ GB RAM, maximum capability",
     },
 }
 
