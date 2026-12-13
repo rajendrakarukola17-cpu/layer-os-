@@ -77,9 +77,7 @@ def _is_loopback_local(local_address: str) -> bool:
     return host in ("0100007F", "00000000000000000000000001000000")
 
 
-def parse_listen_socket_inodes(
-    text: str, port: int, *, loopback_only: bool = False
-) -> set[str]:
+def parse_listen_socket_inodes(text: str, port: int, *, loopback_only: bool = False) -> set[str]:
     """Inodes listening on ``port`` from /proc/net/tcp(6) text (state 0A)."""
     inodes: set[str] = set()
     for line in text.splitlines()[1:]:
@@ -184,8 +182,13 @@ def verify_owned_endpoint(
         "listening_socket_exclusive": None,
     }
     if pid is None or pid <= 0:
-        return {"verified": False, "pid": pid, "checks": checks,
-                "port_socket_inodes": [], "pid_socket_inodes": []}
+        return {
+            "verified": False,
+            "pid": pid,
+            "checks": checks,
+            "port_socket_inodes": [],
+            "pid_socket_inodes": [],
+        }
 
     current_starttime = read_starttime(pid, proc_root)
     checks["process_exists"] = current_starttime is not None
