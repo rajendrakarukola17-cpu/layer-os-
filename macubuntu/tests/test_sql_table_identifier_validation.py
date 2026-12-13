@@ -34,6 +34,10 @@ def db(tmp_path):
     conn.execute("CREATE TABLE probe (value TEXT)")
     conn.execute("INSERT INTO probe VALUES ('kept')")
     conn.execute("CREATE TABLE l1_cache_v2 (embedder_id TEXT)")
+    conn.execute('CREATE TABLE "weird-table name" (value TEXT)')
+    conn.execute('INSERT INTO "weird-table name" VALUES (\'odd\')')
+    conn.execute('CREATE TABLE "a""b" (value TEXT)')
+    conn.execute('INSERT INTO "a""b" VALUES (\'quoted\')')
     conn.commit()
     conn.close()
     return path
@@ -75,4 +79,18 @@ def test_l1_count_rejects_unsafe_identifiers(db, payload) -> None:
 def test_l1_count_accepts_schema_table(db) -> None:
     conn = sqlite3.connect(db)
     assert l1._count(conn, "l1_cache_v2") == 0
+    conn.close()
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"), [("weird-table name", {"odd"}), ('a"b', {"quoted"})]
+)
+def test_legitimate_odd_table_names_are_supported(db, name, expected) -> None:
+    """Names that exist in the schema stay usable even with spaces or quotes."""
+    assert bv._probe_values(db, name) == expected
+    report = bv.validate_snapshot(db, probe_table=name)
+    assert report["ok"] is True
+    assert report["probe_rows"] == 1
+    conn = sqlite3.connect(db)
+    assert l1._count(conn, name) == 1
     conn.close()

@@ -22,7 +22,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import sqlite3
 import time
 import uuid
@@ -68,16 +67,17 @@ def _table_names(conn: sqlite3.Connection) -> set[str]:
     return {str(r[0]) for r in rows}
 
 
-_SAFE_TABLE_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
-
-
 def _quoted_table(conn: sqlite3.Connection, table: str) -> str:
-    """Quote a table identifier after strict grammar and schema validation."""
-    if not isinstance(table, str) or not _SAFE_TABLE_IDENT.fullmatch(table):
+    """Quote a table identifier after schema validation.
+
+    Names that exist in the schema are legitimate; embedded quotes are
+    doubled. Anything else is rejected before it can reach SQL.
+    """
+    if not isinstance(table, str) or not table or len(table) > 1024:
         raise ValueError(f"unsafe table identifier: {table!r}")
     if table not in _table_names(conn):
         raise ValueError(f"unknown table identifier: {table!r}")
-    return '"' + table + '"'
+    return '"' + table.replace('"', '""') + '"'
 
 
 def _count(conn: sqlite3.Connection, table: str) -> int:

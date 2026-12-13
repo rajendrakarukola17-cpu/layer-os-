@@ -52,7 +52,6 @@ import hashlib
 import hmac
 import json
 import os
-import re
 import secrets
 import sqlite3
 import stat
@@ -67,16 +66,14 @@ class BackupValidationError(RuntimeError):
     """Snapshot/validation refusal (fail closed)."""
 
 
-_SAFE_TABLE_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
-
-
 def _quoted_table(conn: sqlite3.Connection, table: str) -> str:
     """Quote a table identifier only after validating it against sqlite_master.
 
-    SQLite cannot bind identifiers as parameters, so an untrusted name is
-    rejected unless it matches a strict grammar and names a real table.
+    SQLite cannot bind identifiers as parameters. Any name that exists in the
+    schema is legitimate (including spaces, dashes, Unicode or quotes) and is
+    quoted with embedded quotes doubled; anything else is rejected.
     """
-    if not isinstance(table, str) or not _SAFE_TABLE_IDENT.fullmatch(table):
+    if not isinstance(table, str) or not table or len(table) > 1024:
         raise BackupValidationError(f"unsafe table identifier: {table!r}")
     existing = {
         str(row[0])
@@ -84,7 +81,7 @@ def _quoted_table(conn: sqlite3.Connection, table: str) -> str:
     }
     if table not in existing:
         raise BackupValidationError(f"unknown table identifier: {table!r}")
-    return '"' + table + '"'
+    return '"' + table.replace('"', '""') + '"'
 
 
 def _sha256_file(path: Path) -> str:
