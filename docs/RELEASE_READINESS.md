@@ -83,7 +83,9 @@ workflows are:
 | `macubuntu Security, Reliability & Hardware CI` | [49194275610](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49194275610) `success` | incl. P4 D5 and the full suite |
 | `ops-layer` | [49194275546](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49194275546) `success` | both jobs |
 
-`main` is still at `1654679` and still red. **Green on a branch is not green on `main`.**
+`main` subsequently advanced through PR #12 (`4a675c5`), PR #13 (`d043036`) and PR #14
+(`3a97c8d`). The branch runs above are historical evidence; always query
+`GET /commits/<current-main-sha>/check-runs` before making a current CI claim.
 
 Three further defects had to be fixed to get there, each exposed only once the one before it
 stopped masking it — a lazy-import allowlist missing four stdlib modules (its committed audit
@@ -154,12 +156,12 @@ encode this repository; intent preserved. Details: `docs/STATUS.md` §5b.
 
 ## 5. Owner steps to a truthful release
 
-1. ~~Get all required workflows green on the branch SHA~~ — **done**: `fd2ba71`, 19/21
-   checks `success` (0 `failure`), run IDs in `docs/STATUS.md` §1a. ~~Merge PR #12 and
-   re-confirm the runs on the resulting `main` SHA~~ — **done** at `4a675c5`, and again at
-   `d043036` (PR #13): 12 `success`, 0 `failure`, 1 `skipped`.
-2. `RY-03` on a networked host per `models/RY03_PINNING_RUNBOOK.md`.
-3. `G4-1`–`G4-8` on a clean Ubuntu 26.04 LTS VM / 8 GB host per
-   `docs/VM_HARDWARE_VERIFICATION_CHECKLIST.md`.
-4. Only then revisit the verdict. Until both remaining steps are done, this verdict stays
-   `NO-GO`.
+1. PRs #12, #13 and #14 are merged. Record the current `main` SHA and query its check-runs;
+   do not rely on the historical branch or merge claims above for a new candidate.
+2. Complete `RY-03` on a Hugging Face-enabled host per
+   `models/RY03_PINNING_RUNBOOK.md`, including human hash/licence review.
+3. Confirm the `main` branch-protection ruleset is active with the required checks.
+4. Run `G4-1`–`G4-8` on a clean Ubuntu 26.04 LTS VM / 8 GB host per
+   `docs/VM_HARDWARE_VERIFICATION_CHECKLIST.md` and archive the evidence.
+5. Re-run all required checks on the exact release-candidate SHA. Only then revisit the
+   verdict. Until those items are complete, the verdict stays `NO-GO`.

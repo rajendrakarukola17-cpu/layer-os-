@@ -52,14 +52,16 @@ gh api repos/rajendrakarukola17-cpu/rayanos-phase1/rulesets/ID --jq '.rules[] | 
 **Run (on a networked Ubuntu 26.04 machine with Hugging Face access):**
 
 ```bash
-git fetch origin && git checkout "$CANDIDATE_SHA"
+git fetch origin
+git checkout main && git pull --ff-only origin main
+git rev-parse HEAD  # record this as CANDIDATE_SHA; use the same SHA for RY-03 and G4
 cat models/RY03_PINNING_RUNBOOK.md        # read exact steps + no --allow-unpinned rule
 python3 macubuntu/tools/update_protected_hashes.py --root macubuntu --check  # 6/6 OK before
-python3 models/pin_models.py --manifest models/pins.proposed.json --output models/pins.json
-# Verify at least one SHA-256 per model is now pinned (not BLOCKED) and matches download-locks.sha256
-cat models/pins.json | jq '.[] | .sha256' | head -5
+python3 macubuntu/tools/pin_models.py --out-dir models
+python3 macubuntu/tools/check_pins_file.py models/pins.proposed.json
+# Every entry must be RESOLVED with a 40-hex revision and 64-hex SHA-256.
+jq -r '.[] | select(.status != "RESOLVED") | .filename' models/pins.proposed.json  # expect no output
 python3 macubuntu/tools/update_protected_hashes.py --root macubuntu --check  # still 6/6
-# Commit mirrors the runbook's expected commit message; open PR, wait for 4 core checks green.
 ```
 
 **Do not:** Run with `--allow-unpinned`, flip `_trusted_issuer_available()` to `True`, or commit unpinned URLs. The PR must show `Celina CI` + `ops-layer` + `macubuntu Security` + `CodeQL` all `success` on the new SHA before this step is `VERIFIED`.
