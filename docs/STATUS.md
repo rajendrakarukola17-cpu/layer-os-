@@ -30,7 +30,28 @@ another repository's CI.
 
 ## 1. Verified remote CI state
 
-### 1a. Branch `arena/c9a7ff43-rayanos-phase1` — ALL GREEN
+### 1a. Merged state — `main` @ `4a675c5` — ALL GREEN
+
+**PR [#12](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/12) was merged** into
+`main` at 2026-12-14T03:52:59Z, producing merge commit
+`4a675c58e37ec3bdf712833c8332d6164e6b3d5d` (parents `1654679` + `e5fbaaf` — a true merge
+commit, so the ten individual commits and their rationale are preserved, not squashed away).
+
+**CI on the merge commit itself** — not on the branch, because a merge changes the SHA:
+`GET /commits/4a675c5/check-runs` → **13 checks, 12 `success`, 0 `failure`, 1 `skipped`**.
+
+| Workflow | Run | Result |
+|---|---|---|
+| `Celina CI` | [49208380308](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49208380308) `success` | all three jobs |
+| `macubuntu Security, Reliability & Hardware CI` | [49208380323](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49208380323) `success` | incl. `P4 D5` + full suite |
+| `ops-layer` | [49208380391](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49208380391) `success` | both jobs |
+| `CodeQL Advanced` | [49208380396](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49208380396) `success` | 5 × `Analyze` |
+| `Codacy Security Scan` | [49208380369](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49208380369) `success` | non-required |
+
+**`main` is no longer red.** The three required workflows that failed at `1654679` now pass
+on a merged SHA, with the run IDs above.
+
+### 1a-i. The branch state before the merge (kept for audit)
 
 **PR [#12](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/12)**.
 
@@ -57,11 +78,11 @@ worked example, queried with `GET /commits/fd2ba71/check-runs`: **21 checks — 
 
 **What this does and does not mean.** It means the three gates that were red on `main` now
 pass remotely on a branch commit, with real run IDs above. It does **not** mean a release:
-the commit is unmerged, and it says nothing about `RY-03` (§3) or `G4` (§2), neither of
+the merge is now done, and it says nothing about `RY-03` (§3) or `G4` (§2), neither of
 which CI can close. It is also a *branch* result — `main` itself is still at `1654679` and
 still red until this merges.
 
-#### 1a-i. How it got green, run by run (the failures are the evidence)
+#### 1a-ii. How it got green, run by run (the failures are the evidence)
 
 | SHA | Required workflows red | What the failure was |
 |---|---|---|
@@ -76,7 +97,7 @@ still red until this merges.
 Each row's failure is recorded because a green run with an unexplained history is not
 evidence that anything was fixed.
 
-### 1a-ii. Intermediate state `0fdf473` (kept for the record)
+### 1a-iii. Intermediate state `0fdf473` (kept for the record)
 
 Superseded by `bdfd00d`; retained so the claim "we fixed it" is auditable rather than
 asserted. Every run below is a run of **this** repository on
@@ -170,20 +191,21 @@ Status vocabulary: **PASS** (evidence observed) · **FAIL** (observed failure) �
 
 | Gate | Status | Evidence |
 |---|---|---|
-| **G0 — supply chain** | **PASS on branch `fd2ba71`; NOT on `main`** | All required workflows `success` on `fd2ba71` (§1a), including `pip-audit`, `gitleaks`, CodeQL and `P4 D5`. `main` is still `1654679` and still red. **Caveat: `RY-03` is `NOT VERIFIED` (§3)** — model pins are not part of this green run, so G0 is *not* fully closed even though CI is. |
-| **G1 — static analysis, types, tests** | **PASS (remote) on `fd2ba71`** | `Celina CI` (lint + test) and `ops-layer` both `success`: ruff, format, bandit, mypy, shellcheck, unit hardening, Groups A+B, P0 regressions, lazy-import gate, runtime import sweep, full `pytest`. |
-| **G2 — adversarial security / red-team** | **PASS (remote + local), offline scope** | The 48-test acceptance suite passed **remotely** for the first time (`Celina CI / test`, run 49194275567), and locally (§5). Scope caveat: this is the offline/adversarial suite, not a penetration test. |
-| **G3 — installer abuse / upgrade / rollback (offline dry-run)** | **PASS (remote + local)** | `ops-layer / install / rollback / health layer` `success` on `fd2ba71` (run 49194275546), and `./ops/bin/verify_layer.sh` passes locally. |
+| **G0 — supply chain** | **CI part PASS on merged `main` @ `4a675c5`; gate still OPEN on `RY-03`** | All required workflows `success` on the merge commit (§1a), including `pip-audit`, `gitleaks`, CodeQL and `P4 D5`. **`RY-03` is `NOT VERIFIED` (§3)** — model pins are not part of this green run, so G0 is **not** closed. |
+| **G1 — static analysis, types, tests** | **PASS on merged `main` @ `4a675c5`** | `Celina CI` (lint + test) and `ops-layer` both `success`: ruff, format, bandit, mypy, shellcheck, unit hardening, Groups A+B, P0 regressions, lazy-import gate, runtime import sweep, full `pytest`. |
+| **G2 — adversarial security / red-team** | **PASS on merged `main`, offline scope** | The 48-test acceptance suite passed **remotely** for the first time (`Celina CI / test`, run 49194275567), and locally (§5). Scope caveat: this is the offline/adversarial suite, not a penetration test. |
+| **G3 — installer abuse / upgrade / rollback (offline dry-run)** | **PASS on merged `main` + local** | `ops-layer / install / rollback / health layer` `success` on `fd2ba71` (run 49194275546), and `./ops/bin/verify_layer.sh` passes locally. |
 | **G4 — live Ubuntu 26.04 VM / 8 GB hardware** | **NOT VERIFIED** | No live VM or hardware run exists, and none can be produced from a CI runner or from this non-Ubuntu sandbox. **CI is not evidence for G4**, and no amount of green above changes this. |
 
 **Verdict: `NOT RELEASE-VERIFIED` / `NO-GO`.** The reason has changed, and it matters. It is no
 longer "CI is red" — CI is green on `fd2ba71`, with run IDs. It is now:
 
-1. **`fd2ba71` is unmerged.** The green run is a branch commit; `main` is still `1654679` and
-   still red. G0/G1 are not verified on any merged SHA.
-2. **`RY-03` is `NOT VERIFIED`** (§3) — 32/32 model pins `BLOCKED`, no hashes. CI green does
-   not touch this.
-3. **`G4` is `NOT VERIFIED`** — no live Ubuntu 26.04 / 8 GB hardware run exists.
+1. **`RY-03` is `NOT VERIFIED`** (§3) — 32/32 model pins `BLOCKED`, no hashes. G0 cannot
+   close while this is open, and CI green does not touch it.
+2. **`G4` is `NOT VERIFIED`** — no live Ubuntu 26.04 / 8 GB hardware run exists. CI is not
+   evidence for it.
+
+The merge is done and `main` is green; those two were never in CI's scope.
 
 ---
 

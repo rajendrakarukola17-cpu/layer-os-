@@ -3,7 +3,7 @@
 - **Overall Verdict:** **`NOT RELEASE-VERIFIED` — `NO-GO`** for `0.1.0-rc1` and `1.0.0` GA.
 - **Repository:** `rajendrakarukola17-cpu/rayanos-phase1`
 - **Assessed SHA:** `1654679550bbcd963a2cacb41e8fe151204667bd` (`1654679`, `origin/main`)
-- **Fix branch:** `fd2ba71c449662fe326da816af81dd99c4dbde4e` (`fd2ba71`), PR [#12](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/12) — **19 of 21 checks `success`, 0 `failure`**, unmerged
+- **Merged:** PR [#12](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/12) → merge commit `4a675c58e37ec3bdf712833c8332d6164e6b3d5d` (`4a675c5`) at 2026-12-14T03:52:59Z. **CI on that merge commit: 12 `success`, 0 `failure`, 1 `skipped`.**
 - **Review date:** 2026-12-13 (UTC)
 - **Live gate table and evidence:** [`docs/STATUS.md`](STATUS.md)
 
@@ -17,7 +17,7 @@ in this repository's history, citing `actions/runs/*` URLs under the **different
 repository `rajendrakarukola17-cpu/rayanos`. Those claims were never evidence about
 `rayanos-phase1`.
 
-No gate below rests on another repository's CI, on an unmerged SHA, or on a local test run
+No gate below rests on another repository's CI, or on a local test run
 presented as CI success.
 
 ---
@@ -26,8 +26,8 @@ presented as CI success.
 
 | Gate | Status | Exact evidence | What is missing |
 |---|---|---|---|
-| **G0 — supply chain, secrets, protected core, `RY-03`** | **FAIL** — **CI part now PASS on `fd2ba71`** | At `1654679`: three required workflows red: `Celina CI` [49143095210](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49143095210) `failure`, `macubuntu Security` [49143095284](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49143095284) `failure`, `ops-layer` [49143095174](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49143095174) `failure`. | **Now green on `fd2ba71`** (§4) **but still needs: a merged SHA, and `RY-03`** (`NOT VERIFIED`, §3 — 32/32 pins `BLOCKED`). CI cannot close `RY-03`. |
-| **G1 — static analysis, types, flake-free tests** | **PASS on `fd2ba71`; FAIL on `main`** | At `1654679`: `Celina CI / lint` red (3 × F401), `test` skipped, `ops-layer / Pytest` red. At `fd2ba71`: `Celina CI` (lint + test) and `ops-layer` both `success` (§4). | Only the merge to `main`. |
+| **G0 — supply chain, secrets, protected core, `RY-03`** | **FAIL** — **CI part now PASS on `fd2ba71`** | At `1654679`: three required workflows red: `Celina CI` [49143095210](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49143095210) `failure`, `macubuntu Security` [49143095284](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49143095284) `failure`, `ops-layer` [49143095174](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49143095174) `failure`. | **Now green on merged `main` `4a675c5`** (§4). **Still needs `RY-03`** (`NOT VERIFIED`, §3 — 32/32 pins `BLOCKED`). CI cannot close `RY-03`, so G0 stays open. |
+| **G1 — static analysis, types, flake-free tests** | **PASS on merged `main` `4a675c5`** | At `1654679`: `Celina CI / lint` red (3 × F401), `test` skipped, `ops-layer / Pytest` red. At `4a675c5` (merged): `Celina CI` (lint + test) and `ops-layer` both `success` (§4). | Nothing. Verified on a merged SHA. |
 | **G2 — adversarial security / red-team (offline)** | **PASS (remote + local)** | The 48-test acceptance suite ran **remotely and green** for the first time on `bdfd00d`, and again on `fd2ba71` (`Celina CI / test`, run 49194275567); it had been skipped at `1654679` behind the lint failure. | Nothing for the offline scope. This is not a penetration test. |
 | **G3 — installer abuse / upgrade / rollback (offline / dry-run)** | **PASS (offline)** | `ops-layer / install / rollback / health layer` **success** at `1654679`; `./ops/bin/verify_layer.sh` passes locally. | Nothing for the offline scope. Live install stays under G4. |
 | **G4 — live Ubuntu 26.04 VM / 8 GB hardware** | **NOT VERIFIED** | No live VM or hardware run exists. | All of `G4-1`–`G4-8` on a real host. **CI cannot supply this.** |
@@ -36,15 +36,16 @@ presented as CI success.
 
 ## 2. Go / No-Go by release track
 
-| Track | Decision | What still blocks it (as of `fd2ba71`) |
+| Track | Decision | What still blocks it (as of merged `4a675c5`) |
 |---|---|---|
-| **`0.x` Ops + Installer** (`--profile macos-only`, Celina actuation disabled) | **NO-GO** | ~~G0/G1 on a merged SHA~~ — CI is now green on `fd2ba71`; **the merge is what remains**. Plus `G4-1`, `G4-2`, `G4-7`, `G4-8` with archived logs: **NOT RUN**. |
+| **`0.x` Ops + Installer** (`--profile macos-only`, Celina actuation disabled) | **NO-GO** | ~~G0/G1 on a merged SHA~~ — **done**: `4a675c5` is merged and green. Remaining: `G4-1`, `G4-2`, `G4-7`, `G4-8` with archived logs (**NOT RUN**) — and G0 still carries `RY-03`. |
 | **`1.0.0` Celina Core** (live actuation / escalation) | **STRICT NO-GO** | Everything in track 1, plus `RY-03` pinned (**32/32 `BLOCKED`** — needs a networked host), and all eight G4 steps with RSS/swap evidence. G2's remote part is now met. |
 | **Experimental** (autonomy / GUI / Tier-B Apple research / `CELINA_ESCALATION`) | **LAB-ONLY, opt-in, no SLA** | Keep `CELINA_ESCALATION=none`, `CELINA_EMBODIED` unset, `observe_only=True`. |
 
-**The honest headline:** the CI work is finished; the release is not. A green branch commit
-closes none of the three things above — merge, `RY-03`, G4 — and two of those three cannot be
-done from a CI runner or from this sandbox at all.
+**The honest headline:** the CI work is finished and merged; the release is not. Of the three
+things that blocked it, the merge is now done. `RY-03` and G4 remain, and **neither can be
+done from a CI runner or from this sandbox at all** — one needs Hugging Face access, the other
+needs physical Ubuntu 26.04 hardware.
 
 ---
 
@@ -62,7 +63,7 @@ repeatedly against a blocked network.
 
 ---
 
-## 4. Round 3 — remote CI is green on `fd2ba71`
+## 4. Round 4 — merged, and green on the merge commit
 
 PR [#12](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/12). The code changes
 end at `bdfd00d0c9b7f1e5dd4da264c905df0cdd88bb3e`; every commit after it is docs-only and
