@@ -77,7 +77,7 @@ sudo bash macubuntu/install.sh --profile minimal --dry-run    # or --profile mac
 # G4-8 rollback/uninstall + archive logs under macubuntu/gate45-baseline/ (see checklist).
 ```
 
-**Collect:** `gate45-baseline/` logs, `vm-*.log`, `dmesg` + `oomd` + `broker` + `GNOME` screenshots. Attach to a PR or `docs/history/` — no `N/A — NOT VERIFIED` remains. Until logs exist, `G4` stays `NOT VERIFIED` and `_trusted_issuer_available() == False` (fail-closed).
+**Collect:** `gate45-baseline/` logs, `vm-*.log`, `dmesg` + `oomd` + `broker` + `GNOME` screenshots. Attach them to the release PR — no `N/A — NOT VERIFIED` remains. Until logs exist, `G4` stays `NOT VERIFIED` and `_trusted_issuer_available() == False` (fail-closed).
 
 ---
 
