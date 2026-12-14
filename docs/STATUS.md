@@ -136,15 +136,29 @@ The last one is worth stating plainly: two runs were spent *guessing* at a failu
 single annotation made obvious. The green result below is therefore the product of fixing
 diagnosis first, not of retrying until it happened to pass.
 
-### 1c-i. The one thing not independently reproduced
+### 1c-i. What actually caused `ModuleNotFoundError: defusedxml` — one cause, not two
 
-`ModuleNotFoundError: defusedxml` could not be reproduced in this sandbox, because the
-sandbox's `defusedxml` was missing for an unrelated reason (a failed `pip` transaction) and
-the run had to be rebuilt to match CI. On the runner the mechanism is exact: `ci.yml` installs
+**Correction.** An earlier revision of this section claimed "`ci.yml` installs
 `defusedxml==0.7.1`, and `ops-layer` does **not** — so in that job the parity gate genuinely
-could not import it, whichever interpreter `PATH` selected. The fixture fix and the dependency
-gap are separate; the fixture fix is what makes the *test* correct, and the green remote run
-is what shows the job as a whole now passes.
+could not import it." **That is false.** `macubuntu/tools/requirements-ci.txt` line 21 pins
+`defusedxml==0.7.1`, and `ops-layer.yml` installs that file at line 94. Verified by building a
+venv from that file alone: `import defusedxml.ElementTree` succeeds.
+
+The real mechanism is a **PATH** problem, and the fixture was the whole story:
+
+| Interpreter | Has `defusedxml`? |
+|---|---|
+| the `setup-python` 3.12 interpreter that `pip install -r tools/requirements-ci.txt` targets | **yes** |
+| `/usr/bin/python3` (the system interpreter) | **no** |
+
+`stage_env` hardcoded `PATH='{fake_bin}:/usr/bin:/bin'`. That drops the first and reaches the
+second, so the parity gate's `python3` found no project dependencies. There was never a
+missing dependency — only a fixture that hid the interpreter the workflow had just prepared.
+The fix (`{fake_bin}:{interpreter_dir}:/usr/bin:/bin`) addresses the single real cause.
+
+This claim stayed wrong for several revisions because both jobs went green anyway, and green
+runs invite you to stop checking the explanation. It was caught on a later audit by grepping
+the file the claim was about.
 
 ---
 
