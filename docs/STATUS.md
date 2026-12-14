@@ -30,6 +30,36 @@ another repository's CI.
 
 ## 1. Verified remote CI state
 
+### 1a-0. Merged state — `main` @ `d043036` — audit cleanup
+
+**PR [#13](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/13) was merged** at
+2026-12-14T07:41:57Z, producing merge commit `d043036` (parents `4a675c5` + `d44aa3d`).
+
+`GET /commits/d043036/check-runs` → **13 checks, 12 `success`, 0 `failure`, 1 `skipped`**
+(`release`, which is path-filtered). PR #13 itself was 16/16 pass, 2 skipped, `MERGEABLE /
+CLEAN` before the merge.
+
+The audit this executed listed five "known bugs". **Four did not survive checking against the
+source**, and reporting them as defects would have damaged working code:
+
+| Claim | Verdict | Evidence |
+|---|---|---|
+| BUG-1 spaced `case` patterns never match | **false** | Bash strips unquoted whitespace in `case` patterns; all 7 allegedly-unmatchable keys match, and the shipped allowlist is 127 keys vs the paste's 127, 0 dropped / 0 added |
+| BUG-2 the dependency pins are hallucinated | **false** | All 17 requirements exist on PyPI at the pinned versions; all **47** lock pins carry hashes that are real PyPI wheel digests (976 hashes checked). Deleting `requirements.lock` would have removed working `--require-hashes` verification |
+| BUG-3 the two `sudo` keepalive loops are redundant | **false** | `tests/test_phase1_installer_snapshot_wiring.py:141` requires both; `install.sh:305` records the guest-verified tee-pipe deadlock the fd-9/stdout redirects prevent. Removing the second loop failed the suite and was reverted |
+| BUG-4 `apt_install_first` returns 0 on total failure | **true — fixed** | `core/common.sh:1171`. Now `return 1`, matching `apt_install_each`. The caller at `stages/45-apps-backups-search.sh:193` ignores the status, so no behaviour change today |
+| STEP 3 duplicate Python trees (~100 flat modules) | **false** | 3 flat `.py` files exist, `router.py`/`memory.py`/`state_ops.py` live only under `celina_pkg/`, **zero** duplicate basenames. The 3 flat files are standalone `python3 -I` entry points (`install.sh:88,321,337`) |
+
+STEP 4 was also wrong in part: `features/celina/docs/PHASE1_*.md` are read by six tests
+(`FileNotFoundError` without them), `tools/celina-capability-runner.py:113` parses the TESTBOOK
+as input data, and `scripts/verify_all.sh:25,254` writes into and reads `audit-reports/`. Those
+were kept; 46 genuinely dead files were removed.
+
+Local gates after the change: `bash -n` 65/65, `py_compile` 323/323, `pytest` **7199 tests, 1
+failure, 0 errors, 35 skipped** — the one failure is the known `python3.11` sandbox limitation,
+and the Python 3.12 CI job passes. `install.sh --dry-run` exits 0 with all 19 stages passing.
+The verdict stays **`NO-GO`**: neither this cleanup nor its green CI touches `RY-03` or `G4`.
+
 ### 1a. Merged state — `main` @ `4a675c5` — ALL GREEN
 
 **PR [#12](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/12) was merged** into
@@ -358,17 +388,12 @@ until a run on the pushed SHA shows it.**
 
 ## 7. Recommended next task
 
-**CI is done. Three things stand between here and `v0.1.0-rc1`, in this order:**
+**CI is done. Two things stand between here and `v0.1.0-rc1`, in this order:**
 
-1. **Merge PR [#12](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/12) and
-   re-check CI on the merge commit.** The green evidence above is for `fd2ba71`, a *branch*
-   commit. Merging changes the SHA, so the run must be confirmed on the merged one before
-   any G0/G1 sentence is written in the past tense. If the merge is a fast-forward, the SHA
-   is unchanged and the existing runs carry over — check, do not assume.
-2. **Close `RY-03`** (§3) on a host with Hugging Face access: `pin_models.py` →
+1. **Close `RY-03`** (§3) on a host with Hugging Face access: `pin_models.py` →
    `check_pins_file.py` → `MANIFEST` → protected hashes. This is the only remaining part of
    **G0** and it is not a CI problem; 32/32 pins are `BLOCKED`.
-3. **Run `G4-1`–`G4-8` on a real Ubuntu 26.04 desktop VM or 8 GB host.** Nothing in this
+2. **Run `G4-1`–`G4-8` on a real Ubuntu 26.04 desktop VM or 8 GB host.** Nothing in this
    repository, and nothing in any runner, can substitute.
 
 Only after all three: tag. Until then the verdict is **`NO-GO`**, and this document does not
