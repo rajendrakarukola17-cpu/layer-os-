@@ -1168,7 +1168,12 @@ apt_install_first() {
         fi
     done
     record_fail "apt: none of [$*] found for $label"
-    return 0
+    # Total failure must be visible in the exit status, not only in $FAILED_FILE.
+    # Callers that wrote `if ! apt_install_first ...; then` never took the
+    # failure branch while this returned 0 (the same masking bug already fixed
+    # for apt_install_each). The existing caller ignores the status; this makes
+    # the signal available without changing its behaviour.
+    return 1
 }
 
 install_flatpak() {
