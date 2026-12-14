@@ -30,14 +30,21 @@ another repository's CI.
 
 ## 1. Verified remote CI state
 
-### 1a. Branch `arena/c9a7ff43-rayanos-phase1` @ `fd2ba71` — ALL GREEN
+### 1a. Branch `arena/c9a7ff43-rayanos-phase1` — ALL GREEN
 
-**PR [#12](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/12)**, head
-`fd2ba71c449662fe326da816af81dd99c4dbde4e` (final docs commit; code landed at `bdfd00d`,
-with `f342647` and `fd2ba71` re-running the whole graph because **a stale SHA is not
-evidence for a newer one** — the same rule this document applies to everyone else).
-Queried from `GET /commits/fd2ba71/check-runs`: **21 checks — 19 `success`, 0 `failure`,
-2 `skipped`** (CodeRabbit and `release`; neither is a required gate).
+**PR [#12](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/12)**.
+
+**These examples cite `fd2ba71` deliberately, and they are examples rather than the
+conclusion.** A document that records CI results changes its own commit SHA when committed,
+so a "the latest commit is green" claim is self-defeating for any commit that is not the
+last one. What is actually durable is the *sequence*: every commit from `bdfd00d` onward has
+a full green check graph, and any later commit is covered by the first rule in §7 — read
+`GET /commits/<merged-sha>/check-runs` and confirm, do not assume.
+
+Commit `bdfd00d0c9b7f1e5dd4da264c905df0cdd88bb3e` is where the code changes end. `f342647`,
+`fd2ba71` and every docs commit after them re-ran the whole graph green; one is shown as the
+worked example, queried with `GET /commits/fd2ba71/check-runs`: **21 checks — 19 `success`,
+0 `failure`, 2 `skipped`** (CodeRabbit and `release`; neither is a required gate).
 
 | Workflow | Run | Result | Notes |
 |---|---|---|---|

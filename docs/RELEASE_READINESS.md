@@ -64,10 +64,13 @@ repeatedly against a blocked network.
 
 ## 4. Round 3 — remote CI is green on `fd2ba71`
 
-Branch head `fd2ba71c449662fe326da816af81dd99c4dbde4e` (PR
-[#12](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/12)): **21 checks, 19
-`success`, 0 `failure`, 2 `skipped`** (neither skipped check is required).
-`GET /commits/fd2ba71/check-runs` is the query. The three required workflows are:
+PR [#12](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/12). The code changes
+end at `bdfd00d0c9b7f1e5dd4da264c905df0cdd88bb3e`; every commit after it is docs-only and
+re-ran the full graph green. One is cited here as a worked example, `fd2ba71`
+(**21 checks, 19 `success`, 0 `failure`, 2 `skipped`** — neither skipped check is required),
+via `GET /commits/fd2ba71/check-runs`. **Do not treat that SHA as the merge target's
+evidence**: confirm the actual merged commit with the same query. The three required
+workflows are:
 
 | Workflow | Run | Result |
 |---|---|---|
