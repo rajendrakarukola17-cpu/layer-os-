@@ -30,9 +30,48 @@ another repository's CI.
 
 ## 1. Verified remote CI state
 
-### 1a. Fix branch `arena/c9a7ff43-rayanos-phase1` @ `0fdf473` (PR [#12](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/12))
+### 1a. Fix branch `arena/c9a7ff43-rayanos-phase1` @ `bdfd00d` — ALL GREEN
 
-Every run below is a run of **this** repository on `0fdf473f3ce64cbbca15169b23125182a45e2a9c`.
+**PR [#12](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/12)**, head
+`bdfd00d0c9b7f1e5dd4da264c905df0cdd88bb3e`. Every run below is a run of **this** repository
+on that SHA. Queried from `GET /commits/bdfd00d/check-runs`: **17 checks, 16 `success`,
+0 `failure`**, plus one `skipped` (`CodeRabbit`, not a required gate) and `release`
+correctly not triggered by a PR.
+
+| Workflow | Run | Result | Notes |
+|---|---|---|---|
+| `Celina CI` | [49188564699](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49188564699) `success` | **PASS** | All three jobs `success`: `lint` (steps 7–10), `security` (pip-audit, gitleaks, CodeQL), `test` (Groups A+B, P0 regressions, lazy import gate). This job had **never** completed on this repository. |
+| `macubuntu Security, Reliability & Hardware CI` | [49188564656](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49188564656) `success` | **PASS** | Incl. step 35 `P4 D5` and the full `tests/` suite with coverage floors. |
+| `ops-layer` | [49188564646](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49188564646) `success` | **PASS** | Both jobs: `install / rollback / health layer`, and `macubuntu test suite` (runtime import sweep + full `pytest`). |
+| `CodeQL Advanced` | [49188564642](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49188564642) `success` | PASS | 5 × `Analyze` (actions, c-cpp, javascript-typescript, python, rust). |
+| `Codacy Security Scan` | [49188564669](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49188564669) `success` | PASS | Non-required. |
+| `Baseline Test Suite (Python 3.12 Non-Root)` | [49188564641](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49188564641) `success` | PASS | — |
+
+**What this does and does not mean.** It means the three gates that were red on `main` now
+pass remotely on a branch commit, with real run IDs above. It does **not** mean a release:
+the commit is unmerged, and it says nothing about `RY-03` (§3) or `G4` (§2), neither of
+which CI can close. It is also a *branch* result — `main` itself is still at `1654679` and
+still red until this merges.
+
+#### 1a-i. How it got green, run by run (the failures are the evidence)
+
+| SHA | Required workflows red | What the failure was |
+|---|---|---|
+| `1654679` (`main`) | 3 of 5 | F401 ×3; P4-D5 gate self-contradiction; `pytest` red |
+| `0fdf473` | 3 | lint **green**; then `A5 wal_on_all_connections`, `SecureBoot` blank, `ops-layer` unnamed |
+| `380ed46` | 3 | A5 **fixed**; `SecureBoot` **fixed**; now the lazy-import gate and a fixture PATH bug |
+| `60062d0` | 2 | `Celina CI` **all green**; stage00 named `ModuleNotFoundError: defusedxml` |
+| `9521f91` | 2 | diagnosis moved to the annotation's first line — which is how the cause became visible |
+| `bdfd00d` | **0** | — |
+
+Each row's failure is recorded because a green run with an unexplained history is not
+evidence that anything was fixed.
+
+### 1a-ii. Intermediate state `0fdf473` (kept for the record)
+
+Superseded by `bdfd00d`; retained so the claim "we fixed it" is auditable rather than
+asserted. Every run below is a run of **this** repository on
+`0fdf473f3ce64cbbca15169b23125182a45e2a9c`.
 
 | Workflow | Run | Result | Notes |
 |---|---|---|---|
@@ -75,18 +114,32 @@ at step 7. The `A5` gate was therefore unreachable rather than passing, and the 
 docs in `features/celina/UPDATE-*` that record "18/18 PASS" describe older local runs, not
 any CI run of this repository.
 
-**`ops-layer / Pytest` is not yet diagnosed at test level.** The job emits no annotation of
-its own, and the job log blob host (`*.blob.core.windows.net`) is unreachable from the
-assessment environment, so the failing test name is **NOT VERIFIED**. Locally, the exact CI
-invocation (`PATH` = venv, `PYTHONPATH=features/celina`, minimal `requirements-ci.txt` deps)
-reproduces exactly **one** failure, `test_stage00_gates_pass_with_logged_overrides_and_parity`,
-for the environment-only reason in §5. On the runner that test is expected to pass (Python
-3.12, Ubuntu 24.04). A step-level `::error::` annotation was added to `ops-layer.yml` in this
-branch so the next run names its failing test instead of only reporting `exit code 1`.
+Three further pre-existing defects surfaced only after the earlier ones stopped masking
+them. Each was found the same way — by making CI name its own failure instead of inferring it:
+
+| Item | Reproduced at `1654679`? | Cause | Status |
+|---|---|---|---|
+| Lazy-import gate: 4 violations | **yes** — `rc=1` on a clean worktree | `TIER_A_ALLOWLIST` omitted `importlib`, `logging`, `tempfile`, `urllib` — all stdlib, all genuinely imported. The committed `lazy_import_audit.json` records `total_violations: 4` with paths under `/home/user/rayanos`, i.e. the other repository: **this gate had never passed here.** | **fixed** + 7 tests |
+| `test_stage00_..._gates_verify` fixture PATH | **yes** | The fixture set `PATH='{fake_bin}:/usr/bin:/bin'`, dropping the CI interpreter. Stage 00's parity gate shells out to `python3`, which resolved to `/usr/bin/python3` without project deps → `ModuleNotFoundError: defusedxml`. | **fixed** |
+| `ops-layer` reported only `exit code 1` | n/a (observability) | The job emitted no annotation and the log blob host is egress-blocked here, so the failing test was unknowable. A `::error::` emitter was added to the step. | **fixed** — it then named the row above |
+
+The last one is worth stating plainly: two runs were spent *guessing* at a failure that a
+single annotation made obvious. The green result below is therefore the product of fixing
+diagnosis first, not of retrying until it happened to pass.
+
+### 1c-i. The one thing not independently reproduced
+
+`ModuleNotFoundError: defusedxml` could not be reproduced in this sandbox, because the
+sandbox's `defusedxml` was missing for an unrelated reason (a failed `pip` transaction) and
+the run had to be rebuilt to match CI. On the runner the mechanism is exact: `ci.yml` installs
+`defusedxml==0.7.1`, and `ops-layer` does **not** — so in that job the parity gate genuinely
+could not import it, whichever interpreter `PATH` selected. The fixture fix and the dependency
+gap are separate; the fixture fix is what makes the *test* correct, and the green remote run
+is what shows the job as a whole now passes.
 
 ---
 
-## 2. Gate status — this repository, assessed SHA `1654679` + fix branch
+## 2. Gate status — assessed SHA `1654679` (main) and `bdfd00d` (branch head)
 
 Status vocabulary: **PASS** (evidence observed) · **FAIL** (observed failure) ·
 **NOT RUN** (not executed) · **NOT VERIFIED** (no valid evidence either way).
@@ -94,15 +147,20 @@ Status vocabulary: **PASS** (evidence observed) · **FAIL** (observed failure) �
 
 | Gate | Status | Evidence |
 |---|---|---|
-| **G0 — supply chain** | **FAIL** | Required CI is still red on the fix branch (§1a). Progress: the two gates that failed on `main` **now pass remotely** — `Celina CI / lint` (F401 + step-8/9/10) and `macubuntu Security` step 35 `P4 D5`. `RY-03` remains **NOT VERIFIED** (§3). Protected hashes 6/6 match locally. Root `LICENSE` present. |
-| **G1 — static analysis, types, tests** | **FAIL** on the fix branch; **PASS is not yet established remotely** | Remote: `Celina CI / lint` **PASS**; but `Celina CI / test` and `ops-layer / Pytest` are `failure` (§1a). Two real defects fixed since (§1c); **the next run is required to prove it**, this branch's run does not. |
-| **G2 — adversarial security / red-team** | **PASS (local, offline) only** | `bandit -r celina_pkg -ll` → 0 findings; the 48-test acceptance suite passes locally (§5). **Remote: NOT VERIFIED** — `Celina CI / test` has never completed green on any SHA of this repository. |
-| **G3 — installer abuse / upgrade / rollback (offline dry-run)** | **PASS (remote + local)** | `ops-layer / install / rollback / health layer` **success** on both `1654679` and `0fdf473` (remote), and `./ops/bin/verify_layer.sh` passes locally. |
-| **G4 — live Ubuntu 26.04 VM / 8 GB hardware** | **NOT VERIFIED** | No live VM or hardware run exists, and none can be produced from a CI runner or from this non-Ubuntu sandbox. CI is *not* evidence for G4. |
+| **G0 — supply chain** | **PASS on branch `bdfd00d`; NOT on `main`** | All required workflows `success` on `bdfd00d` (§1a), including `pip-audit`, `gitleaks`, CodeQL and `P4 D5`. `main` is still `1654679` and still red. **Caveat: `RY-03` is `NOT VERIFIED` (§3)** — model pins are not part of this green run, so G0 is *not* fully closed even though CI is. |
+| **G1 — static analysis, types, tests** | **PASS (remote) on `bdfd00d`** | `Celina CI` (lint + test) and `ops-layer` both `success`: ruff, format, bandit, mypy, shellcheck, unit hardening, Groups A+B, P0 regressions, lazy-import gate, runtime import sweep, full `pytest`. |
+| **G2 — adversarial security / red-team** | **PASS (remote + local), offline scope** | The 48-test acceptance suite passed **remotely** for the first time (`Celina CI / test`, run 49188564699), and locally (§5). Scope caveat: this is the offline/adversarial suite, not a penetration test. |
+| **G3 — installer abuse / upgrade / rollback (offline dry-run)** | **PASS (remote + local)** | `ops-layer / install / rollback / health layer` `success` on `bdfd00d` (run 49188564646), and `./ops/bin/verify_layer.sh` passes locally. |
+| **G4 — live Ubuntu 26.04 VM / 8 GB hardware** | **NOT VERIFIED** | No live VM or hardware run exists, and none can be produced from a CI runner or from this non-Ubuntu sandbox. **CI is not evidence for G4**, and no amount of green above changes this. |
 
-**Verdict: `NOT RELEASE-VERIFIED` / `NO-GO`.** G0 and G1 do not have passing evidence on
-any merged SHA, and G4 has no evidence at all. Two of the three gates that were red at
-`1654679` are now observably green **on the branch**, which is progress, not a release.
+**Verdict: `NOT RELEASE-VERIFIED` / `NO-GO`.** The reason has changed, and it matters. It is no
+longer "CI is red" — CI is green on `bdfd00d`, with run IDs. It is now:
+
+1. **`bdfd00d` is unmerged.** The green run is a branch commit; `main` is still `1654679` and
+   still red. G0/G1 are not verified on any merged SHA.
+2. **`RY-03` is `NOT VERIFIED`** (§3) — 32/32 model pins `BLOCKED`, no hashes. CI green does
+   not touch this.
+3. **`G4` is `NOT VERIFIED`** — no live Ubuntu 26.04 / 8 GB hardware run exists.
 
 ---
 
@@ -176,7 +234,26 @@ project targets 3.12), `ruff 0.17.6`, `bandit 1.8.0`, `mypy 1.13.0`, `shellcheck
 | module map | `classify_modules.py --check` | **PASS** — 300 modules, regenerated (inbound 110 → 109) |
 | acceptance suite (G2, offline) | `pytest tests/acceptance/test_agent5_adversarial_verification.py` | **PASS** — 48/48 |
 
-### 5a. The one test this sandbox cannot run
+### 5a. The one test this sandbox cannot run — and the two reasons it failed in CI
+
+`test_stage00_gates_pass_with_logged_overrides_and_parity` shells out to
+`stages/00-preflight.sh`. It failed on CI twice, for two different reasons, neither of
+which was the installer:
+
+1. **`ModuleNotFoundError: defusedxml`** — its `stage_env` fixture set
+   `PATH='{fake_bin}:/usr/bin:/bin'`, dropping the interpreter the workflow had just
+   installed. The parity gate's `python3` resolved to `/usr/bin/python3` with no project
+   dependencies. Fixed in the fixture (§1c).
+2. **`Celina requires Python >= 3.12; found 3.11`** — this sandbox only, and unfixable
+   here: there is no 3.12 interpreter and no way to fetch one (all non-PyPI hosts are
+   egress-blocked; `pbs-installer` → `ConnectError: TLS/SSL connection has been closed`).
+
+After fix 1, the test's *gate* passes locally ("All hard preflight gates passed") and the
+only remaining failure is reason 2. On the 3.12 runner both are absent, and the test is
+`success` in run 49188564656. **That remote result is the evidence; the local inability is
+recorded so nobody re-litigates it.**
+
+### 5a-i. The original note (superseded, kept for audit)
 
 `test_stage00_gates_pass_with_logged_overrides_and_parity` shells out to
 `stages/00-preflight.sh`, which enforces `Python >= 3.12` and correctly reports
@@ -233,15 +310,22 @@ until a run on the pushed SHA shows it.**
 
 ## 7. Recommended next task
 
-1. **Confirm the `ops-layer` failure** on the next pushed SHA. That run now carries
-   `::error::` annotations naming each failing test (added to `ops-layer.yml` in this
-   branch), so the name comes from CI rather than from inference. If it is the
-   Python-3.12-only case, the cause is the test's own host assumption, not the code.
-2. If `Celina CI / test` and `ops-layer / Pytest` are green on that SHA, record the run IDs
-   here and only then consider **G0/G1** passing. **G4 and RY-03 stay `NOT VERIFIED`**
-   regardless — neither can be closed by CI.
-3. Only after G0–G3 carry passing evidence on one merged SHA: RY-03 on a networked host,
-   then G4 on a real Ubuntu 26.04 / 8 GB host. `v0.1.0-rc1` is not tagged before that.
+**CI is done. Three things stand between here and `v0.1.0-rc1`, in this order:**
 
-**Nothing in this document authorises a release.** The verdict is `NO-GO` and the branch
-under assessment is unmerged.
+1. **Merge PR [#12](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/12) and
+   re-check CI on the merge commit.** The green evidence above is for `bdfd00d`, a *branch*
+   commit. Merging changes the SHA, so the run must be confirmed on the merged one before
+   any G0/G1 sentence is written in the past tense. If the merge is a fast-forward, the SHA
+   is unchanged and the existing runs carry over — check, do not assume.
+2. **Close `RY-03`** (§3) on a host with Hugging Face access: `pin_models.py` →
+   `check_pins_file.py` → `MANIFEST` → protected hashes. This is the only remaining part of
+   **G0** and it is not a CI problem; 32/32 pins are `BLOCKED`.
+3. **Run `G4-1`–`G4-8` on a real Ubuntu 26.04 desktop VM or 8 GB host.** Nothing in this
+   repository, and nothing in any runner, can substitute.
+
+Only after all three: tag. Until then the verdict is **`NO-GO`**, and this document does not
+authorise a release.
+
+**What not to do next:** do not re-run the branch's workflows hoping for a different colour
+(nothing is flaky — every failure above had a named cause), and do not treat the Dependabot
+PRs as pending RC1 work; they were explicitly deferred.

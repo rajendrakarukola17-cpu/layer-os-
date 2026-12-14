@@ -3,6 +3,7 @@
 - **Overall Verdict:** **`NOT RELEASE-VERIFIED` — `NO-GO`** for `0.1.0-rc1` and `1.0.0` GA.
 - **Repository:** `rajendrakarukola17-cpu/rayanos-phase1`
 - **Assessed SHA:** `1654679550bbcd963a2cacb41e8fe151204667bd` (`1654679`, `origin/main`)
+- **Fix branch:** `bdfd00d0c9b7f1e5dd4da264c905df0cdd88bb3e`, PR [#12](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/12) — **16/16 required checks green**, unmerged
 - **Review date:** 2026-12-13 (UTC)
 - **Live gate table and evidence:** [`docs/STATUS.md`](STATUS.md)
 
@@ -21,13 +22,13 @@ presented as CI success.
 
 ---
 
-## 1. Gate assessment — verified against remote CI on `1654679`
+## 1. Gate assessment — `1654679` (main, red) vs `bdfd00d` (branch, green)
 
 | Gate | Status | Exact evidence | What is missing |
 |---|---|---|---|
-| **G0 — supply chain, secrets, protected core, `RY-03`** | **FAIL** | Three required workflows red: `Celina CI` [49143095210](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49143095210) `failure`, `macubuntu Security` [49143095284](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49143095284) `failure`, `ops-layer` [49143095174](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49143095174) `failure`. | Green CI on a merged SHA; `RY-03` model pins (`NOT VERIFIED`, §3). |
-| **G1 — static analysis, types, flake-free tests** | **FAIL** | `Celina CI / lint` was red at `1654679` (step 7, 3 × F401) and is **green at `0fdf473`**. But `Celina CI / test` and `ops-layer / Pytest` are red on `0fdf473` (§4). | Green `test` and `Pytest` jobs on the same SHA as a green `lint`. |
-| **G2 — adversarial security / red-team (offline)** | **NOT VERIFIED** | `Celina CI / test` was **skipped** at `1654679` (`needs: lint`), so the acceptance suite has not run remotely on any recent SHA. Locally it passes. | A remote `Celina CI / test` run on a green lint. |
+| **G0 — supply chain, secrets, protected core, `RY-03`** | **FAIL** — **CI part now PASS on `bdfd00d`** | At `1654679`: three required workflows red: `Celina CI` [49143095210](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49143095210) `failure`, `macubuntu Security` [49143095284](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49143095284) `failure`, `ops-layer` [49143095174](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49143095174) `failure`. | **Now green on `bdfd00d`** (§4) **but still needs: a merged SHA, and `RY-03`** (`NOT VERIFIED`, §3 — 32/32 pins `BLOCKED`). CI cannot close `RY-03`. |
+| **G1 — static analysis, types, flake-free tests** | **PASS on `bdfd00d`; FAIL on `main`** | At `1654679`: `Celina CI / lint` red (3 × F401), `test` skipped, `ops-layer / Pytest` red. At `bdfd00d`: `Celina CI` (lint + test) and `ops-layer` both `success` (§4). | Only the merge to `main`. |
+| **G2 — adversarial security / red-team (offline)** | **PASS (remote + local)** | The 48-test acceptance suite ran **remotely and green** for the first time on `bdfd00d` (`Celina CI / test`, run 49188564699); it had been skipped at `1654679` behind the lint failure. | Nothing for the offline scope. This is not a penetration test. |
 | **G3 — installer abuse / upgrade / rollback (offline / dry-run)** | **PASS (offline)** | `ops-layer / install / rollback / health layer` **success** at `1654679`; `./ops/bin/verify_layer.sh` passes locally. | Nothing for the offline scope. Live install stays under G4. |
 | **G4 — live Ubuntu 26.04 VM / 8 GB hardware** | **NOT VERIFIED** | No live VM or hardware run exists. | All of `G4-1`–`G4-8` on a real host. **CI cannot supply this.** |
 
@@ -35,11 +36,15 @@ presented as CI success.
 
 ## 2. Go / No-Go by release track
 
-| Track | Decision | Conditions |
+| Track | Decision | What still blocks it (as of `bdfd00d`) |
 |---|---|---|
-| **`0.x` Ops + Installer** (`--profile macos-only`, Celina actuation disabled) | **NO-GO** | Requires G0 and G1 green on a merged SHA, plus `G4-1`, `G4-2`, `G4-7`, `G4-8` with archived logs. |
-| **`1.0.0` Celina Core** (live actuation / escalation) | **STRICT NO-GO** | Everything in track 1, plus G2 verified remotely, `RY-03` pinned, and all eight G4 steps with RSS/swap evidence. |
+| **`0.x` Ops + Installer** (`--profile macos-only`, Celina actuation disabled) | **NO-GO** | ~~G0/G1 on a merged SHA~~ — CI is now green on `bdfd00d`; **the merge is what remains**. Plus `G4-1`, `G4-2`, `G4-7`, `G4-8` with archived logs: **NOT RUN**. |
+| **`1.0.0` Celina Core** (live actuation / escalation) | **STRICT NO-GO** | Everything in track 1, plus `RY-03` pinned (**32/32 `BLOCKED`** — needs a networked host), and all eight G4 steps with RSS/swap evidence. G2's remote part is now met. |
 | **Experimental** (autonomy / GUI / Tier-B Apple research / `CELINA_ESCALATION`) | **LAB-ONLY, opt-in, no SLA** | Keep `CELINA_ESCALATION=none`, `CELINA_EMBODIED` unset, `observe_only=True`. |
+
+**The honest headline:** the CI work is finished; the release is not. A green branch commit
+closes none of the three things above — merge, `RY-03`, G4 — and two of those three cannot be
+done from a CI runner or from this sandbox at all.
 
 ---
 
@@ -57,7 +62,32 @@ repeatedly against a blocked network.
 
 ---
 
-## 4. Round 2 — pushed, and what the remote CI then showed
+## 4. Round 3 — remote CI is green on `bdfd00d`
+
+Branch head `bdfd00d0c9b7f1e5dd4da264c905df0cdd88bb3e` (PR
+[#12](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/12)): **16 of 16 required
+checks `success`, 0 `failure`**. `GET /commits/bdfd00d/check-runs` is the query; the three
+required workflows are:
+
+| Workflow | Run | Result |
+|---|---|---|
+| `Celina CI` | [49188564699](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49188564699) `success` | lint + security + test |
+| `macubuntu Security, Reliability & Hardware CI` | [49188564656](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49188564656) `success` | incl. P4 D5 and the full suite |
+| `ops-layer` | [49188564646](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49188564646) `success` | both jobs |
+
+`main` is still at `1654679` and still red. **Green on a branch is not green on `main`.**
+
+Three further defects had to be fixed to get there, each exposed only once the one before it
+stopped masking it — a lazy-import allowlist missing four stdlib modules (its committed audit
+file shows `total_violations: 4` with paths from the *other* repository, so it had never
+passed here), a test fixture that dropped the CI interpreter from `PATH`, and an `ops-layer`
+job that reported only `exit code 1` with no annotation. The last one is why two runs were
+spent guessing: a single `::error::` line would have named the cause immediately. Diagnosis
+was fixed before the run went green.
+
+---
+
+## 4a. Round 2 — the intermediate state that exposed those defects
 
 Commit `0fdf473` (branch `arena/c9a7ff43-rayanos-phase1`, PR
 [#12](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/12)) was pushed and CI
@@ -116,8 +146,10 @@ encode this repository; intent preserved. Details: `docs/STATUS.md` §5b.
 
 ## 5. Owner steps to a truthful release
 
-1. Merge the fix branch only after all required workflows are green **on that SHA**; record
-   the run IDs in `docs/STATUS.md` §1.
+1. ~~Get all required workflows green on the branch SHA~~ — **done**: `bdfd00d`, 16/16
+   required checks `success`, run IDs in `docs/STATUS.md` §1a. **Now merge PR #12 and
+   re-confirm the runs on the resulting `main` SHA.** A merge can change the SHA; if it does,
+   the branch's runs are not evidence for the merged commit.
 2. `RY-03` on a networked host per `models/RY03_PINNING_RUNBOOK.md`.
 3. `G4-1`–`G4-8` on a clean Ubuntu 26.04 LTS VM / 8 GB host per
    `docs/VM_HARDWARE_VERIFICATION_CHECKLIST.md`.
