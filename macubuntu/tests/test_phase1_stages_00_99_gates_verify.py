@@ -21,6 +21,7 @@ import hashlib
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -74,11 +75,23 @@ def stage_env(tmp_path):
         stub = fake_bin / name
         stub.write_text(f'#!/bin/sh\necho "{name} $@" >> "$STUB_LOG"\nexit 0\n')
         stub.chmod(0o755)
+    # PATH = stub dir first (so the logging stubs win), then the interpreter
+    # that is actually running this test, then the system paths.
+    #
+    # This used to be `{fake_bin}:/usr/bin:/bin`. That dropped the CI
+    # interpreter from PATH, so stage 00's parity gate -- which runs `python3`
+    # -- resolved to the system /usr/bin/python3 with none of the project's
+    # dependencies installed, and aborted with
+    # "ModuleNotFoundError: No module named 'defusedxml'". The test then failed
+    # for a reason that had nothing to do with the installer, and the failure
+    # was invisible: GitHub truncates assertion messages, and the first line
+    # was the SecureBoot report line.
+    interpreter_dir = str(Path(sys.executable).parent)
     env = {
         **os.environ,
         "HOME": str(home),
         "TARGET_HOME": str(home),
-        "PATH": f"{fake_bin}:/usr/bin:/bin",
+        "PATH": f"{fake_bin}:{interpreter_dir}:/usr/bin:/bin",
         "STUB_LOG": str(stub_log),
     }
     try:
