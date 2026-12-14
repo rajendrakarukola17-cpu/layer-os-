@@ -4,6 +4,7 @@
 - **Repository:** `rajendrakarukola17-cpu/rayanos-phase1`
 - **Assessed SHA:** `1654679550bbcd963a2cacb41e8fe151204667bd` (`1654679`, `origin/main`)
 - **Merged:** PR [#12](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/12) → merge commit `4a675c58e37ec3bdf712833c8332d6164e6b3d5d` (`4a675c5`) at 2026-12-14T03:52:59Z. **CI on that merge commit: 12 `success`, 0 `failure`, 1 `skipped`.**
+- **Latest merged:** PR [#13](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/13) → merge commit `d043036` at 2026-12-14T07:41:57Z. **CI on that merge commit: 12 `success`, 0 `failure`, 1 `skipped`** (`release`, path-filtered). Audit cleanup: one real defect fixed (`apt_install_first` returned 0 on total failure), 46 dead files removed; the other four reported bugs did not reproduce (see `docs/STATUS.md` §1a-0). The verdict below is **unchanged** — this cleanup touched neither `RY-03` nor `G4`.
 - **Review date:** 2026-12-13 (UTC)
 - **Live gate table and evidence:** [`docs/STATUS.md`](STATUS.md)
 
@@ -151,10 +152,11 @@ encode this repository; intent preserved. Details: `docs/STATUS.md` §5b.
 ## 5. Owner steps to a truthful release
 
 1. ~~Get all required workflows green on the branch SHA~~ — **done**: `fd2ba71`, 19/21
-   checks `success` (0 `failure`), run IDs in `docs/STATUS.md` §1a. **Now merge PR #12 and
-   re-confirm the runs on the resulting `main` SHA.** A merge can change the SHA; if it does,
-   the branch's runs are not evidence for the merged commit.
+   checks `success` (0 `failure`), run IDs in `docs/STATUS.md` §1a. ~~Merge PR #12 and
+   re-confirm the runs on the resulting `main` SHA~~ — **done** at `4a675c5`, and again at
+   `d043036` (PR #13): 12 `success`, 0 `failure`, 1 `skipped`.
 2. `RY-03` on a networked host per `models/RY03_PINNING_RUNBOOK.md`.
 3. `G4-1`–`G4-8` on a clean Ubuntu 26.04 LTS VM / 8 GB host per
    `docs/VM_HARDWARE_VERIFICATION_CHECKLIST.md`.
-4. Only then revisit the verdict. Until all three are done, this verdict stays `NO-GO`.
+4. Only then revisit the verdict. Until both remaining steps are done, this verdict stays
+   `NO-GO`.
