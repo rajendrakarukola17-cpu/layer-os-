@@ -2,7 +2,10 @@
 
 - **Overall Verdict:** **`NOT RELEASE-VERIFIED` — `NO-GO`** for `0.1.0-rc1` and `1.0.0` GA.
 - **Repository:** `rajendrakarukola17-cpu/rayanos-phase1`
-- **Assessed SHA:** `1654679550bbcd963a2cacb41e8fe151204667bd` (`1654679`, `origin/main`)
+- **Baseline assessed SHA:** `1654679550bbcd963a2cacb41e8fe151204667bd` (`1654679`) — the SHA the
+  gate table below was originally assessed on. It is **no longer** `origin/main`; `origin/main`
+  has since advanced through `4a675c5` and `d043036`. Gate conclusions were not re-verified on
+  those newer commits beyond the CI evidence recorded here.
 - **Merged:** PR [#12](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/12) → merge commit `4a675c58e37ec3bdf712833c8332d6164e6b3d5d` (`4a675c5`) at 2026-12-14T03:52:59Z. **CI on that merge commit: 12 `success`, 0 `failure`, 1 `skipped`.**
 - **Latest merged:** PR [#13](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/13) → merge commit `d043036` at 2026-12-14T07:41:57Z. **CI on that merge commit: 12 `success`, 0 `failure`, 1 `skipped`** (`release`, path-filtered). Audit cleanup: one real defect fixed (`apt_install_first` returned 0 on total failure), 46 dead files removed; the other four reported bugs did not reproduce (see `docs/STATUS.md` §1a-0). The verdict below is **unchanged** — this cleanup touched neither `RY-03` nor `G4`.
 - **Review date:** 2026-12-13 (UTC)
