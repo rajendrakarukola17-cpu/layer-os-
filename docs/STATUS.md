@@ -376,11 +376,12 @@ until a run on the pushed SHA shows it.**
 
 - `test_phase1_stages_00_99_gates_verify.py` has other cases that pass on 3.11; only the
   gate-parity case is blocked.
-- Workflows are inconsistent about action pinning: `ci.yml` (2), `ops-layer.yml` (4),
-  `codeql.yml` (4) and `codacy.yml` (2) reference actions by **tag** (`@v4`), while
-  `celina-ci.yml` (13), `baseline.yml` (3), `release.yml` (2) and
-  `validate-coderabbit.yml` (2) pin by **SHA**. That is a supply-chain gap, **out of scope
-  for this change and not fixed here**.
+- Workflow actions referenced by all 8 workflow files (`ci.yml`, `ops-layer.yml`,
+  `codeql.yml`, `codacy.yml`, `validate-coderabbit.yml`, `release.yml`, `baseline.yml`,
+  `celina-ci.yml`) were pinned to full commit SHAs on 2026-12-14. `actions/checkout` is
+  uniform at `11d5960a` across all 12 refs; `setup-python` is `ece7cb06` (v6) in
+  `baseline.yml`/`celina-ci.yml` and `a26af69` (v5) elsewhere. Zero live `@vN` tags remain.
+  Review future updates instead of moving the pins without evidence.
 - G4 requires a real Ubuntu 26.04 desktop VM or 8 GB hardware host; nothing in CI or in
   this document substitutes for it.
 
@@ -388,17 +389,23 @@ until a run on the pushed SHA shows it.**
 
 ## 7. Recommended next task
 
-**CI is done. Two things stand between here and `v0.1.0-rc1`, in this order:**
+**CI and the SHA pinning are done (PR #14 merged as `3a97c8d`). The remaining RC1 work is:**
 
-1. **Close `RY-03`** (§3) on a host with Hugging Face access: `pin_models.py` →
-   `check_pins_file.py` → `MANIFEST` → protected hashes. This is the only remaining part of
-   **G0** and it is not a CI problem; 32/32 pins are `BLOCKED`.
-2. **Run `G4-1`–`G4-8` on a real Ubuntu 26.04 desktop VM or 8 GB host.** Nothing in this
-   repository, and nothing in any runner, can substitute.
+1. **Close `RY-03`** (§3) on a host with Hugging Face access:
+   `python3 macubuntu/tools/pin_models.py --out-dir models`, then complete the owner
+   review in `models/RY03_PINNING_RUNBOOK.md`, land the values in `MANIFEST`, and run
+   `python3 macubuntu/tools/check_pins_file.py models/pins.proposed.json` plus the
+   protected-hash check. All 32 entries currently remain `BLOCKED`.
+2. **Run `G4-1`–`G4-8`** on a real Ubuntu 26.04 desktop VM or 8 GB host and archive
+   the logs. Nothing in this repository, and nothing in any runner, can substitute.
+3. **Confirm the `main` branch-protection ruleset is active** with the required checks,
+   using the `rayanos-phase1` repository (not the historical `rayanos` repository).
+4. **Re-query CI on the exact release-candidate SHA** after the changes above. Green on
+   an older commit is not evidence for a new candidate.
 
-Only after all three: tag. Until then the verdict is **`NO-GO`**, and this document does not
-authorise a release.
+Only after every mandatory gate has evidence on the same candidate: tag. Until then the
+verdict is **`NO-GO`**, and this document does not authorise a release.
 
-**What not to do next:** do not re-run the branch's workflows hoping for a different colour
-(nothing is flaky — every failure above had a named cause), and do not treat the Dependabot
-PRs as pending RC1 work; they were explicitly deferred.
+**What not to do next:** do not re-run the old cleanup or re-run workflows hoping for a
+different colour, and do not treat the Dependabot PRs as pending RC1 work; they were
+explicitly deferred.
