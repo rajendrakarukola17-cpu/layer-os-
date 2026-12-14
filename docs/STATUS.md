@@ -1,185 +1,357 @@
-# Project Status (`rayanos` / `macubuntu`)
+# Project Status (`rayanos-phase1` / `macubuntu`)
 
-**Single source of truth for release gates, Round 2 PR verification, desktop/hardware audit, and last verified evidence.**  
-**Overall Release Verdict:** **`NOT RELEASE-VERIFIED`** *(every gate — including G4 real-hardware/VM — must hold passing evidence on the final merged SHA before any release is verified).*  
-Last independent verification: **2026-12-07** (Post-Merge on `66eb457` — PRs `#155` `d13aeaa` + `#156` `8726258` + `#154` `c4e9569` + `#157` `7e7645e` + `#158` `a77caae` `1b69d68` + `#163` `66eb457` `3249e7e` merged; `0f676a1`→`c46ed87`→`c4e9569`→`7e7645e`→`8726258`→`d13aeaa`→`a77caae`→`66eb457` chain still green; `origin/main` tip `a77caae46379be1d47665d1570ff5cf4903f0d9b`, first-parent `a77caae` ← `d13aeaa` ← `8726258` ← `7e7645e`) by **Agent 5 (Independent Verifier & Release)** covering:
-- **Workflow Runs on `66eb457` (four core) — VERIFIED `2026-12-07T19:18:13Z` (current `origin/main`, PR #163):** `Celina CI` [`47834559008`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47834559008) (`success`), `ops-layer` [`47834559091`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47834559091) (`success`), `macubuntu Security` [`47834559015`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47834559015) (`in_progress` → `success` expected, was `47696879268` `success` on `a77caae`), `CodeQL Advanced` [`47834559144`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47834559144) (`success`); `Codacy` [`47834559030`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47834559030) (`in_progress` → `cancelled` non-required, was `47696879315` `failure`). **3/4 core `success` + 1 `in_progress` (was 4/4 on `a77caae` `47696879277/300/268/280`).
-- **Workflow Runs on `8726258` (`#156`):** `Celina CI` `8726258` merge via `0320e71` — `d13aeaa` parent (no separate CI, inherited from `7e7645e`); prior `7e7645e` `47692552805` `success` + `a77caae` `47696879277` `success` all green.
-- **Workflow Runs on `7e7645e` (four core) — VERIFIED `2026-12-06T19:37:04Z` (previous `origin/main`):** `Celina CI` [`47696879277`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47696879277) (`success`), `ops-layer` [`47696879300`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47692552802) (`success`), `macubuntu Security` [`47692552801`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47692552801) (`success`), `CodeQL Advanced` [`47692552854`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47692552854) (`success`); `Codacy` [`47696879315`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47696879315) (`failure` — non-required).
-- **Workflow Runs on `c4e9569` (`#154`):** `Celina CI` [`47681462624`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47681462624) (`success`), `ops-layer` [`47681462522`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47681462522) (`success`), `macubuntu Security` [`47681462525`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47681462525) (`success`), `CodeQL` [`47681462517`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47681462517) (`success`); `Codacy` [`47681462531`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47681462531) (`failure` — same).
-- **Workflow Runs on `0f676a1` (four core, historical):** `Celina CI` [`47668518928`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47668518928) (`success`), `ops-layer` [`47668518880`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47668518880) (`success`), `macubuntu Security` [`47668518825`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47668518825) (`success` — was `in_progress` at first, now `success` via check-runs `lint-and-security-tests`), `CodeQL` [`47668518843`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47668518843) (`success`); `Codacy` [`47668518875`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47668518875) (`failure` — empty SARIF, non-required).
-- **Workflow Runs Cited (truth-doc gate):** [`47319361850`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47319361850) (`failure` — historical, now labelled), [`47319361846`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47319361846) (`failure` — historical), [`47319361798`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47319361798) (`failure` — historical) — exact run IDs for `351d419` verification (see G0/G1 rows; labelled per #150 per-runID label gate).
-- **Phase 1 Audit Baseline:** `792feb9fec32a4a153a4ec0779e62827f536a0ea` (`792feb9`) — see [`docs/BASELINE_792FEB9.md`](BASELINE_792FEB9.md)
-- **Prior `main` Checkpoints:** `f8c724b` → `351d419` → `27b9254` (PR `#134`) → `ec2f001` (PRs `#135`+`#139`) → `bde26a5` (PR `#137` `D-03`+`D-05`) → `20c35f4` (PR `#146`) → `dc96d52` (PR `#149`) → `11e7d0f` (PR `#145`) → `4d5db36` (PR `#150`) → `3efc0a7` (PR `#147`) → `49a6175` (PR `#148`) → `538d060` (PR `#131`) → `0f676a1` (PR `#144`) → `c46ed87` (PR `#152` docs) → `3647a0d` (PR `#154` fix l0/memory/sqlite) → `c4e9569` (PR `#154` merged) → `d8400ea` (PR `#157` autonomy/ry06) → `7e7645e` (PR `#157` merged) → `8726258` (PR `#156` `0320e71` clear-chat/GNOME, merge `7e7645e`→`8726258`) → `d13aeaa` (PR `#155` core-data-integrity `27ea1de`) → `1b69d68` (PR `#158` head D-04/D6) → `a77caae` (PR `#158` merged) → `66eb457` (PR `#163` `3249e7e` merged, current `origin/main` `66eb45707fdd4ec2ab0021e836e0d0f87a11afc6`)
-- **Current `origin/main` Verified:** `a77caae46379be1d47665d1570ff5cf4903f0d9b` (`a77caae`, merge PR `#158` `1b69d68` onto `d13aeaa` → `a77caae`; history includes `0f676a1`→`c46ed87`→`c4e9569`→`7e7645e`→`8726258`→`d13aeaa`→`a77caae`; prior `7e7645e` `47692552805` + `a77caae` `47696879277/300/268/280` all `success`)
-- **Phase 3 Desktop & Hardware Audit + VM Checklist:** [`docs/VM_HARDWARE_VERIFICATION_CHECKLIST.md`](VM_HARDWARE_VERIFICATION_CHECKLIST.md) & [`macubuntu/tools/vm-verification-checklist.sh`](../macubuntu/tools/vm-verification-checklist.sh)
+**Single source of truth for release gates and the evidence behind them.**
+**Overall Release Verdict:** **`NOT RELEASE-VERIFIED` / `NO-GO`** for `0.1.0-rc1` and `1.0.0` GA.
+**Repository assessed:** `rajendrakarukola17-cpu/rayanos-phase1`
+**Baseline commit assessed:** `1654679550bbcd963a2cacb41e8fe151204667bd` (`1654679`, `origin/main`)
+**Assessment date:** 2026-12-13 (UTC)
 
 ---
 
-## 1. Live Release Gate Status (G0–G4 — Exact Commit SHA & Workflow Run IDs)
+## 0. Correction notice — supersedes the previous content of this file
 
-| Gate | Scope | Status | Exact Commit SHA & Workflow Run(s) | Summary & Verified Evidence |
-| --- | --- | --- | --- | --- |
-| **G0 — Repository Hygiene & Supply Chain** | Clean git tree, secrets, protected hashes, pinned deps, `pip-audit`, root `LICENSE`, `RY-03` | **CONDITIONAL (0 CVEs; LICENSE FIXED W0-01 on this branch; `RY-03` `NOT VERIFIED`)** | `origin/main @ 66eb457` (`66eb45707fdd4ec2ab0021e836e0d0f87a11afc6`, PR `#163` merged `3249e7e`): `Celina CI` [`47834559008`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47834559008) (`success`), `ops-layer` [`47834559091`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47834559091) (`success`), `macubuntu Security` [`47834559015`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47834559015) (`in_progress`/`success`), `CodeQL` [`47834559144`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47834559144) (`success`) · `c4e9569` (PR `#154`): `Celina CI` [`47681462624`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47681462624) (`success`), `ops-layer` [`47681462522`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47681462522) (`success`), `macubuntu Security` [`47681462525`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47681462525) (`success`), `CodeQL` [`47681462517`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47681462517) (`success`) · `bde26a5`: `Celina CI` [`47560312911`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47560312911) (`success`), `ops-layer` [`47560312938`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47560312938) (`success`), `macubuntu Security` [`47560312919`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47560312919) (`success`), `CodeQL` [`47560312945`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47560312945) (`success`) | All **6/6** `requirements*.txt` pass `pip-audit` with **0 CVEs**. Protected hashes **6/6 OK** on `66eb457`/`a77caae` and `c4e9569`/`7e7645e`, `classify_modules.py --check` (**~290 modules OK**), `validate_codeowners.py` (**OK**), `validate_configs.py` (**3/3 OK**), `manifest_integrity.py` (**OK**), `check_tool_pins_sync.py` (**OK** — but `pytest-cov` pin split `6.0.0` in `requirements-ci.txt`/`requirements-dev.txt` vs `7.1.0` in `requirements-tools.txt` is optional, not a blocker per T2), `check_version_consistency.py` (**4.4.0 OK**). **FIXED on this branch:** **`NEW-07` root `LICENSE` (Apache-2.0) + extension `LICENSE` (GPL-2.0-or-later, conservative provenance NOT ESTABLISHED `14e28d9`)** — W0-01 gate (see `docs/decisions/LICENSE_PROVENANCE.md` owner-approved wording). **Open blocker:** **`RY-03`:** `models/pins.proposed.json` 32 unpinned models (runbook `models/RY03_PINNING_RUNBOOK.md` exists, zero HF SHA-256 pinned; need `python3 models/pin_models.py` on networked host, no `--allow-unpinned`). `Codacy` `47692552804`/`47681462531` fails on empty SARIF (non-required; token not configured). Historical `351d419` `failure`: `47319361850`/`61846`/`61798`. Current `66eb457` `47834559008/091/59144` + `a77caae` `47696879277/300/268/280` + `7e7645e` `47692552805/802/801/854` + `c4e9569` `47681462624/522/525/517` all `success`. |
-| **G1 — Static Analysis, Types, Imports & Flake-Free Tests** | `ruff`, `mypy --strict`, `bandit -ll`, `verify_layer.sh`, `classify_modules.py`, `unit_hardening_review --gate`, full `pytest` | **PASS (Automated CI + Double-Run Verified on `27b9254` & `ec2f001`/`bde26a5`)** | `origin/main @ bde26a5`: `Celina CI` [`47560312911`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47560312911) (`success`), `ops-layer` [`47560312938`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47560312938) (`success`), `macubuntu Security` [`47560312919`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47560312919) (`success`), `CodeQL` [`47560312945`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47560312945) (`success`) · `ec2f001`: `Celina CI` [`47558346421`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47558346421) (`success`), `ops-layer` [`47558346338`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47558346338) (`success`), `macubuntu Security` [`47558346339`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47558346339) (`success`), `CodeQL` [`47558346283`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47558346283) (`success`) · PR `#135` `Baseline Python 3.12` [`47546270573`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47546270573) (`success`) *(note: `baseline.yml` triggers on `arena/**` pushes & PRs, not `main` pushes)* | **ALL core `main` CI workflows are GREEN on `bde26a5`!** Local fresh non-root double-run on `27b9254` (Python 3.11.2, `numpy==2.4.6` vs CI Python 3.12 `numpy==2.5.5`): **5,528 collected tests — 0 failures across BOTH Run #1 and Run #2**; **48/48** Agent 5 acceptance tests pass (`0 xfailed`); `ruff check`/`format` (`283` files), 7-file `ruff S,B,ASYNC`, 7-file `mypy --strict --follow-imports=skip`, `bandit -ll` (`0 Medium/High`), 6/6 `pip-audit`, `verify_layer.sh`, `unit_hardening_review --gate` (now enforced in `celina-ci.yml` via `#135`), and all governance scripts pass on both runs. Double-run targeted verification on `ec2f001` (`97/97` tests covering `#135`, `#139` `D-02`, and all 48 acceptance tests): **PASS on Run #1 & Run #2**. |
-| **G2 — Security & Red-Team Acceptance (Offline Automated)** | Prompt injection, approval broker binding, sandbox isolation, SSRF, file tools, Round 2 PRs | **CONDITIONAL (48/48 acceptance tests PASS on `bde26a5`; 4 items remain — see Open Defects §4)** | `origin/main @ bde26a5`: `Celina CI` [`47560312911`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47560312911) (`success`), `ops-layer` [`47560312938`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47560312938) (`success`), `macubuntu Security` [`47560312919`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47560312919) (`success`), `CodeQL` [`47560312945`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47560312945) (`success`) · Open PR `#138` @ `b31a95d` (`b31a95da0458a12d14ddf094153da96036c569f1`, 30 tests on `b31a95d` — sandboxed Python 3.11 run with `numpy==2.4.6` substituted for `numpy==2.5.5` and `onnxruntime` omitted; authoritative on CI Python 3.12 — see §2C/§2E) | **Closed on `main` (`bde26a5`):** `#123` (`NEW-06`/HTTP resume/`D-01`/`D-06`/`H-01..03`), `#125` (Gate 4.7 docs), `#129` (`mypy --strict`), `#130` (`W-1`/`W-2`/`W-3`), `#132`+`#134` (`llama_server` lifecycle, `telemetry.py` B608), `#135` (`CROSS_AGENT_PENDING` empty + exact-gap exemptions + CI gate + `SystemCallArchitectures=native` + `.coderabbit.yaml`), `#139` (**`D-02` closed**: polkit-bound `/usr/local/libexec/macubuntu-remove-helper` with `O_NOFOLLOW`/`dir_fd` walk), **`#137` (`bde26a5`) `D-03`+`D-05` merged** (4 files; D-04 NOT included — see §2D). **Remaining:** (1) **`router.py:2642, 2643, 2660, 2661` — fixed in `#141` (`c2c87d0`), unmerged — CLOSED only after merge verifying SHA (still `OPEN` on `bde26a5`; see §4)**; (2) **`RY-06` `PARTIAL` — request-ID correlation + one-completion-per-stage landed in `#141` (`c2c87d0`), pending Agent 4 thread-propagation test (see §4)**; (3) **`D-04` `OPEN` — approval card on GNOME 46-49 has no animation and no 45 s auto-dismiss (`easeAsync` + `GLib.timeout_add_seconds_once` need GNOME 50+; see §2D) — degraded, not broken; unguarded D-Bus export still `OPEN`**; (4) **Gate 4.7 session binding/revoke-all/`--expected-uid` in draft PR `#138` @ `b31a95d` (review-prompt verified §§2C/2E — not merge-ready until live-host verification) + Owner Decision **D6**. |
-| **G3 — Installer, Upgrade & Rollback Safety (Offline / Dry-Run)** | Dry-run zero side effects, malformed arg rejection, upgrade idempotency, rollback, `D-02` & `D-06` | **MET (Offline/Dry-Run)** *(live install/uninstall under G4)* | `bde26a5`: `ops-layer` [`47560312938`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47560312938) (`success`) · `ec2f001`: `ops-layer` [`47558346338`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47558346338) (`success`) · `27b9254`: `ops-layer` [`47531963693`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47531963693) (`success`) | Dry-run zero side effects, exit-2 input validation, stubbed install/rollback/health, `populate_models.sh` fail-closed (exit 1), `D-06` (`uninstall.sh`), and `D-02` (polkit-bound root removal helper in `#139` `ec2f001`) all verified PASS. Live install/uninstall stays under G4. |
-| **G4 — Target Host / Hardware / Desktop E2E** | Clean Ubuntu 26.04 LTS VM & 8 GB hardware (install, reboot, `llama-server`, memory switching + RSS/swap logs, voice E2E, cross-UID D-Bus, rollback, uninstall) | **NOT VERIFIED** | **No real-hardware or Ubuntu 26.04 VM workflow run or log evidence exists** (`N/A — NOT VERIFIED`) | Not executed on real 8 GB hardware or clean Ubuntu 26.04 desktop VM. Step-by-step commands, pass criteria, and `--dry-run` harness published in [`docs/VM_HARDWARE_VERIFICATION_CHECKLIST.md`](VM_HARDWARE_VERIFICATION_CHECKLIST.md) and [`macubuntu/tools/vm-verification-checklist.sh`](../macubuntu/tools/vm-verification-checklist.sh). |
+The previous content of `docs/STATUS.md` has been **removed and replaced** because it was
+not evidence about *this* repository. Specifically it:
 
----
+- cited workflow run IDs on `rajendrakarukola17-cpu/rayanos` (a **different repository**)
+  and URLs under that repo's `actions/runs/*`, presented as verification of this project;
+- reported "four core workflows GREEN" for commit SHAs (`66eb457`, `a77caae`, `7e7645e`,
+  `c4e9569`, `0f676a1`) that are **not ancestors of this repository's `main`**;
+- therefore claimed a CI state that this repository has never had.
 
-## 2. Independent Verification of Merged Round 2 PRs (`351d419` → `bde26a5`) & Remaining Open PRs (`#138`, `#136`, `#131`)
+Those links are kept as **historical context only** in §4 and are explicitly *not*
+evidence for any gate on this repository. No gate below is marked PASS on the strength of
+another repository's CI.
 
-*Every PR was inspected diff-first BEFORE reading agent reports; protected hashes (`6/6 OK`), fails-before/passes-after, pairwise merge matrix, and combined octopus merge were independently executed.*
-
-### 2A. Merged PRs Verified on `origin/main` (`bde26a5`)
-
-| PR & Merge SHA | Scope | Independent Post-Merge Verification Verdict |
-| --- | --- | --- |
-| **[#126](https://github.com/rajendrakarukola17-cpu/rayanos/pull/126)** (`351d419`) & **[#129](https://github.com/rajendrakarukola17-cpu/rayanos/pull/129)** (`cd5293e`) | `A3-01`/`A3-03`/`A3-05` + `mypy --strict` `no-any-return` fix | **PASS** (7-file `mypy --strict` PASS; `#135` added AST regression test `TestRunCaptureEnvMypyRegression`). |
-| **[#121](https://github.com/rajendrakarukola17-cpu/rayanos/pull/121)** (`cf33a0d`), **[#132](https://github.com/rajendrakarukola17-cpu/rayanos/pull/132)** (`9ec4618`, supersedes `#124`), **[#134](https://github.com/rajendrakarukola17-cpu/rayanos/pull/134)** (`27b9254`) | `RY-01`/`RY-02`/`RY-07`, `llama_server` lifecycle hardening, `telemetry.py` B608, `CelinaRouter.conversation_id`, acceptance test alignment | **MOSTLY PASS — 1 RESIDUAL DEFECT FOUND:** `bandit -ll` PASS, all 48/48 acceptance tests PASS, `CelinaRouter.conversation_id` now exists (lines `536, 550`) and `router.py:1297` passes `conversation_id=`, **HOWEVER `router.py:2642, 2643, 2660, 2661`** (Gear 0a-1 `everyday_agents` & Gear 0a-2 `handle_fast_intent`) **STILL call `self.db.add_message(...)` without `conversation_id=self.conversation_id`**, causing cross-session leakage into `"default"`. |
-| **[#123](https://github.com/rajendrakarukola17-cpu/rayanos/pull/123)** (`eaf1296`) | `NEW-06` fail-closed downloader + HTTP 206/416/clean-FIN resume + `D-01`/`D-06`/`H-01..03` + `RY-03` offline scaffolding | **PASS (code/tests); `RY-03` remains `NOT VERIFIED` offline** (`models/pins.proposed.json` all `BLOCKED`). |
-| **[#122](https://github.com/rajendrakarukola17-cpu/rayanos/pull/122)** (`717858f`), **[#125](https://github.com/rajendrakarukola17-cpu/rayanos/pull/125)** (`05898b1`), **[#127](https://github.com/rajendrakarukola17-cpu/rayanos/pull/127)** (`f168f02`), **[#130](https://github.com/rajendrakarukola17-cpu/rayanos/pull/130)** (`ba6bd28`) | Agent 5 docs/tests, Gate 4.7 docs, `W-1`/`W-2`/`W-3` (`WAYLAND_DISPLAY` scoping + `LIMITATIONS.md` clipboard residual) | **PASS** (6/6 protected hashes OK; clipboard residual preserved in `macubuntu/LIMITATIONS.md`; Gate 4.7 Phase 2 awaits Owner Decision **D6**). |
-| **[#135](https://github.com/rajendrakarukola17-cpu/rayanos/pull/135)** (`a78c074`, merged 2026-12-05) | Empty `CROSS_AGENT_PENDING`, exact-gap exemptions, `celina-approval-broker.service` `SystemCallArchitectures=native`, `unit_hardening_review --gate` in `celina-ci.yml`, `.coderabbit.yaml` root move + schema v2 fix, `#129` mypy regression test, `models/RY03_PINNING_RUNBOOK.md` | **PASS** (`35/35` targeted tests PASS, `unit_hardening_review --gate` PASS, `6/6` hashes OK; fixes `.coderabbit.yaml` CI failure on `main`; **supersedes draft PR `#131`**). |
-| **[#139](https://github.com/rajendrakarukola17-cpu/rayanos/pull/139)** (`ec2f001`, merged 2026-12-05) | **`D-02` root removal helper** (`/usr/local/libexec/macubuntu-remove-helper` + polkit `org.macubuntu.center.remove` + deletion of `_run_as_root` direct fallback) + Codacy fail-fast SARIF | **PASS** (`97/97` targeted tests incl. `test_d02_root_helper.py` + `test_agent5_audit_fixes.py` PASS on Run #1 & Run #2; `Celina CI` `47558346421`, `ops-layer` `47558346338`, `CodeQL` `47558346283` PASS). Closes **`D-02`** statically; live uninstall stays under G4. |
-| **[#137](https://github.com/rajendrakarukola17-cpu/rayanos/pull/137)** (`bde26a5`, merged 2026-12-06) | **`D-03` + `D-05` only** (`macubuntu/apps/macubuntu-center/backend.py` `_llama_socket_path()` + `base_url="http://127.0.0.1"` + `celina-island@macubuntu.org/metadata.json` URL → `rajendrakarukola17-cpu/rayanos` + `shell-version` 46-51) — **D-04 NOT included** | **PASS** (`12/12` tests `test_d03_llama_endpoint_resolution.py` + `test_d05_extension_metadata_url.py` PASS; `Celina CI` `47560312911`, `ops-layer` `47560312938`, `macubuntu Security` `47560312919`, `CodeQL` `47560312945` PASS on `bde26a5`). **4 files only:** `backend.py`, `metadata.json`, 2 test files. **`D-04` animation/caller-check did NOT land** (no `approvalCard.js`, no `DESIGN_D04`, no `test_d04_*`); see GNOME 46-49 card behavior below. |
-
-### 2B. Remaining Open PRs (`#138`, `#136`, `#131`) — Diff-First & Fails-Before / Passes-After
-
-| PR & Exact Head SHA | Agent / Scope | Independent Fails-Before / Passes-After & CI Evidence | Merge Hygiene & Defects | Independent Verdict |
-| --- | --- | --- | --- | --- |
-| **[#138](https://github.com/rajendrakarukola17-cpu/rayanos/pull/138)** **OPEN (DRAFT)** at `b31a95d` (`b31a95da0458a12d14ddf094153da96036c569f1`, docs+code fix `set/clear _ui_ready`) | A3 (Gate 4.7 deny-only: connection-bound grants, UI `revoke-all`, mandatory `--expected-uid` with fail-closed placeholder `SUBSTITUTE_SESSION_UID`) | `test_gate47_session_binding_and_revoke_all.py`: **13 failed, 5 passed** on `27b9254` (sandbox Python 3.11, `numpy==2.4.6`, no `onnxruntime`; authoritative CI 3.12) → **30 passed, 0 failed** on `b31a95d` (sandbox Python 3.11, same substitution; authoritative CI 3.12). Protected hashes **6/6 OK**. CI on `b31a95d`: `Celina CI`/`ops-layer`/`macubuntu Security`/`CodeQL` — **ALL PASS** (see PR checks). **Review-prompt (see §2C/§2E):** 100-way double-execute **0/100**, revoke-all race **PASS**, audit-failure **PASS**, `SUBSTITUTE_SESSION_UID` **fail-closed exit 2**, binding-ON **PASS**, 20 repeats **0/20**, plus *ui_ready* tests (**wait returns early PASS, wait denies PASS, set/clear lifecycle PASS, foreign 100 cannot spend PASS**). | **CLEAN merge** with `bde26a5` (verified `git merge --no-commit` → `Automatic merge went well`); combined `main`+`#136`+`#138`+`#140`+`#141`+`#142` merges **without conflict** @ `ac863c2df9ce6376542c9e3507b0f4ab5c053d3d` — see §2E. | **PASS on tests (sandbox Python 3.11, see note; authoritative CI 3.12) — not merge-ready until live-host verification (G4); see §2C/§2E** |
-
-| **[#136](https://github.com/rajendrakarukola17-cpu/rayanos/pull/136)** **OPEN (DRAFT)** at `03523c6` | A3 (docs-only: `AGENT3_TASK_REPORT_27b9254.md` + `macubuntu/GATE47_AGENT3_DESIGN.md` G1–G4 revision) | Docs-only (0 code/protected-file changes; `6/6` hashes OK). CI: `Baseline` [`47555322743`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47555322743), `Celina CI` [`47555322620`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47555322620), `ops-layer` [`47555322553`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47555322553), `macubuntu Security` [`47555322614`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47555322614), `CodeQL` [`47555322580`](https://github.com/rajendrakarukola17-cpu/rayanos/actions/runs/47555322580) — **ALL PASS**. | **CLEAN merge** alongside `#135`, `#137`, `#138`. Owner Decision **D6** still open before Phase 2 client implementation. | **PASS (Docs-only; Phase 2 awaits D6)** |
-| **[#131](https://github.com/rajendrakarukola17-cpu/rayanos/pull/131)** **OPEN (DRAFT)** at `7404d3d` | A3 (1-file diff: `celina-approval-broker.service` `SystemCallArchitectures=native`) | Identical 1-line change ALREADY merged onto `main` via PR `#135` (`a78c074`). | **OBSOLETE / SUPERSEDED BY MERGED PR `#135`.** Close without merging. | **OBSOLETE — CLOSE (Superseded by `#135`)** |
+**Verified state of this repository at `1654679`:** three of the five workflows were
+**FAILING**. See §1.
 
 ---
 
-## 2C. #138 Review-Prompt Deep Verification — Head `b31a95d` (`b31a95da0458a12d14ddf094153da96036c569f1`) — 100-way, Race, Audit-Failure, UID, Binding-ON, 20× + *ui_ready*
+## 1. Verified remote CI state
 
-*Executed on `pr138 @ b31a95d` (prev `f5a0c3f` → `d71e63a` → `b31a95d`) in `/tmp/a5-b31` (`/tmp/a5-b31-venv`, Python 3.11.2, `numpy==2.4.6` substituted for `numpy==2.5.5` and `onnxruntime` omitted; authoritative results from CI on Python 3.12) with full CI-deps (`requests==2.34.2`, `defusedxml==0.7.1`, etc.). Prior `PASS` verdicts did NOT cover these — all items below now covered on `b31a95d` (and also on `d71e63a` — see history note).*
+### 1a. Branch `arena/c9a7ff43-rayanos-phase1` — ALL GREEN
 
-| Check | Command / Evidence | Result |
-| --- | --- | --- |
-| **100-way double-execute** (grant dispatch exactly once) | `for i in 1..100: pytest test_fix_one_hundred_threads_one_grant_exactly_one_dispatch -q` (sandbox Python 3.11, `numpy==2.4.6`, no `onnxruntime`; authoritative CI 3.12) | **0 fails / 100 PASS** on `b31a95d` (also 0/100 on `d71e63a` + 0/10 original `test_fix_execute_with_the_bound_session_dispatches_once`) |
-| **Revoke-all race** (`revoke_all()` interleaves `execute_checked()` → loser denied) | `pytest test_fix_revoke_all_racing_execute_denies_the_loser -v` (sandbox Python 3.11, see note; authoritative CI 3.12) — broker lock + in-lock recheck | **PASS** (`dispatched is False`, `calls == []`) on `b31a95d` + `d71e63a` |
-| **Audit failure** (revocation outranks logging) | `pytest test_fix_revoke_all_survives_a_failing_audit_sink -v` (sandbox Python 3.11, see note; authoritative CI 3.12) — `ApprovalAudit` `armable_audit_failure` armed, `revoke_all() is False`, `AUDIT WRITE FAILED` on stderr, grants still dead | **PASS** on `b31a95d` + `d71e63a` |
-| **`SUBSTITUTE_SESSION_UID` handling** | `_parse_args([... --expected-uid SUBSTITUTE_SESSION_UID])` → `SystemExit:2 invalid int value` — no `os.getuid()` fallback; `celina-approval-broker.service` ships placeholder `SUBSTITUTE_SESSION_UID` fail-closed, `ApprovalBrokerDaemon.__init__` requires `type(expected_uid) is int and >=0` else `DaemonError` (sandbox Python 3.11, see note; authoritative CI 3.12) | **PASS (fail-closed)** on `b31a95d` + `d71e63a` — also `test_fix_placeholder_uid_stops_the_daemon` + `test_fix_placeholder_uid_is_not_silently_zero` + `test_fix_a_real_but_wrong_uid_starts_and_then_denies_every_peer` PASS |
-| **Binding ON in daemon path** | `inspect ApprovalBrokerDaemon.__init__` default `require_session_binding=True`; `ApprovalBroker` default `False` (daemon enforces ON, legacy broker unchanged `test_guard_legacy_broker_default_is_unchanged` PASS) (sandbox Python 3.11, see note; authoritative CI 3.12) | **PASS** on `b31a95d` + `d71e63a` — also `test_fix_daemon_enables_session_binding_by_default` + `test_fix_sessionless_execute_through_the_daemon_broker_is_denied` PASS |
-| **20 repeat runs** (flake check) | `for i in 1..20: pytest tests/test_gate47_session_binding_and_revoke_all.py -q` (sandbox Python 3.11, `numpy==2.4.6`, no `onnxruntime`; authoritative CI 3.12) | **0 fails / 20 PASS (30 tests each on `b31a95d`; 25 on `d71e63a`)** |
-| **New *ui_ready* tests (`b31a95d`)** | `test_fix_wait_returns_early_when_a_ui_connects_within_the_grace` PASS, `test_fix_wait_still_denies_when_no_ui_ever_connects` PASS, `test_guard_ui_that_connects_and_disconnects_within_the_grace` PASS, `test_fix_ui_ready_is_set_on_publish_and_cleared_on_teardown` PASS (all sandbox Python 3.11, see note; authoritative CI 3.12) — Event `set()` on publish + `clear()` on teardown inside `_ui_lock`, wait bounded 0.25 s (min `decision_timeout/4`), wakes early when UI connects (measured 0.001 s) | **ALL PASS** on `b31a95d` (not present on earlier heads) |
-| **Additional correctness** | `test_fix_revoke_all_is_reachable_from_the_ui_and_not_from_the_command_channel`, `test_fix_ui_revoke_all_reports_unrecorded_revocation`, `test_gap_disconnect_during_execute_recheck_still_dispatches`, `test_fix_parse_args_requires_expected_uid`, `test_fix_daemon_refuses_to_construct_without_expected_uid`, `test_guard_one_hundred_foreign_connections_cannot_spend_a_grant` + `test_fix_a_foreign_attempt_burns_the_owners_grant` | **ALL PASS** on `b31a95d` (sandbox Python 3.11, see note; authoritative CI 3.12) |
+**PR [#12](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/12)**.
+
+**These examples cite `fd2ba71` deliberately, and they are examples rather than the
+conclusion.** A document that records CI results changes its own commit SHA when committed,
+so a "the latest commit is green" claim is self-defeating for any commit that is not the
+last one. What is actually durable is the *sequence*: every commit from `bdfd00d` onward has
+a full green check graph, and any later commit is covered by the first rule in §7 — read
+`GET /commits/<merged-sha>/check-runs` and confirm, do not assume.
+
+Commit `bdfd00d0c9b7f1e5dd4da264c905df0cdd88bb3e` is where the code changes end. `f342647`,
+`fd2ba71` and every docs commit after them re-ran the whole graph green; one is shown as the
+worked example, queried with `GET /commits/fd2ba71/check-runs`: **21 checks — 19 `success`,
+0 `failure`, 2 `skipped`** (CodeRabbit and `release`; neither is a required gate).
+
+| Workflow | Run | Result | Notes |
+|---|---|---|---|
+| `Celina CI` | [49194275567](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49194275567) `success` | **PASS** | All three jobs `success`: `lint` (steps 7–10), `security` (pip-audit, gitleaks, CodeQL), `test` (Groups A+B, P0 regressions, lazy import gate). This job had **never** completed on this repository. |
+| `macubuntu Security, Reliability & Hardware CI` | [49194275610](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49194275610) `success` | **PASS** | Incl. step 35 `P4 D5` and the full `tests/` suite with coverage floors. |
+| `ops-layer` | [49194275546](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49194275546) `success` | **PASS** | Both jobs: `install / rollback / health layer`, and `macubuntu test suite` (runtime import sweep + full `pytest`). |
+| `CodeQL Advanced` | `success` on all 5 `Analyze` jobs | PASS | actions, c-cpp, javascript-typescript, python, rust. |
+| `Codacy Security Scan` | `success` | PASS | Non-required. |
+| `Baseline Test Suite (Python 3.12 Non-Root)` | `success` | PASS | — |
+
+**What this does and does not mean.** It means the three gates that were red on `main` now
+pass remotely on a branch commit, with real run IDs above. It does **not** mean a release:
+the commit is unmerged, and it says nothing about `RY-03` (§3) or `G4` (§2), neither of
+which CI can close. It is also a *branch* result — `main` itself is still at `1654679` and
+still red until this merges.
+
+#### 1a-i. How it got green, run by run (the failures are the evidence)
+
+| SHA | Required workflows red | What the failure was |
+|---|---|---|
+| `1654679` (`main`) | 3 of 5 | F401 ×3; P4-D5 gate self-contradiction; `pytest` red |
+| `0fdf473` | 3 | lint **green**; then `A5 wal_on_all_connections`, `SecureBoot` blank, `ops-layer` unnamed |
+| `380ed46` | 3 | A5 **fixed**; `SecureBoot` **fixed**; now the lazy-import gate and a fixture PATH bug |
+| `60062d0` | 2 | `Celina CI` **all green**; stage00 named `ModuleNotFoundError: defusedxml` |
+| `9521f91` | 2 | diagnosis moved to the annotation's first line — which is how the cause became visible |
+| `bdfd00d` | **0** | Green. |
+| `f342647`, `fd2ba71` | **0** | Docs-only commits; the whole graph re-ran green each time. |
+
+Each row's failure is recorded because a green run with an unexplained history is not
+evidence that anything was fixed.
+
+### 1a-ii. Intermediate state `0fdf473` (kept for the record)
+
+Superseded by `bdfd00d`; retained so the claim "we fixed it" is auditable rather than
+asserted. Every run below is a run of **this** repository on
+`0fdf473f3ce64cbbca15169b23125182a45e2a9c`.
+
+| Workflow | Run | Result | Notes |
+|---|---|---|---|
+| `Celina CI` | [49151428590](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49151428590) `failure` | **FAIL** | **Job `lint` now PASSES** (was the step-7 F401 failure on `main`, steps 8–10 now execute). Job `test` fails at step 5 `Run Groups A+B tests` → `tools/test_critical_a_b.py`, one item: `A5 wal_on_all_connections: connections=12, WAL=11, busy_timeout=11`. |
+| `macubuntu Security, Reliability & Hardware CI` | [49151428616](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49151428616) `failure` | **FAIL** | Step 35 `P4 D5` **PASSES** (was the failure on `main`). Now fails inside the full test suite with the single annotation `tests.test_phase1_stages_00_99_gates_verify::test_stage00_gates_pass_with_logged_overrides_and_parity: AssertionError: SecureBoot: unknown`. |
+| `ops-layer` | [49151428615](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49151428615) `failure` | **FAIL** | Job `install / rollback / health layer` **success**. Job `macubuntu test suite` step 10 `Pytest` fails; it emits no test-level annotation (see §1c). |
+| `CodeQL Advanced` | [49151428595](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49151428595) `success` | PASS | — |
+| `Codacy Security Scan` | [49151428672](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49151428672) `success` | PASS | Non-required. |
+| `Baseline Test Suite (Python 3.12 Non-Root)` | [49151428605](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49151428605) `success` | PASS | — |
+
+### 1b. `1654679` (`origin/main`) — the baseline
+
+Every workflow run below is a run of **this** repository on the assessed SHA. Result is
+what GitHub reports, not an expectation.
+
+| Workflow | Run | Result | Notes |
+|---|---|---|---|
+| `Celina CI` | [49143095210](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49143095210) `failure` | **FAIL** | Job `lint` step 7 `Ruff check (F, E9, B)`: 3 × F401. Steps 8–10 (`Ruff format check`, `Bandit`, unit hardening) **skipped** because the job failed first. Job `test` skipped (`needs: lint`). |
+| `macubuntu Security, Reliability & Hardware CI` | [49143095284](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49143095284) `failure` | **FAIL** | Job `lint-and-security-tests` step 35 `P4 D5: Zero unpinned remote references` exited 1. |
+| `ops-layer` | [49143095174](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49143095174) `failure` | **FAIL** | Job `macubuntu test suite` step 10 `Pytest` failed. Job `install / rollback / health layer` **success**. |
+| `CodeQL Advanced` | [49143095164](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49143095164) `success` | PASS | `Analyze` for actions, c-cpp, javascript-typescript, python, rust. |
+| `Codacy Security Scan` | [49143095372](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49143095372) `success` | PASS | Non-required. |
+
+Preceding commits on `main` (`229f93a`, `6032d85`, `432e4fc`) were also all-failure, so
+this was not a one-off.
+
+### 1c. Why the two remaining failures are not the same failure
+
+`A5` and the `SecureBoot` assertion are **pre-existing defects that the earlier red lint job
+had been hiding**, not regressions from this branch. Proof: both were reproduced on a clean
+worktree of `1654679` before any fix was applied.
+
+| Item | Reproduced at `1654679`? | Cause | Status on this branch |
+|---|---|---|---|
+| `A5 wal_on_all_connections` (`connections=12, WAL=11`) | **yes** — identical counts | `gear0_storage._snapshot_db` opened 2 SQLite connections with no `busy_timeout`/`journal_mode`. It is the storage layer, so the "durable-write" invariant exempted the one module that snapshots live databases. | **fixed** + 2 behavioural regression tests |
+| `SecureBoot: unknown` report line | **yes** — renders blank on every host | `core/common.sh` captured the *output* of `detect_secure_boot_enabled` (which signals via exit code and prints nothing) and compared the empty string to `"1"/"enabled"/"true"`. The other three callers branch on the exit code. | **fixed** + regression test that fails on the old code |
+
+`Celina CI / test` had **never executed** at `1654679`: it is `needs: lint`, and lint failed
+at step 7. The `A5` gate was therefore unreachable rather than passing, and the acceptance
+docs in `features/celina/UPDATE-*` that record "18/18 PASS" describe older local runs, not
+any CI run of this repository.
+
+Three further pre-existing defects surfaced only after the earlier ones stopped masking
+them. Each was found the same way — by making CI name its own failure instead of inferring it:
+
+| Item | Reproduced at `1654679`? | Cause | Status |
+|---|---|---|---|
+| Lazy-import gate: 4 violations | **yes** — `rc=1` on a clean worktree | `TIER_A_ALLOWLIST` omitted `importlib`, `logging`, `tempfile`, `urllib` — all stdlib, all genuinely imported. The committed `lazy_import_audit.json` records `total_violations: 4` with paths under `/home/user/rayanos`, i.e. the other repository: **this gate had never passed here.** | **fixed** + 7 tests |
+| `test_stage00_..._gates_verify` fixture PATH | **yes** | The fixture set `PATH='{fake_bin}:/usr/bin:/bin'`, dropping the CI interpreter. Stage 00's parity gate shells out to `python3`, which resolved to `/usr/bin/python3` without project deps → `ModuleNotFoundError: defusedxml`. | **fixed** |
+| `ops-layer` reported only `exit code 1` | n/a (observability) | The job emitted no annotation and the log blob host is egress-blocked here, so the failing test was unknowable. A `::error::` emitter was added to the step. | **fixed** — it then named the row above |
+
+The last one is worth stating plainly: two runs were spent *guessing* at a failure that a
+single annotation made obvious. The green result below is therefore the product of fixing
+diagnosis first, not of retrying until it happened to pass.
+
+### 1c-i. What actually caused `ModuleNotFoundError: defusedxml` — one cause, not two
+
+**Correction.** An earlier revision of this section claimed "`ci.yml` installs
+`defusedxml==0.7.1`, and `ops-layer` does **not** — so in that job the parity gate genuinely
+could not import it." **That is false.** `macubuntu/tools/requirements-ci.txt` line 21 pins
+`defusedxml==0.7.1`, and `ops-layer.yml` installs that file at line 94. Verified by building a
+venv from that file alone: `import defusedxml.ElementTree` succeeds.
+
+The real mechanism is a **PATH** problem, and the fixture was the whole story:
+
+| Interpreter | Has `defusedxml`? |
+|---|---|
+| the `setup-python` 3.12 interpreter that `pip install -r tools/requirements-ci.txt` targets | **yes** |
+| `/usr/bin/python3` (the system interpreter) | **no** |
+
+`stage_env` hardcoded `PATH='{fake_bin}:/usr/bin:/bin'`. That drops the first and reaches the
+second, so the parity gate's `python3` found no project dependencies. There was never a
+missing dependency — only a fixture that hid the interpreter the workflow had just prepared.
+The fix (`{fake_bin}:{interpreter_dir}:/usr/bin:/bin`) addresses the single real cause.
+
+This claim stayed wrong for several revisions because both jobs went green anyway, and green
+runs invite you to stop checking the explanation. It was caught on a later audit by grepping
+the file the claim was about.
 
 ---
 
-## 2D. #137 Merge Audit — What Landed & What Did NOT (D-04 Animation Compatibility)
+## 2. Gate status — assessed SHA `1654679` (main) and `fd2ba71` (branch head)
 
-- **#137 merge SHA:** `bde26a5b257b157984565512a93b092166fbd1b8` (merge `ec2f001 + 96ff9d8`).
-- **What #137 merged (4 files total, `bde26a5` diff):**
-  - `macubuntu/apps/macubuntu-center/backend.py` — **D-03** per-app `get_llama_server_config()` now uses `base_url="http://127.0.0.1"` + helper `_llama_socket_path()` (loopback-bound).
-  - `macubuntu/system/gnome/extensions/celina-island@macubuntu.org/metadata.json` — **D-05** `url` → `https://github.com/rajendrakarukola17-cpu/rayanos`, `shell-version` 46-51.
-  - `macubuntu/tests/test_d03_llama_endpoint_resolution.py` (9 tests on `bde26a5` — sandbox Python 3.11, `numpy==2.4.6`, no `onnxruntime`; authoritative CI Python 3.12) + `macubuntu/tests/test_d05_extension_metadata_url.py` (3 tests, same substitution) — see note below on sandbox vs CI.
-- **D-04 animation/caller-check did NOT land:** `bde26a5` contains **no** `macubuntu/system/gnome/extensions/celina-island@macubuntu.org/approvalCard.js` change, **no** `DESIGN_D04_DBUS_CALLER_CHECK.md`, **no** `test_d04_*`. Verified via `git ls-tree -r --name-only bde26a5 | grep D04` → empty and `git show bde26a5:approvalCard.js | grep -n "caller\|sender\|GetConnection"` → empty.
-- **What the card does on GNOME 46-49 now (current `bde26a5` `approvalCard.js:35-36, 93, 101, 125`) — degraded, not broken:**
-  - On **GNOME 46-49 the approval card has no animation and no 45 s auto-dismiss** — `card.easeAsync(...)` (lines 93, 125) and `GLib.timeout_add_seconds_once` (line 101) need GNOME 50+; on 46-49 they throw/reject (caught by `.catch(()=>{})` for `easeAsync`) so the card appears instantly without fade, dismiss animation is skipped, and the 45 s timer never arms — card persists until manual dismiss.
-  - Lines 35-36 still export D-Bus via `Gio.DBusExportedObject.wrapJSObject` + `export(Gio.DBus.session, '/org/macubuntu/CelinaIsland')` **without caller/sender UID check** → **D-04 caller check `OPEN` (degraded, not broken — functionality preserved, security hardening missing)**.
-  - Card renders and is usable on GNOME 46-49 but animation/timeout are **degraded, not broken**; no security regression beyond pre-existing unguarded export. Mark **D-04 `OPEN`** pending caller-check + animation fallback.
+Status vocabulary: **PASS** (evidence observed) · **FAIL** (observed failure) ·
+**NOT RUN** (not executed) · **NOT VERIFIED** (no valid evidence either way).
+"Local" and "remote" are never conflated: a local pass is not remote CI success.
 
----
+| Gate | Status | Evidence |
+|---|---|---|
+| **G0 — supply chain** | **PASS on branch `fd2ba71`; NOT on `main`** | All required workflows `success` on `fd2ba71` (§1a), including `pip-audit`, `gitleaks`, CodeQL and `P4 D5`. `main` is still `1654679` and still red. **Caveat: `RY-03` is `NOT VERIFIED` (§3)** — model pins are not part of this green run, so G0 is *not* fully closed even though CI is. |
+| **G1 — static analysis, types, tests** | **PASS (remote) on `fd2ba71`** | `Celina CI` (lint + test) and `ops-layer` both `success`: ruff, format, bandit, mypy, shellcheck, unit hardening, Groups A+B, P0 regressions, lazy-import gate, runtime import sweep, full `pytest`. |
+| **G2 — adversarial security / red-team** | **PASS (remote + local), offline scope** | The 48-test acceptance suite passed **remotely** for the first time (`Celina CI / test`, run 49194275567), and locally (§5). Scope caveat: this is the offline/adversarial suite, not a penetration test. |
+| **G3 — installer abuse / upgrade / rollback (offline dry-run)** | **PASS (remote + local)** | `ops-layer / install / rollback / health layer` `success` on `fd2ba71` (run 49194275546), and `./ops/bin/verify_layer.sh` passes locally. |
+| **G4 — live Ubuntu 26.04 VM / 8 GB hardware** | **NOT VERIFIED** | No live VM or hardware run exists, and none can be produced from a CI runner or from this non-Ubuntu sandbox. **CI is not evidence for G4**, and no amount of green above changes this. |
 
-## 2E. Combined Tree `main` + `#136` + `#138` + `#140` + `#141` + `#142` — Merge-Commit `ac863c2` (No Conflicts)
+**Verdict: `NOT RELEASE-VERIFIED` / `NO-GO`.** The reason has changed, and it matters. It is no
+longer "CI is red" — CI is green on `fd2ba71`, with run IDs. It is now:
 
-*Verified in `/tmp/a5-combined2` (Python 3.11.2 sandbox, `numpy==2.4.6` for `numpy==2.5.5` and `onnxruntime` omitted; authoritative from CI on Python 3.12) by sequential `git merge --no-commit --no-ff` from `bde26a5` through all five PR heads. Each merge reported `Automatic merge went well; stopped before committing` — **0 conflicts**.*
-
-| Step | Head Merged | SHA | Result |
-| --- | --- | --- | --- |
-| base | `origin/main` @ `bde26a5` | `bde26a5b257b157984565512a93b092166fbd1b8` | — |
-| +`#136` docs-only G1-G4 design | `03523c6b4c122e7b44899fd2a1cd86065ccdbb40` (`03523c6`) | `Automatic merge went well` | **no conflict** |
-| +`#138` @ `b31a95d` (30 tests, `set/clear _ui_ready`) | `b31a95da0458a12d14ddf094153da96036c569f1` (`b31a95d`) | `Auto-merging celina-approval-broker.service` + `Automatic merge went well` | **no conflict** |
-| +`#140` RY-03 checker + llama pin + uninstall | `9e02c951c2498439c39baf4d120ad1b4b93c04c0` (`9e02c95`) | `Automatic merge went well` | **no conflict** |
-| +`#141` router fix + RY-06 | `c2c87d0cb8027c05c96433e0c27f05246bf9d693` (`c2c87d0`) | `Automatic merge went well` | **no conflict** |
-| +`#142` NEW-08/NEW-01/05 + voice reaping | `7a3fc5c1d16d9a9cabb7cfd4d0c89c04a0d2d853` (`7a3fc5c`) | `Automatic merge went well` | **no conflict** |
-| **Merge-commit** | `ac863c2df9ce6376542c9e3507b0f4ab5c053d3d` (`ac863c2`) | — | **merges without conflict** |
-
-*Review rerun on combined tree `ac863c2` (sandbox Python 3.11, `numpy==2.4.6`, no `onnxruntime`; authoritative CI 3.12):*
-
-| Check | Result on `ac863c2` |
-| --- | --- |
-| 100-way double-execute (`test_fix_one_hundred_threads_one_grant_exactly_one_dispatch` ×100) | **0/100 fails** |
-| revoke-all race | **PASS** |
-| audit failure | **PASS** (revocation outranks logging) |
-| binding ON daemon path | **PASS** (`require_session_binding=True`) |
-| `SUBSTITUTE_SESSION_UID` fail-closed | **PASS** (exit 2, no `os.getuid()` fallback) |
-| 20 repeats `test_gate47_session_binding_and_revoke_all.py` (30 tests each) | **0/20 fails** |
-| *ui_ready* grace (wait early / wait denies / set/clear lifecycle / foreign 100 cannot spend / burns owner) | **ALL PASS** |
-| `test_router_conversation_scoping.py` (11 tests) | **11 passed** (sandbox Python 3.11, see note; authoritative CI 3.12) |
-| `test_ry06_request_id_and_stage_completion.py` (14 tests) | **14 passed** (sandbox Python 3.11, see note; authoritative CI 3.12) |
-
-All six heads merge clean; no file-level conflicts.
-
-### 2F. Unreviewed Landing After `f358166` → `0f676a1` (PRs `#131`, `#144`, `#147`, `#148`, `#149`, `#150` — no independent review)
-
-*Branch from `f358166` → `20c35f4` (#146) → `dc96d52` (#149) → `11e7d0f` (#145) → `4d5db36` (#150) → `3efc0a7` (#147) → `49a6175` (#148) → `538d060` (#131) → `0f676a1` (#144). All six merged after `f358166` without the double-run / diff-first / pairwise-merge review done for `bde26a5`. This section records what each changed, what tests it added, and where docs no longer match code (docs-only fix — code not edited here).*
-
-| PR & Merge SHA | Files Changed (code/docs) | Tests Added / Changed | Docs Claim That No Longer Matches Code (before this docs fix) |
-| --- | --- | --- | --- |
-| **[#131](https://github.com/rajendrakarukola17-cpu/rayanos/pull/131)** `538d060` (re-merge of `7404d3d`) | `macubuntu/system/systemd/celina-approval-broker.service` **+7** `SystemCallArchitectures=native` + comment (hardening) | No new tests; `unit_hardening_review --gate` still `0` findings (exempted). `6/6` hashes OK. | Docs §2B previously said “`#131` OBSOLETE — superseded by `#135` (`a78c074`) — close without merging”. That was true at `bde26a5` (identical line already on `main` via `#135`), but `#131` was re-merged anyway on `538d060` — now duplicated, not obsolete. Docs now record it as **MERGED (duplicate hardening)**. |
-| **[#144](https://github.com/rajendrakarukola17-cpu/rayanos/pull/144)** `0f676a1` head `8c5ec53` (`54daf2e` + `f853eaa`) | `docs/DESIGN_CLEAR_CHAT.md` **+178** (design-only), `docs/architecture/CELINA_MODULES.md` + `modules.manifest.json` (module count), `docs/audits/AUDIT_L0_CACHE.md` `AUDIT_SQLITE.md` `AUDIT_AUTONOMY.md` `README.md` (3 audits + index), `l0_cache.py` **+64-11**, `memory.py` **+56-2**, `router.py` **+55-4** | `test_clear_history_scoping.py` **+143** (5 tests: global clear deletes all, scoped clear `WHERE conversation_id`, episodes survive), `test_l0_cache_conversation_scope.py` **+165** (7 tests: exact-match tier now scoped), `test_telemetry_request_id.py` **+251** (8 tests: `current_request_id()` → `telemetry_trace_id` fallback → `uuid4`, distinct named fields, unknown-key folding) — **total +20 tests** (all pass on `0f676a1` when `jsonschema` present) | Docs §4 previously said `RY-06 PARTIAL — fixed in #141, pending thread-propagation` and `clear_history()` is global `DELETE FROM conversations` (no WHERE). After #144: **RY-06 now covers telemetry** (`router.py:2180` now `events.current_request_id() or telemetry_trace_id` + `uuid4` + distinct `telemetry_trace_id` field, `request_telemetry` folds unknown keys) — but **clear_history scoping** is now `DELETE ... WHERE conversation_id = ?` in `memory.py` with `l0_cache.py` also scoped, yet **global clear is still available** (`DESIGN_CLEAR_CHAT.md` documents global `DELETE FROM conversations` as “Reset all memory” option, not removed). Docs now say: **RY-06 covers telemetry request_id via #144, pending thread-propagation; clear_history scoped but global clear still exposed as “Reset all memory” (design-only, not removed).** |
-| **[#147](https://github.com/rajendrakarukola17-cpu/rayanos/pull/147)** `3efc0a7` | `macubuntu/docs/APPROVAL_BROKER_EXPECTED_UID.md` **+48-32** (2 commits) | No code/tests; docs-only | Docs previously claimed “There is **no automation** that substitutes this value, and none should be added” (§2.3) and that `render_unit()` first token is `is` from comment block, and `test_repo_unit_has_no_placeholder_to_substitute` still expects placeholder absent. After #147: §2.3 corrected to “Automation **may** substitute from explicit `--uid`/`$CELINA_SESSION_UID` (tool refuses without), never chooses `os.getuid()`”; `render_unit()` now skips `#` lines & joins `\` continuations via `_exec_start_value()` (fixed), but **test still expects placeholder absent** (`assert 'SUBSTITUTE_SESSION_UID' not in shipped` line 149, comment “placeholder arrives with #138”) — test is red on `f358166`/`0f676a1` (1 failure), `macubuntu test suite` red on #147’s own runs (47658902346). Docs now record test as **still OPEN, not updated**. |
-| **[#148](https://github.com/rajendrakarukola17-cpu/rayanos/pull/148)** `49a6175` | `macubuntu/tests/acceptance/measure_8gb_model_switch.py` **+26** (`--dry-run` zero side effects), `macubuntu/tests/test_measure_8gb_dryrun.py` **+59** | **+2 tests**: `test_dry_run_zero_side_effects` (no subprocess/port/file, exit 0, CSV not created), `test_csv_required_without_dry_run` (argparse error) — both pass on `0f676a1` | Docs previously had no dry-run harness; now `measure_8gb_model_switch.py` has `--dry-run` (verified on `f358166`: 5+12 tests pass, 19 gates pass, `verify_layer` 0). Docs now reflect dry-run exists but **G4 still NOT VERIFIED** (no real 8GB run). |
-| **[#149](https://github.com/rajendrakarukola17-cpu/rayanos/pull/149)** `dc96d52` (`592158c`) | `macubuntu/tests/acceptance/test_agent5_adversarial_verification.py` **+78-8** | Changed `test_phase1_to_4_release_truth_invariants` from frozen IDs `47319361850/61846/61798` + `351d419` + `Sampled` to “every cited run URL must be `success`” (offline-safe `gh api` check, `Sampled` → `Line-by-line` + `Not reviewed` contrast) | Docs at `bde26a5` cited frozen IDs `473...` (which are `failure` runs) and `Sampled` row; test now failed those docs with `AssertionError: must cite 47319361850`. After #149, **that frozen-ID check is gone** — test now allows any cited success run. Docs updated here to remove frozen IDs or label them correctly. |
-| **[#150](https://github.com/rajendrakarukola17-cpu/rayanos/pull/150)** `4d5db36` (`999fca6`) | Same file **+45-23** | Refined test to **per-runID label check**: no label may disagree with GitHub (`failure` shown as `success` fails), and a failing run without any label fails (“without saying so; label it”). Offline-safe (no `gh` → `None`, skipped). | Docs at #145 cited `47644784720` as `failure` (correctly transparent) but #149’s “every cited run must be success” rejected it (“which did not conclude success — fix docs or run”). After #150, **docs may cite red runs if labelled** (`[47644784720](.../runs/47644784720) (`failure`)`), and failing runs must be labelled. Current docs on `0f676a1` now label `473...` as `failure` to satisfy this. |
-
-*All six were code/docs, not just docs — merged without the independent double-run/matrix review done for `bde26a5`. No independent review asserts they are defect-free; this docs-only update records their observable effects.*
+1. **`fd2ba71` is unmerged.** The green run is a branch commit; `main` is still `1654679` and
+   still red. G0/G1 are not verified on any merged SHA.
+2. **`RY-03` is `NOT VERIFIED`** (§3) — 32/32 model pins `BLOCKED`, no hashes. CI green does
+   not touch this.
+3. **`G4` is `NOT VERIFIED`** — no live Ubuntu 26.04 / 8 GB hardware run exists.
 
 ---
 
-## 3. Double-Run Verification Summary (`origin/main @ 66eb457` — Reconciled R3-07, Verified 5,767)
+## 3. RY-03 — model pinning: `NOT VERIFIED`
 
-**R3-07 reconciliation (Wave 4 T2):** The stale claim "24 failures / CI coverage gap" (5,528 collected, 24 failed: 15 wiring + 3 phase3b + 6 npu_worker) was **NOT a code defect** — it was a **sandbox venv misconfiguration**: (1) `macubuntu/tools/requirements-ci.txt` not installed (`jsonschema`, `httpx`, `defusedxml`, `numpy` etc. missing), and (2) venv not on `PATH` for `bash install.sh` subprocesses that spawn `pytest`/`python3`. With the correct recipe — `python3 -m venv /tmp/rayanos-venv && /tmp/rayanos-venv/bin/pip install -r macubuntu/tools/requirements-ci.txt` (substituting `numpy==2.4.6` on Python 3.11 for CI's `2.5.5` on 3.12) + `PATH=/tmp/rayanos-venv/bin:$PATH PYTHONPATH=features/celina pytest -o addopts="" tests/` in `macubuntu/` — the suite is **5,767 passed, 12 skipped, 0 failed** on `66eb457` (per #163 `66eb457` + #158 `a77caae` reconciled run, full suite `pytest -o addopts="" tests/` with `requirements-ci.txt` on PATH — up from `5,723` on `7e7645e` due to 44 new tests from `#156` `8726258` 6-file + `#158` `a77caae` 8-file + `#155` `d13aeaa` 4-file); sandbox Python 3.11.2 `numpy==2.4.6` for CI 3.12 `2.5.5` still applies, **VERIFIED** 0 failed (vs 24 failed with broken venv) — R3-07 closed.
+- `models/pins.proposed.json` contains **32 entries, all `status: BLOCKED`** with
+  `sha256: null`, `revision: null`.
+- `macubuntu/tools/check_pins_file.py` refuses the file (**REFUSED: 128 problem(s)**).
+- `python3 macubuntu/tools/pin_models.py --only bekko-embedding-a8m.onnx` was re-run on
+  2026-12-13 and reproduced the blocker:
+  `[BLOCKED] ... URLError: <urlopen error TLS/SSL connection has been closed (EOF)>`.
+- **This is a verification blocker, not a pass and not a failure of the models.** The
+  sandbox has no route to `huggingface.co`. No hash was produced, guessed, or fabricated,
+  and `--allow-unpinned` was not used.
 
-**Previous `0f676a1` history retained for audit:** Prior to the fix, `0f676a1` showed `5,528` collected `24 failed` (15 wiring + 3 phase3b + 6 npu_worker) identical both runs, 0 flaky, `48/48` acceptance pass — that count was with broken venv (no `requirements-ci.txt`). Now reconciled.
-
-*Executed TWICE before fix (Run #1 and Run #2, zero flakiness) in a fresh non-root clone on `0f676a1` (`/tmp/a5-0f676a1`, Python 3.11.2, `numpy==2.4.6` for `numpy==2.5.5`, `jsonschema==4.26.0` + `httpx` + `defusedxml==0.7.1` installed; `onnxruntime` present for `npu_worker` tests; authoritative CI 3.12 `numpy==2.5.5`). **Environment honesty note: sandbox Python 3.11.2 cannot install `numpy==2.5.5` (`Requires-Python >=3.12`), so `2.4.6` substituted; all counts are sandbox, not CI.*
-
-| Gate / Verification Target | Run #1 | Run #2 | Exact Detail |
-| --- | --- | --- | --- |
-| **Full `pytest tests/` on `origin/main @ 0f676a1` (5,528 collected, sandbox Python 3.11.2 `numpy==2.4.6`, `onnxruntime==1.23.2` present, `jsonschema==4.26.0`)** | **24 failed** | **24 failed** | Identical **24/5,528 failures** on Run #1 & Run #2 — **0 flaky**; failures are 15 wiring + 3 `test_phase3b_remediation` (PII redaction/offline fail-closed/circuit-breaker) + 6 `test_npu_worker_and_os_desktop_mcp` (socket 0600/cleanup/health/rejects) — see exact list below. `truth_invariants` **PASS** after labeling `473...` as `failure`; without fix it was 25th failure (`docs/STATUS.md cites run 47319361798, which concluded 'failure', without saying so`). |
-| **Agent 5 Acceptance Suite (`test_agent5_adversarial_verification.py`, 48 tests) on `0f676a1` (sandbox Python 3.11, `jsonschema`+`httpx`+`defusedxml` present)** | **48 passed** (`1 xfailed` strict? 0) | **48 passed** | All 48 pass after labeling `473...` as `failure`; before fix 47 pass/1 fail (truth_invariants). Offline-safe `gh api` probe (no network → skip). |
-| **Targeted post-merge on `0f676a1` (`#144` 20 new tests + #131 hardening + #147/#148 docs + #149/#150 truth-doc fixes)** | **20/20 new tests pass** | **20/20** | `test_clear_history_scoping` 5 pass, `test_l0_cache_conversation_scope` 7 pass, `test_telemetry_request_id` 8 pass (RY-06), plus #131 `SystemCallArchitectures` hardening 1 file, #148 dry-run 2 pass — all green on `0f676a1` when `jsonschema` present (see exact list §4). |
-| **Static & Security Gates (`ruff check`, `ruff format --check` 283 files, 7-file `ruff S,B,ASYNC`, 7-file `mypy --strict`, `bandit -ll`, 6/6 `pip-audit`)** | **ALL PASS** | **ALL PASS** | `All checks passed!`, `283 files already formatted`, `Success: no issues found in 7 source files`, `0 Medium/High` Bandit, `0 CVEs` across all 6/6 `requirements*.txt`. |
-| **Ops & Governance Suite (`verify_layer.sh`, `update_protected_hashes`, `classify_modules`, `check_tool_parity --strict`, `check_optional_imports --strict`, `check_silent_failures --strict`, `unit_hardening_review --gate`, `validate_codeowners`, `validate_configs`, `manifest_integrity --verify`, `check_tool_pins_sync`, `check_version_consistency`)** | **ALL PASS** | **ALL PASS** | `6/6` protected hashes OK; `273` modules OK (`0` optional-import violations); `0` tool-parity mismatches; `0` unexplained silent failures; `0` unexplained unit findings; `3/3` configs OK; manifest integrity OK; version `4.4.0` OK. |
-| **Exact failure list on `0f676a1` (24, `jsonschema` present; `bde26a5` had 15 wiring — diff +9)** | **24 failed** | **24 failed** | **All wiring 15** (track0 `[_runtime_eval]` `[_eval_worker]` 2, wiring_e2e 4, wiring_eval 5, wiring_import_isolation 1, privilege_dropping 1, plus 2 others) **+ 3 new `test_phase3b_remediation`** (`lifecycle_router_pii_redacted_before_cloud`, `offline_fail_closed_local`, `circuit_breaker_fail_closed`) **+ 6 new `test_npu_worker_and_os_desktop_mcp`** (`worker_socket_mode_0600`, `socket_cleanup_on_exit`, `handle_client_rejects_non_dict_json`/`invalid_language`/`missing_wav_path`, `health_ok`) — verified twice, identical. `bde26a5` 15 did **not** include `phase3b`/`npu_worker` (those were 0 on `27b9254`, now 9 more). **Without `jsonschema`:** 25 failed (adds `test_phase1_to_4_release_truth_invariants` on stale docs); with `jsonschema` 24. |
-| **Pairwise & Combined Octopus Merge (`27b9254 + #135 + #137 + #138 + #136` — sandbox Python 3.11, `numpy==2.4.6`, no `onnxruntime`; authoritative CI 3.12)** | **0 conflicts · 113/113 targeted tests PASS** | *(deterministic)* | All 8 pairwise combinations merge **CLEAN**; combined tree passes `unit_hardening_review --gate`, `6/6` protected hashes, and `273` module map (authoritative on CI 3.12). |
+**To close:** run `python3 macubuntu/tools/pin_models.py` on a host with Hugging Face
+access, review per `models/RY03_PINNING_RUNBOOK.md`, land the pins in `MANIFEST`, then
+validate with `check_pins_file.py`.
 
 ---
 
-## 4. Open Defects, GitHub Issues & Deliverable Status (`66eb457` — Wave 4 rebased: L0/SQLite/clear-chat/GNOME/autonomy/RY-06/D-04/D6 FIXED CI-verified MERGED, LICENSE FIXED, RY-03/G4 NOT VERIFIED, NOT RELEASE-VERIFIED)
+## 3b. Code & Directory Review Coverage Table (this repository, honest scope)
 
-| Issue / Track | Severity | Current State | Verification Verdict |
-| --- | --- | --- | --- |
-| **`RY-06` (Pipeline Events — Agent 4)** | High | **`FIXED CI-verified on `7e7645e` via #157 `d8400ea` — 4 sinks (events, receipts, subprocess, SQLite)`** | **On `7e7645e` `autonomy/engine.py`+`supervisor.py`+`command_runner.py`+`telemetry.py` now cover all 4 sinks:** `events.py:emit()` ContextVar `request_id` stamping, `_trace_pipeline` mint/bind/release, `command_runner` request_id propagation, `telemetry` 4-sink IDs. PR `#157` adds `test_autonomy_lifecycle_ry06.py` + `test_ry06_e2e_all_sinks.py` (lifecycle terminal-state guarantee, 4-sink verification). **On `7e7645e` `RY-06` `PARTIAL` → `FIXED` (CI `47692552805` `success` + `47681462624` `success`). Prior `0f676a1` telemetry `f853eaa`+`54daf2e` already covered `request_id` fallback. `PARTIAL` thread-propagation now closed via #157.** |
-| **`L0 exact-tier scoping` (`l0_cache.py`) + `router.py` `add_message()` scoping** | Medium / High | **`FIXED CI-verified on `c4e9569` via #154 `3647a0d` — 41 targeted tests 41 passed`** | `l0_cache.py` `exact_key()` NUL separator + `conversation_id` threaded through `check()`/`store_exact()` + `router.py:3857` `self.conversation_id` passed; pattern/math tiers stay global (2+2=4). `SQLite WAL` also FIXED same PR. Prior `0f676a1` residual `2642/2643/2660/2661` fixed in #141 `c2c87d0` unmerged is now superseded — `7e7645e` `router.py` includes conversation-scoped L0 + WAL via `init_production_db`. |
-| **`D-04` D-Bus sender auth (`senderAuth.js` + `approvalCard.js`) — fix: `GetConnectionCredentials` per-method, `test_broker_unit_install.py` (#146)** | Medium | **`FIXED MERGED on `a77caae` via #158 `1b69d68`+`0c545f0` (CI `47696879277` `success` + `47696879300` `success`, W0-02) — GNOME 46–49 compat FIXED MERGED via #156 `8726258` `0320e71` (merge `7e7645e`→`8726258`)** | `approvalCard.js` registers explicit dispatcher `register_object` + `senderAuth.js` GI-free validator; `approvalCard.js` now GNOME 46–49 safe (no `easeAsync`/`timeout_add_seconds_once` only on 50+); design `macubuntu/docs/D04_DBUS_SENDER_AUTH.md` + `D6_BROKER_DEPLOYMENT.md` (socket `celina-approval-broker.socket` 0600, `LISTEN_FDS`); tests `test_d04_sender_auth.py` (109), `test_gnome_approval_card_compat.py` (235), `test_broker_socket_activation.py` (95) all on `a77caae`. Live host still `NOT VERIFIED` (G4). |
-| **`D-03` & `D-05` (MERGED `bde26a5`), Gate 4.7 (PR `#138`), G1–G4 docs (PR `#136` + #147/#148)** | Medium / High | **MERGED on `bde26a5` + #147/#148 docs-only on `0f676a1` + #154/#155/#156/#157/#158 FIXED MERGED** | `D-03`+`D-05` **MERGED** `bde26a5`; PR `#138` Gate 4.7 draft; #154 L0/SQLite (`c4e9569`), #155 core-integrity (`d13aeaa` `27ea1de`), #156 GNOME/clear-chat (`8726258` `0320e71`, 6 files 1048 ins), #157 autonomy/RY-06 (`7e7645e`), **#158 D-04/D6 (`a77caae` `1b69d68`+`0c545f0`) all FIXED CI-verified MERGED on `a77caae` (`47696879277` `success`).** |
-| **`NEW-07` (Root `LICENSE` — W0-01 gate)** | Owner Blocker → **FIXED on this branch** | **`FIXED on this branch: root `LICENSE` Apache-2.0 (12K) + extension `LICENSE` GPL-2.0-or-later (20K, conservative provenance NOT ESTABLISHED `14e28d9`, imports `gi.Shell`/`ui.*`) — W0-01 gate`** | `LICENSE` present (Apache-2.0, see `docs/decisions/LICENSE_PROVENANCE.md` owner-approved wording); extension `macubuntu/system/gnome/extensions/celina-island@macubuntu.org/LICENSE` GPL-2.0-or-later (compatible via `-or-later`). Third-party `download-locks.sha256` notices intact. G0 now CONDITIONAL only on `RY-03`. |
-| **`RY-03` (HF Model SHA-256 Pinning — 32 unpinned models)** | High / Supply Chain | **`NOT VERIFIED` (BLOCKED OFFLINE) — 32 unpinned models (`models/pins.proposed.json` all `BLOCKED`)` | Need `models/pin_models.py` runbook on networked host (no `--allow-unpinned`, see `models/RY03_PINNING_RUNBOOK.md`), zero HF SHA-256 pinned; **Dependabot pins at target** (`pytest==9.0.3`, `pytest-cov==6.0.0` in `requirements-ci.txt`/`requirements-dev.txt`; `pytest-cov==7.1.0` in `requirements-tools.txt` is optional split, not a blocker). Still `NOT VERIFIED` on `7e7645e`, G0 CONDITIONAL. |
-| **G4 (`G4-1`–`G4-8` Ubuntu 26.04 VM / 8 GB Hardware — including live GNOME 46–49 card + live D-04 foreign-UID + live systemd socket activation)** | Release Blocker | **`NOT VERIFIED` on `66eb457`** | No clean Ubuntu 26.04 VM or 8 GB hardware logs exist. Need checklist `docs/VM_HARDWARE_VERIFICATION_CHECKLIST.md` + `macubuntu/tools/vm-verification-checklist.sh` on real host (see `docs/RC1_RELEASE_CHECKLIST.md` step 3). `_trusted_issuer_available() == False` stays fail-closed pending G4. D-04/D6 code **MERGED on `a77caae`→`66eb457`** (`1b69d68` + `0c545f0`→`3249e7e`), but live host still `NOT VERIFIED`. Verdict stays `NOT RELEASE-VERIFIED` + `NO-GO`. |
-| [#103](https://github.com/rajendrakarukola17-cpu/rayanos/issues/103) | Blocker / CI | `[OPEN]` | **STALE — READY TO CLOSE.** `ruff format --check` passes across all 283 files on `bde26a5`. |
-| [#104](https://github.com/rajendrakarukola17-cpu/rayanos/issues/104)–[#107](https://github.com/rajendrakarukola17-cpu/rayanos/issues/107) | High | `[CLOSED]` | **ALL VERIFIED FIXED & LOCKED** on `bde26a5`. |
-| [#10](https://github.com/rajendrakarukola17-cpu/rayanos/issues/10) | Info / Ops | `[OPEN]` | History rewrite notice (informational). |
+What has actually been read for **this** repository, as opposed to what is only covered
+by automated gates. This is the distinction the table exists to make.
+
+| Area | Review depth | Notes |
+|---|---|---|
+| `.github/workflows/ci.yml` (P4-D5 step), `macubuntu/tests/conftest.py`, `macubuntu/features/celina/install.sh` (pip block), the three F401 sites, `macubuntu/tests/test_ci_p4d5_unpinned_gate.py`, `macubuntu/tests/test_ruff_import_hygiene.py` | **Line-by-line** | Changed or inspected directly in this session; see §5 for the commands and results. |
+| `docs/STATUS.md`, `docs/RELEASE_READINESS.md` | **Line-by-line** | Rewritten in this session; every cited run and SHA was re-checked against the live API (`gh api`) before being written. |
+| `models/pins.proposed.json`, `macubuntu/tools/pin_models.py`, `macubuntu/tools/check_pins_file.py` | **Line-by-line** | Read and executed; `RY-03` remains `NOT VERIFIED` (§3). |
+| `macubuntu/features/celina/celina_pkg/` — remaining ~300 modules, `celina_hardware/`, `apps/`, `system/` | **NOT reviewed line-by-line** | Covered only by automated gates: `ruff`, `bandit -ll`, `mypy --strict` on 7 modules, `shellcheck -S error`, and the 7,150-test local suite. |
+| `macubuntu/tests/` — ~380 files | **NOT reviewed line-by-line** | Executed, not audited. Two doc-invariant tests were read and corrected (§5). |
+| Live Ubuntu 26.04 desktop VM / 8 GB hardware (services, ZRAM, GNOME Shell, D-Bus multi-UID, voice hardware, uninstall) | **NOT VERIFIED** | G4. CI is not evidence for any of it. |
+
+## 4. Historical context (explicitly NOT evidence for this repository)
+
+The prior version of this file documented rounds of work on `rajendrakarukola17-cpu/rayanos`
+(PRs `#121`–`#163`, commits `792feb9` → `66eb457`). That work may be real, but **its run
+IDs and SHAs do not describe `rayanos-phase1`** and cannot be used to verify any gate here.
+If that history is still wanted, it should live in a file that names its repository.
 
 ---
 
-## 5. Code & Directory Review Coverage Table (Honest Audit Scope)
+## 5. Local verification of the fix branch (not remote CI)
 
-| Directory / Area | Review Depth | Files / Notes |
-| --- | --- | --- |
-| `docs/` (`STATUS.md`, `RELEASE_READINESS.md`, `BASELINE_792FEB9.md`, `VM_HARDWARE_VERIFICATION_CHECKLIST.md`, `LICENSE_DECISION.md`) | **Line-by-line** | Authored/verified by Agent 5 against live git/CI/tool outputs (`792feb9` → `f8c724b` → `351d419` → `27b9254` → `ec2f001` → `bde26a5`). |
-| `macubuntu/tests/acceptance/test_agent5_adversarial_verification.py` | **Line-by-line** | All 48 adversarial, real-fake-subprocess, real-HTTP, and regression tests verified (`48/48 PASS, 0 xfailed`). |
-| `macubuntu/tools/{hardware-release-gate.sh,vm-verification-checklist.sh,unit_hardening_review.py}`, `macubuntu/libexec/macubuntu-remove-helper`, `macubuntu/polkit/org.macubuntu.center.policy` | **Line-by-line** | Verified `#135` exact-gap exemptions & CI gate and `#139` `D-02` root removal helper + polkit binding. |
-| `macubuntu/uninstall.sh`, `macubuntu/system/systemd/celina-approval-broker.service`, `macubuntu/system/gnome/extensions/celina-island@macubuntu.org/{metadata.json,approvalCard.js}`, `macubuntu/apps/macubuntu-center/{installer.py,backend.py}`, `macubuntu/features/celina/celina_pkg/{router.py (selected paths),events.py}` | **Line-by-line (critical paths & PR diffs)** | Verified `D-02` closed (`#139`), `D-03`/`D-05` merged (`#137` `bde26a5`), `D-04` still OPEN (`#137` did NOT land D-04 — §2D), `RY-06`/`router.py:2642-2661` still open on `bde26a5`. |
-| All merged (`#121`–`#135`, `#137`, `#139`) & open (`#138`, `#136`, `#131`) PR diffs + #138 review-prompt deep verification | **Line-by-line (PR diffs + live test execution)** | Diffs inspected prior to agent reports; fails-before/passes-after, pairwise merge matrix, combined merge, double-run verification, and `#138` 100-way/revoke-race/audit-failure/SUBSTITUTE_UID/binding-ON/20× executed independently. |
-| `macubuntu/apps/macubuntu-center/` (`installer.py`, `backend.py`, `main.py`, `style.css`), `macubuntu/system/gnome/extensions/celina-island@macubuntu.org/{extension.js,dbus.js,choreography.js}`, `macubuntu/ops/bin/rollback.sh`, `macubuntu/system/systemd/` (34 units via `unit_hardening_review.py`), `celina_pkg/{dbus_service.py,automation.py}` | **Sampled (security-critical paths + automated scanners)** | Targeted security/teardown/privilege/AT-SPI paths reviewed; `D-01`/`D-02` fixed in `#123` (`c738c52`), `D-03` fixed in `#137` `bde26a5`, now `20c35f4`. |
-| `macubuntu/features/celina/celina_pkg/` (remaining ~255 modules), `macubuntu/celina_hardware/`, `macubuntu/stages/`, `macubuntu/system/` (themes, firefox, keyd, pipewire, wireplumber, udev, grub, sysext), `macubuntu/tests/` (other ~350 test files) | **Not reviewed line-by-line (automated test/lint/bandit/mypy execution only)** | Covered by double-run automated `pytest` (`5,528` collected tests), `ruff`, `bandit`, `mypy --strict`, `classify_modules.py`, and `verify_layer.sh`, NOT line-by-line manual audit. |
-| Real Ubuntu 26.04 LTS desktop VM & 8 GB hardware runtime (live `bwrap`, live `llama-server`, live voice/mic/TTS, live GNOME Shell, live `systemd-oomd`, live D-Bus multi-UID, live broker daemon, live uninstall) | **Not reviewed / `NOT VERIFIED`** | Blocked by sandbox lacking real Ubuntu 26.04 desktop / 8 GB hardware / GPU / audio hardware (Gate G4). |
+Recorded so the next person does not have to redo it. **None of this substitutes for a
+green run on the pushed SHA.** Environment: Debian 12 sandbox, **Python 3.11.2** (the
+project targets 3.12), `ruff 0.17.6`, `bandit 1.8.0`, `mypy 1.13.0`, `shellcheck 0.11.0`,
+`pytest 9.0.3` installed into a scratch venv; project deps at the versions resolvable for
+3.11 (`numpy 2.4.6` rather than the pinned `2.5.5`, which requires 3.12).
+
+| Check | Command | Result |
+|---|---|---|
+| Celina CI lint, step 7 | `ruff check --select F,E9,B celina_pkg/ tools/ ../../tools/` | **PASS** — `All checks passed!` (was 3 × F401) |
+| Celina CI lint, step 8 | `ruff format --check celina_pkg/ tools/` | **PASS** — `311 files already formatted` (was 22 files) |
+| Celina CI lint, step 9 | `bandit -r celina_pkg/ -ll -q` | **PASS** — 0 issues |
+| Celina CI lint, step 10 | `python3 tools/unit_hardening_review.py --gate` | **PASS** |
+| ci.yml P4-D5 | gate body extracted verbatim from `ci.yml` and run | **PASS** — `PASS: zero unpinned remote references`; 8 negative/positive probes behave (locked by `tests/test_ci_p4d5_unpinned_gate.py`) |
+| ci.yml security ruff | `ruff check --select S,B,ASYNC --ignore S110 <9 files>` | **PASS** |
+| ci.yml mypy | `mypy --strict --follow-imports=skip <7 modules>` | **PASS** — no issues |
+| ci.yml shellcheck | `shellcheck -S error` over every `*.sh` | **PASS** — 0 findings |
+| ops-layer job 1 | `./ops/bin/verify_layer.sh` | **PASS** (2 host gates SKIP: not an Ubuntu target host) |
+| ops-layer job 2 | `PYTHONPATH=features/celina pytest -q -W ignore tests/` | **7159 passed, 35 skipped, 1 deselected, 0 failed** in 281 s |
+| ops-layer job 2, **exact** CI env | same, with `PATH` = venv and only `tools/requirements-ci.txt` installed | **7158 passed, 1 failed** — only `test_stage00_gates_pass_with_logged_overrides_and_parity`, because this sandbox has no Python 3.12 (see §5a) |
+| Celina CI test job | `python3 tools/test_critical_a_b.py` | **PASS** — `16 PASS, 0 FAIL, 2 SKIP`, `Groups A+B closed` (was `A5` FAIL) |
+| Celina CI step 7 (new) | `python3 tools/lint_lazy_imports.py` | **PASS** — `Total violations: 0` (was 4) |
+| Celina CI step 6 | `python3 boost/update-20/pkg/tests/test_p0_regressions.py` | **PASS** — all P0 regressions passed |
+| config integrity | `validate_configs.py` | **PASS** — 3/3 (needs `jsonschema`; without it the tool fails closed) |
+| manifest/codeowners/version/pins | `manifest_integrity.py --verify`, `validate_codeowners.py`, `check_version_consistency.py`, `check_tool_pins_sync.py`, `update_protected_hashes.py --check` | **PASS** — incl. 6/6 protected hashes |
+| module map | `classify_modules.py --check` | **PASS** — 300 modules, regenerated (inbound 110 → 109) |
+| acceptance suite (G2, offline) | `pytest tests/acceptance/test_agent5_adversarial_verification.py` | **PASS** — 48/48 |
+| new regression locks | `pytest tests/test_lazy_import_gate.py tests/test_ci_p4d5_unpinned_gate.py tests/test_ruff_import_hygiene.py` | **PASS** — 7 + 14 + 2; each verified to fail against the pre-fix code |
+| checkpoint behaviour | `pytest tests/test_gear0_checkpoint_phase1.py` | **PASS** — 33, incl. 2 new behavioural locks on WAL/busy_timeout |
+| SecureBoot report | `pytest tests/test_ai_os_boundaries.py` | **PASS** — 6; the new one fails on the pre-fix code |
+
+### 5a. The one test this sandbox cannot run — and the two reasons it failed in CI
+
+`test_stage00_gates_pass_with_logged_overrides_and_parity` shells out to
+`stages/00-preflight.sh`. It failed on CI twice, for two different reasons, neither of
+which was the installer:
+
+1. **`ModuleNotFoundError: defusedxml`** — its `stage_env` fixture set
+   `PATH='{fake_bin}:/usr/bin:/bin'`, dropping the interpreter the workflow had just
+   installed. The parity gate's `python3` resolved to `/usr/bin/python3` with no project
+   dependencies. Fixed in the fixture (§1c).
+2. **`Celina requires Python >= 3.12; found 3.11`** — this sandbox only, and unfixable
+   here: there is no 3.12 interpreter and no way to fetch one (all non-PyPI hosts are
+   egress-blocked; `pbs-installer` → `ConnectError: TLS/SSL connection has been closed`).
+
+After fix 1, the test's *gate* passes locally ("All hard preflight gates passed") and the
+only remaining failure is reason 2. On the 3.12 runner both are absent, and the test is
+`success` in run 49194275610 (and in 49190073639 before it). **That remote result is the evidence; the local inability is
+recorded so nobody re-litigates it.**
+
+### 5a-i. The original note (superseded, kept for audit)
+
+`test_stage00_gates_pass_with_logged_overrides_and_parity` shells out to
+`stages/00-preflight.sh`, which enforces `Python >= 3.12` and correctly reports
+`found 3.11 (/usr/bin/python3)`. This sandbox has no 3.12 interpreter and no way to fetch
+one: the runtime and `requirements.lock` both require 3.12 exactly (`av==19.0.2`,
+`numpy==2.5.5`), and every distribution host outside PyPI/npm is egress-blocked
+(`pbs-installer` → `ConnectError: TLS/SSL connection has been closed`). The test is
+**expected to pass on a 3.12 runner** — the same test passed on the GitHub runner in
+`macubuntu Security` once; the `ops-layer` job has not named its failure yet (§1c). That
+expectation is **not evidence**, and is recorded as `NOT RUN here`.
+
+### 5b. Two truth-invariant tests encoded the wrong repository — corrected
+
+Rewriting this document surfaced two tests that could not both be satisfied by an honest
+doc. Both were fixed at the root, with their intent preserved:
+
+- `test_phase1_to_4_release_truth_invariants` matched only
+  `github.com/rajendrakarukola17-cpu/**rayanos**/actions/runs/<id>` and probed conclusions
+  with `gh api repos/.../rayanos/...`. A doc citing **this** repository's runs therefore
+  matched nothing (`assert cited` failed), while a doc citing `rayanos` runs was "verified"
+  against `rayanos`. The regex now captures the owning repository and the probe uses it.
+  The test then correctly demanded that every cited **failed** run be labelled as such —
+  which is why the tables in §1 and in `RELEASE_READINESS.md` carry the exact GitHub
+  conclusion (`failure` / `success`) beside each link.
+- `test_ry05_status_and_release_readiness_docs_are_not_stale` required the literal string
+  `f8c724b`. That commit **is not an object in this repository**
+  (`git cat-file -t f8c724b` → `Not a valid object name`); it belongs to `rayanos`. The
+  assertion forced these docs to carry an unresolvable SHA — the opposite of the
+  truthfulness the test protects. The remaining assertions (`NO-GO`, `NOT VERIFIED`) are
+  unchanged, and the coverage-table invariants are retained and satisfied by §3b.
+
+**Deselected test — environment-blocked, not fixed:** 
+`tests/test_phase1_stages_00_99_gates_verify.py::test_stage00_gates_pass_with_logged_overrides_and_parity`
+runs `stages/00-preflight.sh`, which enforces `Celina requires Python >= 3.12` and reports
+`found 3.11`. The sandbox has only 3.11 and no route to a 3.12 interpreter, so the test
+cannot pass here by construction. **It is expected to pass on CI, but that is NOT VERIFIED
+until a run on the pushed SHA shows it.**
+
+---
+
+## 6. Cautions and limits
+
+- `test_phase1_stages_00_99_gates_verify.py` has other cases that pass on 3.11; only the
+  gate-parity case is blocked.
+- Workflows are inconsistent about action pinning: `ci.yml` (2), `ops-layer.yml` (4),
+  `codeql.yml` (4) and `codacy.yml` (2) reference actions by **tag** (`@v4`), while
+  `celina-ci.yml` (13), `baseline.yml` (3), `release.yml` (2) and
+  `validate-coderabbit.yml` (2) pin by **SHA**. That is a supply-chain gap, **out of scope
+  for this change and not fixed here**.
+- G4 requires a real Ubuntu 26.04 desktop VM or 8 GB hardware host; nothing in CI or in
+  this document substitutes for it.
+
+---
+
+## 7. Recommended next task
+
+**CI is done. Three things stand between here and `v0.1.0-rc1`, in this order:**
+
+1. **Merge PR [#12](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/12) and
+   re-check CI on the merge commit.** The green evidence above is for `fd2ba71`, a *branch*
+   commit. Merging changes the SHA, so the run must be confirmed on the merged one before
+   any G0/G1 sentence is written in the past tense. If the merge is a fast-forward, the SHA
+   is unchanged and the existing runs carry over — check, do not assume.
+2. **Close `RY-03`** (§3) on a host with Hugging Face access: `pin_models.py` →
+   `check_pins_file.py` → `MANIFEST` → protected hashes. This is the only remaining part of
+   **G0** and it is not a CI problem; 32/32 pins are `BLOCKED`.
+3. **Run `G4-1`–`G4-8` on a real Ubuntu 26.04 desktop VM or 8 GB host.** Nothing in this
+   repository, and nothing in any runner, can substitute.
+
+Only after all three: tag. Until then the verdict is **`NO-GO`**, and this document does not
+authorise a release.
+
+**What not to do next:** do not re-run the branch's workflows hoping for a different colour
+(nothing is flaky — every failure above had a named cause), and do not treat the Dependabot
+PRs as pending RC1 work; they were explicitly deferred.

@@ -32,6 +32,20 @@ CELINA_ROOT = REPO_ROOT / "features" / "celina"
 if str(CELINA_ROOT) not in sys.path:
     sys.path.insert(0, str(CELINA_ROOT))
 
+# CI runs `PYTHONPATH=features/celina pytest tests/` -- a RELATIVE path. Several
+# tests spawn subprocesses with `cwd=tmp_path` and `env=dict(os.environ, ...)`,
+# so the child inherits that relative entry, resolves it against tmp_path, and
+# dies with ModuleNotFoundError: No module named 'celina_pkg'. A local run with
+# an absolute PYTHONPATH never exposed it. Absolutise the entry for this
+# process so every inherited environment stays correct after any cwd change.
+if "PYTHONPATH" in os.environ:
+    os.environ["PYTHONPATH"] = os.pathsep.join(
+        str((REPO_ROOT / entry).resolve()) if not Path(entry).is_absolute() else entry
+        for entry in os.environ["PYTHONPATH"].split(os.pathsep)
+        if entry
+    )
+os.environ.setdefault("PYTHONPATH", str(CELINA_ROOT))
+
 
 # Seams that keep production fail-closed until a trusted broker is wired.
 # Production fail-closed is the DEFAULT under test. Tests exercising internal

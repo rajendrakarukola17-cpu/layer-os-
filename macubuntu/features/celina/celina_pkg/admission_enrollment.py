@@ -100,9 +100,7 @@ class AdmissionEnrollment:
 
     def refresh_states(self) -> dict[Path, str]:
         """Return the durable gate state per root (no token renewal)."""
-        return {
-            root: gate.refresh() for root, gate in zip(self.roots, self._gates, strict=True)
-        }
+        return {root: gate.refresh() for root, gate in zip(self.roots, self._gates, strict=True)}
 
     def release(self) -> None:
         """Best-effort token release; idempotent and never raises."""

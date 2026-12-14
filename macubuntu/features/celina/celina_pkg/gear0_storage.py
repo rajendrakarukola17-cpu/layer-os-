@@ -232,6 +232,14 @@ _CHECKPOINT_LOG_FILES = [
 # Limit busy/retry loops; filesystem stalls or a stuck OS cannot be bounded here.
 _CHECKPOINT_BACKUP_TIMEOUT_SEC = 10.0
 
+# Every SQLite connection in this module sets an explicit busy timeout, matching
+# the rest of the gear0_* storage layer (test_critical_a_b A5). The value is the
+# 50 ms SQLite default and is deliberately short: a checkpoint must stay inside
+# _CHECKPOINT_BACKUP_TIMEOUT_SEC, so waiting 3 s per lock (the usual 3000 ms
+# house value) would let a handful of busy cycles exhaust the deadline and turn
+# a bounded failure into an unbounded one. Explicit-and-short beats implicit.
+_CHECKPOINT_BUSY_TIMEOUT_MS = 50
+
 
 def _snapshot_db(src: Path, dst: Path) -> None:
     """Create a consistent snapshot of a live SQLite database using the
@@ -252,6 +260,15 @@ def _snapshot_db(src: Path, dst: Path) -> None:
         sqlite3.connect(src.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.05)
     ) as src_conn:
         with closing(sqlite3.connect(str(dst), timeout=0.05)) as dst_conn:
+            # busy_timeout is per connection, so it is set on both. journal_mode
+            # is a property of the database *file*, not the connection: setting
+            # WAL on the read-only source handle would fail with "attempt to
+            # write a readonly database", so it is set only on the destination,
+            # which is a fresh writable checkpoint file. The source keeps the
+            # mode of the live database it is reading.
+            src_conn.execute(f"PRAGMA busy_timeout={_CHECKPOINT_BUSY_TIMEOUT_MS}")
+            dst_conn.execute("PRAGMA journal_mode=WAL")
+            dst_conn.execute(f"PRAGMA busy_timeout={_CHECKPOINT_BUSY_TIMEOUT_MS}")
             src_conn.backup(dst_conn, pages=128, progress=progress, sleep=0.05)
 
 
