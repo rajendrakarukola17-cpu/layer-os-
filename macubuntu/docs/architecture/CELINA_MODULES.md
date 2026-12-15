@@ -15,9 +15,9 @@ hard dependency of startup and no test notices.
 
 | Class | Count | Meaning |
 | --- | --- | --- |
-| core | 42 | reachable from a daemon entry point without
+| core | 43 | reachable from a daemon entry point without
  passing through an experimental module |
-| optional | 140 | only reachable from a feature entry point;
+| optional | 139 | only reachable from a feature entry point;
  safe to be absent |
 | experimental | 118 | default-off subsystem |
 
@@ -37,13 +37,14 @@ Ordered by inbound imports (how much of the package depends on them).
 
 | Module | Inbound |
 | --- | --- |
-| `celina_pkg` | 110 |
+| `celina_pkg` | 109 |
 | `celina_pkg.sqlite_utils` | 15 |
 | `celina_pkg.approval` | 9 |
 | `celina_pkg.connectors.base` | 7 |
 | `celina_pkg.gear05` | 5 |
 | `celina_pkg.model_integrity` | 5 |
 | `celina_pkg.model_selector` | 4 |
+| `celina_pkg.resource_headroom` | 4 |
 | `celina_pkg.world_model` | 3 |
 | `celina_pkg.harness` | 2 |
 | `celina_pkg.l0_cache` | 2 |
@@ -218,7 +219,6 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.security` (inbound 5)
 - `celina_pkg.tools.safety` (inbound 4)
 - `celina_pkg.evidence` (inbound 3)
-- `celina_pkg.resource_headroom` (inbound 3)
 - `celina_pkg.tools.apps` (inbound 3)
 - `celina_pkg.tools.clipboard` (inbound 3)
 - `celina_pkg.tools.media` (inbound 3)

@@ -194,9 +194,7 @@ class UniversalOSShim:
         handler registry beyond web URLs.
         """
         if not isinstance(url, str) or urlparse(url).scheme.lower() not in ("http", "https"):
-            return ShimResult(
-                False, f"Refused non-http(s) URL: {url!r}", "none", self.platform
-            )
+            return ShimResult(False, f"Refused non-http(s) URL: {url!r}", "none", self.platform)
         if self.platform == OSPlatform.LINUX:
             return self._run(["xdg-open", url], f"xdg-open {url}")
         if self.platform == OSPlatform.MACOS:

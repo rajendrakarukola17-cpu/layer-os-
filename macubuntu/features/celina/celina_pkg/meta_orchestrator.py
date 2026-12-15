@@ -194,7 +194,11 @@ class MetaOrchestrator:
                         text="",
                         resolved_at="L5_failed",
                         error="model_unavailable",
-                        metadata={**cognition_meta, "reason": disp.reason, "can_retry_main_brain": False},
+                        metadata={
+                            **cognition_meta,
+                            "reason": disp.reason,
+                            "can_retry_main_brain": False,
+                        },
                     )
                 if disp is not None and getattr(disp, "responded", False):
                     resp = getattr(disp, "response", None)

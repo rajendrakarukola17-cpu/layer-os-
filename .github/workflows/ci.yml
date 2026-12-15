@@ -18,10 +18,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
 
@@ -29,7 +29,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y shellcheck libglib2.0-bin dpkg-dev
-          python3 -m pip install --upgrade pip==24.3.1 pytest==9.0.3 pytest-cov==6.0.0 pytest-asyncio==1.3.0 pytest-timeout==2.3.1 jsonschema==4.26.0 defusedxml==0.7.1 requests==2.34.2 PyYAML==6.0.2 numpy==2.5.5 httpx==0.28.1 filelock==4.3.2 types-defusedxml==0.7.0.20240218 types-requests==2.32.0.20241016 types-PyYAML==6.0.12.20240917
+          python3 -m pip install --upgrade pip==24.3.1 pytest==9.0.3 pytest-cov==6.0.0 pytest-asyncio==1.3.0 pytest-timeout==2.3.1 jsonschema==4.26.0 defusedxml==0.7.1 requests==2.34.2 PyYAML==6.0.4 numpy==2.5.5 httpx==0.28.1 filelock==4.3.2 types-defusedxml==0.7.0.20240218 types-requests==2.32.0.20241016 types-PyYAML==6.0.12.20240917
           python3 -m pip install ruff==0.17.6 mypy==1.13.0 bandit==1.8.0 pip-audit==2.7.3 detect-secrets==1.5.0
 
       - name: "Security: ruff config must parse before it is trusted"
@@ -210,7 +210,12 @@ jobs:
           # Check executable installer scripts (skip comments and dry-run echo messages)
           while IFS= read -r -d '' f; do
             clean_lines="$(grep -vE '^\s*(#|echo\s+")' "$f" 2>/dev/null || true)"
-            if printf '%s\n' "$clean_lines" | grep -qEn 'uvx [a-zA-Z0-9_-]+("| )'; then
+            # `uvx name` runs whatever is newest (unpinned). `uvx name==ver`,
+            # a pinned spec, is intentional and passes; the old pattern jumped
+            # straight from the name to `"` or a space, so it never matched that.
+            if printf '%s\n' "$clean_lines" | grep -qE 'uvx [a-zA-Z0-9_-]+("| |$)' \
+               && printf '%s\n' "$clean_lines" | grep -E 'uvx [a-zA-Z0-9_-]+("| |$)' \
+                  | grep -qvE 'uvx [a-zA-Z0-9_-]+=='; then
               echo "FAIL: $f has unpinned uvx reference"
               UNPINNED=1
             fi
@@ -218,10 +223,28 @@ jobs:
               echo "FAIL: $f has npx -y @latest"
               UNPINNED=1
             fi
-            if printf '%s\n' "$clean_lines" | grep -qEn 'pip install [a-zA-Z0-9_-]+($| )'; then
-              echo "FAIL: $f has unpinned pip install"
-              UNPINNED=1
-            fi
+            # A `pip install` fails this gate only when a requirement is
+            # neither pinned (`name==version`) nor supplied by a file:
+            #   * `-r <file>` / `-c <file>`  -> pinned by that file
+            #   * `--require-hashes`         -> hash-verified
+            # The original pattern `pip install [a-zA-Z0-9_-]+($| )` matched the
+            # flag itself (`-`, `--require-hashes`), so it flagged both forms and
+            # could never pass once the installer moved to --require-hashes: it
+            # failed on main @ 1654679 with every install already pinned.
+            while IFS= read -r pip_line; do
+              case "$pip_line" in
+                *"pip install -r "*|*"pip install -c "*|*"--require-hashes"*) continue ;;
+                # Requirement list comes from the caller and cannot be checked
+                # statically; every caller passes `name==version`.
+                *'pip install "$@"'*) continue ;;
+              esac
+              for requirement in ${pip_line#*pip install }; do
+                case "$requirement" in
+                  -*|*"=="*) continue ;;
+                  *) echo "FAIL: $f has unpinned pip install ($requirement)"; UNPINNED=1 ;;
+                esac
+              done
+            done <<< "$(printf '%s\n' "$clean_lines" | grep -E 'pip install ' || true)"
             if printf '%s\n' "$clean_lines" | grep -qEn 'ollama pull [a-z0-9.:/-]+'; then
               echo "FAIL: $f has unpinned ollama pull"
               UNPINNED=1
