@@ -25,8 +25,8 @@ from pathlib import Path
 # filename -> (hf_repo, hf_path, pinned_sha256_or_None, approx_bytes)
 MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     "bekko-embedding-a8m.onnx": (
-        "code-kaito/Bekko-Embedding-v1-a8m",
-        "bekko-embedding-a8m.onnx",
+        "hotchpotch/bekko-embedding-v1-a8m",
+        "onnx/model.onnx",
         None,
         124 * 1024 * 1024,
     ),
@@ -37,8 +37,8 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
         4_300_000,
     ),
     "arch-router-1.5b-q3_k_m.gguf": (
-        "LemonadeTile/Arch-Router-1.5B-GGUF",
-        "arch-router-1.5b-q3_k_m.gguf",
+        "katanemo/Arch-Router-1.5B.gguf",
+        "Arch-Router-1.5B-Q3_K_M.gguf",
         None,
         824 * 1024 * 1024,
     ),
@@ -83,8 +83,8 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
         1024 * 1024 * 1024,
     ),
     "sensevoice-small-q8_0.gguf": (
-        "lovemefan/SenseVoice-gguf",  # UNVERIFIED
-        "sensevoice-small-q8_0.gguf",  # UNVERIFIED
+        "lovemefan/sense-voice-gguf",  # UNVERIFIED
+        "sense-voice-small-q8_0.gguf",  # UNVERIFIED
         None,
         254 * 1024 * 1024,
     ),
@@ -103,15 +103,15 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     # Verify each on a networked host before trusting it.
     # UNVERIFIED URL
     "qwen3.5-9b-q4_k_m.gguf": (
-        "Qwen/Qwen3.5-9B-GGUF",
-        "qwen3.5-9b-q4_k_m.gguf",
+        "unsloth/Qwen3.5-9B-GGUF",
+        "Qwen3.5-9B-Q4_K_M.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
         5486000000,
     ),
     # UNVERIFIED URL
     "qwen3.5-9b-q6_k.gguf": (
-        "Qwen/Qwen3.5-9B-GGUF",
-        "qwen3.5-9b-q6_k.gguf",
+        "unsloth/Qwen3.5-9B-GGUF",
+        "Qwen3.5-9B-Q6_K.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
         7848000000,
     ),
@@ -131,7 +131,7 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     ),
     # UNVERIFIED URL
     "phi-4-mini-3.8b-q4.gguf": (
-        "microsoft/Phi-4-mini-instruct-GGUF",
+        "unsloth/Phi-4-mini-instruct-GGUF",
         "Phi-4-mini-instruct-Q4_K_M.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
         2684000000,
@@ -173,15 +173,15 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     ),
     # UNVERIFIED URL
     "qwen3.5-2b-vision-q4.gguf": (
-        "Qwen/Qwen3.5-VL-2B-GGUF",
-        "qwen3.5-vl-2b-q4_k_m.gguf",
+        "unsloth/Qwen3.5-2B-GGUF",
+        "Qwen3.5-2B-Q4_K_M.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
         2040000000,
     ),
     # UNVERIFIED URL
     "paddleocr-vl-0.9b-q4.gguf": (
-        "PaddlePaddle/PaddleOCR-VL-GGUF",
-        "paddleocr-vl-0.9b-q4_k_m.gguf",
+        "PaddlePaddle/PaddleOCR-VL-1.8-GGUF",
+        "PaddleOCR-VL-1.8-GGUF.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
         1074000000,
     ),

@@ -538,13 +538,49 @@ def build_kernel_sandbox_cmd(
             "--tmpfs",
             "/tmp",  # nosec B108 — bwrap sandbox mount point, not temp file creation
         ]
-        # Bind read-only parent dir if executable lives outside /usr|/bin (e.g., ~/.local/share/celina/venv)
+        # Bind read-only interpreter roots if the executable lives outside
+        # /usr|/bin (e.g., ~/.local/share/celina/venv). Bind the venv root,
+        # every readlink hop, the fully resolved root, AND any symlinked
+        # ancestor component: venv bin/python is often a symlink to a
+        # uv/store-managed interpreter via further symlinked dirs
+        # (e.g. .../cpython-3.12-linux -> .../cpython-3.12.16-linux), and
+        # binding only one hop leaves a dangling path (execvp ENOENT).
         if cmd:
             exe_p = Path(cmd[0])
             if exe_p.is_absolute() and not str(exe_p).startswith(("/usr/", "/bin/", "/lib/")):
-                venv_root = exe_p.parent.parent if exe_p.parent.name == "bin" else exe_p.parent
-                if venv_root.exists():
-                    wrapped.extend(["--ro-bind", str(venv_root), str(venv_root)])
+                exe_roots: set[str] = set()
+                candidates = [exe_p]
+                _cur = exe_p
+                for _ in range(10):
+                    try:
+                        if not _cur.is_symlink():
+                            break
+                        _nxt = _cur.readlink()
+                    except OSError:
+                        break
+                    if not _nxt.is_absolute():
+                        _nxt = _cur.parent / _nxt
+                    candidates.append(_nxt)
+                    _cur = _nxt
+                try:
+                    resolved_exe = exe_p.resolve()
+                except OSError:
+                    resolved_exe = exe_p
+                if resolved_exe not in candidates:
+                    candidates.append(resolved_exe)
+                for candidate in candidates:
+                    root = candidate.parent.parent if candidate.parent.name == "bin" else candidate.parent
+                    if root.exists():
+                        exe_roots.add(str(root))
+                    for ancestor in candidate.parents:
+                        try:
+                            if ancestor.is_symlink():
+                                exe_roots.add(str(ancestor))
+                        except OSError:
+                            continue
+                for root in sorted(exe_roots):
+                    if not _is_sensitive_path(root):
+                        wrapped.extend(["--ro-bind", root, root])
         if want_unshare_net:
             wrapped.append("--unshare-net")
         if workdir is not None:

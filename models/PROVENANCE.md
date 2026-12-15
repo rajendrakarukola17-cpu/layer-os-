@@ -5,35 +5,35 @@ BLOCKED means the value could not be fetched and confirmed — it was NOT guesse
 
 | File | HF repo / path | Revision | SHA-256 | Licence | Status |
 |---|---|---|---|---|---|
-| bekko-embedding-a8m.onnx | code-kaito/Bekko-Embedding-v1-a8m/bekko-embedding-a8m.onnx | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
+| bekko-embedding-a8m.onnx | hotchpotch/bekko-embedding-v1-a8m/onnx/model.onnx | c721113d59a1d91b447450324f51c4b3332c924a | 96d8cc6199e96357b21b2fb12f6d7ffd2d4abc7b182fe94b5468fbd6dc819af7 | mit | RESOLVED |
 | tinybert-l2-msmarco.int8.onnx | cross-encoder/ms-marco-TinyBERT-L-2-v2/tinybert-l2-msmarco.int8.onnx | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
-| arch-router-1.5b-q3_k_m.gguf | LemonadeTile/Arch-Router-1.5B-GGUF/arch-router-1.5b-q3_k_m.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
+| arch-router-1.5b-q3_k_m.gguf | katanemo/Arch-Router-1.5B.gguf/Arch-Router-1.5B-Q3_K_M.gguf | bd9b1caf68e4b53aa9eee3ee949208f18a053c86 | 8870132d79e824dd2039edf4fcd145243b1af4ba72cc6b856930d45c6f5289d6 | other | RESOLVED |
 | gliner2-edge-multi.int8.onnx | urchade/gliner2_multi-v1/gliner2-edge-multi.int8.onnx | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
-| qwen3.5-0.8b-q5_k_m.gguf | unsloth/Qwen3.5-0.8B-GGUF/qwen3.5-0.8b-q5_k_m.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
+| qwen3.5-0.8b-q5_k_m.gguf | unsloth/Qwen3.5-0.8B-GGUF/Qwen3.5-0.8B-Q5_K_M.gguf | 6ab461498e2023f6e3c1baea90a8f0fe38ab64d0 | c3ef5827b322c4be08a3a26ce424460d8b37daf593356c2cc1f4e40a7ab0581b | apache-2.0 | RESOLVED |
 | botpsy-0.8b-q4_k_m.gguf | botpsy/BotPsy-0.8B-GGUF/botpsy-0.8b-q4_k_m.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
 | smollm2-135m-q4_k_m.gguf | bartowski/SmolLM2-135M-Instruct-GGUF/SmolLM2-135M-Instruct-Q4_K_M.gguf | 09816acd5d99df7be770d85ea30822623dab342c | 2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d | apache-2.0 | RESOLVED |
 | lfm2.5-1.2b-thinking-q4_k_m.gguf | LiquidAI/LFM2.5-1.2B-Thinking-GGUF/LFM2.5-1.2B-Thinking-Q4_K_M.gguf | b71945805f7d4d87dabd73e26098d44bcad6c35f | 4a1e1824f71091f368137b6966094461019f6af3a5aadd96033bee59fc9eaeea | other | RESOLVED |
-| sensevoice-small-q8_0.gguf | lovemefan/SenseVoice-gguf/sensevoice-small-q8_0.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
+| sensevoice-small-q8_0.gguf | lovemefan/sense-voice-gguf/sense-voice-small-q8_0.gguf | c3dc3564b1795b03f4c2cfa8549af5797faca4ad | f92beb119d07e42a96e3fbe6fbbb172910026f26b724c2b10fd75654c23d6912 | mit | RESOLVED |
 | svara-tts-v1.gguf | svara/svara-tts-v1-gguf/svara-tts-v1.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
-| qwen3.5-9b-q4_k_m.gguf | Qwen/Qwen3.5-9B-GGUF/qwen3.5-9b-q4_k_m.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
-| qwen3.5-9b-q6_k.gguf | Qwen/Qwen3.5-9B-GGUF/qwen3.5-9b-q6_k.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
+| qwen3.5-9b-q4_k_m.gguf | unsloth/Qwen3.5-9B-GGUF/Qwen3.5-9B-Q4_K_M.gguf | 3885219b6810b007914f3a7950a8d1b469d598a5 | 03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8 | apache-2.0 | RESOLVED |
+| qwen3.5-9b-q6_k.gguf | unsloth/Qwen3.5-9B-GGUF/Qwen3.5-9B-Q6_K.gguf | 3885219b6810b007914f3a7950a8d1b469d598a5 | 91898433cf5ce0a8f45516a4cc3e9343b6e01d052d01f684309098c66a326c59 | apache-2.0 | RESOLVED |
 | qwen3.5-32b-q4_k_m.gguf | Qwen/Qwen3.5-32B-GGUF/qwen3.5-32b-q4_k_m.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
 | qwen3.5-coder-7b-q4.gguf | Qwen/Qwen3.5-Coder-7B-GGUF/qwen3.5-coder-7b-q4_k_m.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
-| phi-4-mini-3.8b-q4.gguf | microsoft/Phi-4-mini-instruct-GGUF/Phi-4-mini-instruct-Q4_K_M.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
+| phi-4-mini-3.8b-q4.gguf | unsloth/Phi-4-mini-instruct-GGUF/Phi-4-mini-instruct-Q4_K_M.gguf | 78eb92a46fc37e6b524df991ed9aca9bc6aa7b80 | 88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a | mit | RESOLVED |
 | qwen2.5-coder-3b-q4.gguf | Qwen/Qwen2.5-Coder-3B-Instruct-GGUF/qwen2.5-coder-3b-instruct-q4_k_m.gguf | f74adce6aa16316c625447af059dbebe4983757c | 724fb256bec1ff062b2f65e4569e871ad2e95ab2a3989723d1769c54294730b7 | other | RESOLVED |
 | skywork-or1-math-7b-q4.gguf | Skywork/Skywork-OR1-Math-7B-GGUF/skywork-or1-math-7b-q4_k_m.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
-| llama-3.2-3b-sql-instruct-q4.gguf | brittlewis12/Llama-3.2-3B-Instruct-GGUF/Llama-3.2-3B-Instruct-Q4_K_M.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
+| llama-3.2-3b-sql-instruct-q4.gguf | brittlewis12/Llama-3.2-3B-Instruct-GGUF/llama-3.2-3b-instruct.Q4_K_M.gguf | 2f58b68d3e03562aedf5761dc3b88ee4ad402787 | a8e4c3e7d90a7c9022b3215c046c5a9b1a5b82e42107466dd38771b3210399d1 | NOT PUBLISHED IN MODEL CARD | RESOLVED |
 | tablegpt2-7b-q4.gguf | TableGPT/TableGPT2-7B-GGUF/tablegpt2-7b-q4_k_m.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
 | nuextract-1.5-q4.gguf | numind/NuExtract-1.5-GGUF/nuextract-1.5-Q4_K_M.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
-| qwen3.5-2b-vision-q4.gguf | Qwen/Qwen3.5-VL-2B-GGUF/qwen3.5-vl-2b-q4_k_m.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
-| paddleocr-vl-0.9b-q4.gguf | PaddlePaddle/PaddleOCR-VL-GGUF/paddleocr-vl-0.9b-q4_k_m.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
+| qwen3.5-2b-vision-q4.gguf | unsloth/Qwen3.5-2B-GGUF/Qwen3.5-2B-Q4_K_M.gguf | f6d5376be1edb4d416d56da11e5397a961aca8ae | aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223 | apache-2.0 | RESOLVED |
+| paddleocr-vl-0.9b-q4.gguf | PaddlePaddle/PaddleOCR-VL-1.8-GGUF/PaddleOCR-VL-1.8-GGUF.gguf | 160d75aebaf1c56c6bd3b8b195e14d2a2b9b52a2 | 01583c92c074f87c87b6b79f40097848fdc79c752eb312dd77dfed4af61414ac | apache-2.0 | RESOLVED |
 | lfm2.5-vl-3b-q4.gguf | LiquidAI/LFM2.5-VL-3B-GGUF/LFM2.5-VL-3B-Q4_K_M.gguf | 6f730e9a2c454e8af9adc29db58e638e01e5957f | 2436cf4bbac9a16e5dfc7799a140e583c2bc15958f4b24a391f8a8b10ecb8884 | other | RESOLVED |
 | yolov11-nano.onnx | ultralytics/yolo11/yolo11n.onnx | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
 | speechbrain-ecapa.onnx | speechbrain/spkrec-ecapa-voxceleb/ecapa-tdnn.onnx | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
 | hy-mt3-1.8b-q5_k_m.gguf | Tencent-Hunyuan/HY-MT3-1.8B-GGUF/hy-mt3-1.8b-q5_k_m.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
-| granite-4.2-8b-q4.gguf | ibm-granite/granite-4.2-8b-GGUF/granite-4.2-8b-q4_k_m.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
+| granite-4.2-8b-q4.gguf | ibm-granite/granite-4.2-8b-GGUF/granite-4.2-8b-Q4_K_M.gguf | 40810e10af3567962da08f06a982d795f4238bd5 | 16a9369d0805f80b7377d25d87f937a90c05dc04ad79173a52001e42c9aab311 | apache-2.0 | RESOLVED |
 | readerlm-v2-1.5b-q5.gguf | jinaai/ReaderLM-v2-GGUF/readerlm-v2-q5_k_m.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
 | llama-guard-3-1b-q4.gguf | meta-llama/Llama-Guard-3-1B-GGUF/Llama-Guard-3-1B-Q4_K_M.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
 | graft-1b-agentic-q6.gguf | graft/Graft-1B-Agentic-GGUF/graft-1b-agentic-q6_k.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
-| granite-4.2-3b-q4.gguf | ibm-granite/granite-4.2-3b-GGUF/granite-4.2-3b-q4_k_m.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
+| granite-4.2-3b-q4.gguf | ibm-granite/granite-4.2-3b-GGUF/granite-4.2-3b-Q4_K_M.gguf | c40945d71cd90f249a56985e8155551a9188dc30 | e0406663965846ae22a403456eb826ccce5f450840491f71952f18a7cb78e7d5 | apache-2.0 | RESOLVED |
 | knowledge-moe-32b-q4.gguf | knowledge/moe-32b-GGUF/knowledge-moe-32b-q4_k_m.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |

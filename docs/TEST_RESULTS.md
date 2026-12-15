@@ -44,10 +44,10 @@
 
 | Check | Result |
 |---|---|
-| `check_pins_file.py models/pins.proposed.json` | REFUSED — 112 problems |
-| RESOLVED entries | 4 (smollm2-135m, lfm2.5-1.2b-thinking, qwen2.5-coder-3b, lfm2.5-vl-3b) |
-| BLOCKED entries | 28 (20x 401 Unauthorized gated models, 8x path not found) |
-| Status | **BLOCKED** — requires HF license acceptance + path corrections |
+| `check_pins_file.py models/pins.proposed.json` | REFUSED — 64 problems (16 entries still BLOCKED) |
+| RESOLVED entries | 16 (bekko-embedding-a8m, arch-router-1.5b-q3_k_m, qwen3.5-0.8b-q5_k_m, smollm2-135m, lfm2.5-1.2b-thinking, sensevoice-small-q8_0, qwen3.5-9b-q4_k_m, qwen3.5-9b-q6_k, phi-4-mini-3.8b-q4, qwen2.5-coder-3b, llama-3.2-3b-sql-instruct-q4, qwen3.5-2b-vision-q4, paddleocr-vl-0.9b-q4, lfm2.5-vl-3b, granite-4.2-8b-q4, granite-4.2-3b-q4) |
+| BLOCKED entries | 16 (13x repo not found/401 — manifest publisher guesses do not exist on HF; 3x path not present: tinybert has no `tinybert-l2-msmarco.int8.onnx`, yolov11 repo ships only `.pt`, speechbrain repo ships only `.ckpt`) |
+| Status | **BLOCKED** — remaining 16 need owner-approved publisher corrections (unofficial quantizers only) or model substitution decisions; no `--allow-unpinned`, no guessed hashes |
 
 ---
 
@@ -61,14 +61,16 @@
 | Errors | 0 |
 | Skipped | 18 |
 
-### 4 Failures (all environment artifacts, not product bugs)
+### 4 Former Failures — all fixed and verified passing locally
 
-| Test | Root cause |
+| Test | Root cause → fix |
 |---|---|
-| `test_agent5_adversarial_verification.py::test_self_healing_sandbox_strips_ambient_secrets` | bwrap sandbox cannot exec venv python at `/tmp/opencode/...` (sandbox mount doesn't include that path) |
-| `test_audit/unit/test_tools_coverage.py::test_set_volume` | No audio stack/PipeWire in this shell context → MagicMock instead of string |
-| `test_ecosystem_hardening.py::test_sharness_ai_jail_bwrap_ro_git_and_self_healing_executor` | Same bwrap sandbox venv-path issue |
-| `test_gate46_tools_backbone.py::test_open_application_searches_local_desktop_metadata` | Test expects fixture `org.example.diff.desktop`; real GNOME desktop ships `org.gnome.Papers.desktop` |
+| `test_agent5_adversarial_verification.py::test_self_healing_sandbox_strips_ambient_secrets` | bwrap sandbox `execvp …/venv/bin/python: ENOENT` — `landlock_policy.build_kernel_sandbox_cmd` bound only the venv root; venv python is a symlink chain (venv → uv `cpython-3.12-…` symlink dir → `cpython-3.12.16-…`). Fix: bind every readlink hop + resolved root + symlinked ancestor components (read-only, sensitive-path filtered) |
+| `test_ecosystem_hardening.py::test_sharness_ai_jail_bwrap_ro_git_and_self_healing_executor` | Same sandbox symlink-chain bind bug → same fix |
+| `test_audit/unit/test_tools_coverage.py::test_set_volume` | Mock returned bare MagicMock stdout fed to `re.search` on wpctl hosts → mock now returns `CompletedProcess`-shaped `stdout="Volume: 0.50"` |
+| `test_gate46_tools_backbone.py::test_open_application_searches_local_desktop_metadata` | System `/usr/share/applications` Name-match (`org.gnome.Papers`) shadowed the user-local GenericName fallback → `open_application` now honours XDG dir priority for fallback matches |
+
+Targeted rerun of all 4 + regression subsets (`test_ecosystem_hardening`, `acceptance/`, gate46, tools coverage/batch4/hardening, code sandbox, download models, pins) — all pass.
 
 ---
 
@@ -196,7 +198,7 @@ fractional-scaling echo, installer OS-parity dry-run) — no coverage lost.
 
 | Item | Reason |
 |---|---|
-| RY-03 full pinning | 28 models BLOCKED: 20 need HF license acceptance (gated), 8 need path corrections |
+| RY-03 full pinning | 16/32 RESOLVED. Remaining 16 BLOCKED: 13 manifest publisher guesses do not exist on HF (only unofficial-quantizer re-uploads found — owner must approve publisher trust), tinybert/yolov11/speechbrain repos ship no matching ONNX file |
 | G4-2 Reboot persistence | Requires VM reboot + snapshot |
 | G4-3 Voice E2E | Requires real audio hardware + Ollama model |
 | G4-4 Memory pressure | Requires 60-min RSS/swap soak test |

@@ -269,8 +269,14 @@ def test_get_system_stats():
 
 
 def test_set_volume(monkeypatch):
-    """CB: set_volume works with mocked amixer."""
-    monkeypatch.setattr(tools.subprocess, "run", MagicMock(return_value=MagicMock(returncode=0)))
+    """CB: set_volume works with mocked amixer.
+
+    The mock must return a CompletedProcess-shaped result with a string
+    stdout: the wpctl adapter regex-parses volume output, so a bare
+    MagicMock stdout raised TypeError on hosts where wpctl exists.
+    """
+    fake = MagicMock(returncode=0, stdout="Volume: 0.50\n", stderr="")
+    monkeypatch.setattr(tools.subprocess, "run", MagicMock(return_value=fake))
     result = tools.set_volume(50)
     assert isinstance(result, str)
 
