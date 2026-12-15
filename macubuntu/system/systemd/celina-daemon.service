@@ -22,6 +22,7 @@ SystemCallFilter=~@privileged @resources @mount @reboot @swap @module @raw-io @o
 SystemCallErrorNumber=EPERM
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 
+Slice=celina-ai.slice
 MemoryHigh=128M
 MemoryMax=512M
 CPUQuota=25%

@@ -446,11 +446,31 @@ stage_perf_fusion_wave_ab() {
 if is_true "$ENABLE_CELINA_AI_SLICE"; then
     step "Deploying celina-ai.slice (CGroup isolation for Celina AI workloads)..."
     copy_root_file "$REPO_DIR/system/systemd/celina-ai.slice" /etc/systemd/system/celina-ai.slice 644
+    # User-manager slice: celina.service/celina-eventd.service reference it via
+    # Slice=celina-ai.slice in their unit templates (system slice above does not
+    # apply to --user units, which live in the user@UID hierarchy). Rendered
+    # with the same profile-scaled ceilings as the system slice; install.sh
+    # copies the static file only when this rendered copy is absent.
+    {
+        echo "[Unit]"
+        echo "Description=Dedicated cgroup slice for Celina AI workloads (Ollama/llama.cpp + Celina daemon)"
+        echo "Documentation=file:///usr/share/macubuntu/ARCHITECTURE.md"
+        echo ""
+        echo "[Slice]"
+        echo "CPUWeight=${CELINA_CPU_WEIGHT:-50}"
+        echo "IOWeight=${CELINA_IO_WEIGHT:-50}"
+        echo "CPUQuota=200%"
+        echo "MemoryHigh=${CELINA_SLICE_HIGH:-4G}"
+        echo "MemoryMax=${CELINA_SLICE_MAX:-6G}"
+        echo "MemorySwapMax=2G"
+        echo "ManagedOOMMemoryPressure=kill"
+    } | write_user_file "$HOME/.config/systemd/user/celina-ai.slice" 644
     if [[ "$DRY_RUN" != "1" ]]; then
         sudo systemctl daemon-reload 2>/dev/null || true
+        run_as_user systemctl --user daemon-reload 2>/dev/null || true
     fi
-    echo "      ✅ celina-ai.slice installed (CPUWeight=50, IOWeight=50, CPUQuota=200%, MemoryHigh=4G)"
-    record_manual "Assign Celina services to celina-ai.slice: systemctl set-property <service> Slice=celina-ai.slice"
+    echo "      ✅ celina-ai.slice installed (system + user; CPUWeight=50, IOWeight=50, CPUQuota=200%, MemoryHigh=4G)"
+    echo "      ℹ️  Celina user services join it automatically via Slice=celina-ai.slice in their unit templates"
 else
     echo "    ℹ️  celina-ai.slice skipped (ENABLE_CELINA_AI_SLICE=false)"
 fi

@@ -1,0 +1,64 @@
+# G08 — Runtime resource measurements (evidence inventory, 2026-12-15)
+
+**Status: IN PROGRESS evidence — not a gate pass.** G08 still needs GPU
+measurements on a real GPU host, PSI/swap time-series under load, and
+supported-system (8/16/32 GB) measurements. This file records what was
+measured on the test VM plus the code wiring it exposed.
+
+## Test host
+
+| Item | Value |
+|---|---|
+| Host | `ubuntu` VM (VirtualBox), kernel 7.0.0-48-generic |
+| OS | Ubuntu 26.04 LTS, GNOME Shell 50.1 (Wayland), systemd 259 |
+| RAM | 8,188 MB total; 6,615 MB used at measurement (Firefox + OpenCode + test suite resident); 1,572 MB available |
+| Swap | none (`/proc/swaps` empty — this VM had a manual Celina install, Stage 35 ZRAM not yet applied; a real install deploys `zram-size = ram`) |
+| PSI (`/proc/pressure/memory`) | `some avg10=0.00 avg60=0.00 avg300=0.00`; `full` identical (no current pressure; cumulative totals non-zero) |
+| systemd-oomd | active; journal: "No swap; memory pressure usage will be degraded" |
+| GPU | VMware SVGA II; `glxinfo`: llvmpipe (software), direct rendering Yes — **no discrete-GPU evidence obtainable here** |
+
+## Per-unit memory (cgroup MemoryCurrent, `systemctl show`)
+
+| Unit | State | MemoryCurrent |
+|---|---|---|
+| `celina.service` | active | 53.6 MB (MemoryHigh 128M / MemoryMax 512M) |
+| `celina-eventd.service` | active | 56.1 MB (MemoryHigh 96M / MemoryMax 384M) |
+| `snapd` | active | 88.8 MB — kept: Ubuntu's Firefox is a snap |
+| `localsearch-3` (user) | active on this manual-install VM | 61.3 MB — masked by Stage 45 under the default lightweight search backend on a real install |
+| `fwupd` | active | 14.2 MB |
+| evolution trio (user) | active | ~19 MB total — kept (D-Bus activated by GNOME accounts) |
+| `cups` + `cups-browsed` | active | 3.3 + 4.1 MB |
+| `colord` | active | 6.7 MB — kept (D-Bus activated only when used) |
+| `ModemManager` | active | 2.9 MB |
+| `avahi-daemon` | active | 1.0 MB — kept (AirPlay/LocalSend mDNS) |
+
+## Slice wiring fix (this session)
+
+`celina-ai.slice` existed (Stage 35 installed it as a **system** slice and
+recorded a manual `set-property` step), but the Celina **user** services
+never referenced any slice, so the caps were not in effect (services ran
+under `app.slice`; `celina-ai.slice` showed unset MemoryCurrent).
+
+Fixed:
+
+- `celina.service`, `celina-eventd.service`, `celina-daemon.service`
+  templates now carry `Slice=celina-ai.slice`.
+- `features/celina/install.sh` installs `celina-ai.slice` +
+  `celina-sandbox.slice` into `~/.config/systemd/user/` (no-clobber, so a
+  Stage-35 profile-scaled copy wins).
+- Stage 35 renders the user slice with the same profile-scaled ceilings
+  (`CELINA_SLICE_HIGH/MAX`, CPU/IO weights) as the system slice and drops
+  the manual `set-property` step.
+
+Live verification on this VM: slice file installed as a user unit
+(`MemoryMax=6442450944` loaded from the static file), scratch service with
+`Slice=celina-ai.slice` started and landed in
+`/user.slice/user-1000.slice/user@1000.service/celina.slice/celina-ai.slice/zz-slicetest.service`;
+a service referencing a not-yet-installed slice also starts (systemd
+synthesizes it), so ops-only installs degrade gracefully.
+
+## Still needed for G08 PASS
+
+- GPU memory-release / VRAM measurements on a discrete-GPU host (V5/V9/V14)
+- PSI + swap time-series under sustained load (60-min soak, G4-4 criteria)
+- Measurements on each supported tier (8/16/32 GB) with the ZRAM profile applied

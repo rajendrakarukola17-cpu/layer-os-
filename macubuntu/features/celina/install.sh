@@ -590,6 +590,22 @@ for unit in celina celina-eventd celina-daemon; do
     fi
 done
 
+# Install the cgroup slice units the services reference via Slice=
+# (celina-ai.slice for the daemons, celina-sandbox.slice for bwrap children
+# launched via systemd-run). Without these files systemd synthesizes the
+# slices with default (unbounded) ceilings, silently losing the caps.
+for slice in celina-ai celina-sandbox; do
+    src="${UNIT_SRC_DIR}/${slice}.slice"
+    [[ -f "$src" ]] || continue
+    if [ "$DRY_RUN" = true ]; then
+        log "[dry-run] would install systemd slice: ${slice}.slice from ${src}"
+    else
+        # --no-clobber: never overwrite a profile-scaled slice rendered by
+        # Stage 35 (runs before Stage 70); the static file is the fallback.
+        install -C -m 644 "$src" "${SYSTEMD_DIR}/${slice}.slice" || { fail "Failed to install ${slice}.slice; earlier installation changes may be partial"; exit 1; }
+    fi
+done
+
 # System-level services (e.g. ollama.service) installed under /etc must be 0644,
 # not 0600, even when the installer runs with umask 077.
 run chmod 644 /etc/systemd/system/ollama.service 2>/dev/null || true
