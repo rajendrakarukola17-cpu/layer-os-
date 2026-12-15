@@ -31,7 +31,6 @@ from celina_pkg import (
     documents,
     embeddings,
     evidence,
-    gear0_5_1_mirage,
     guardrails,
     net_policy,
     os_events,
@@ -2090,9 +2089,7 @@ def computer_type(
     approval_cb: ApprovalCallback | None = None,
 ) -> str:
     """Delegated to ``celina_pkg.tools.vision.computer_type`` (single authority)."""
-    return _vision_computer_type(
-        text, selector=selector, submit=submit, approval_cb=approval_cb
-    )
+    return _vision_computer_type(text, selector=selector, submit=submit, approval_cb=approval_cb)
 
 
 def _mirage_vision_triage(
@@ -2103,9 +2100,7 @@ def _mirage_vision_triage(
     ram_tier: str = "16gb",
 ) -> tuple[Any | None, Any | None]:
     """Delegated to ``celina_pkg.tools.vision._mirage_vision_triage`` (single authority)."""
-    return _vision_mirage_vision_triage(
-        image_path, prompt=prompt, lang=lang, ram_tier=ram_tier
-    )
+    return _vision_mirage_vision_triage(image_path, prompt=prompt, lang=lang, ram_tier=ram_tier)
 
 
 def vision_ocr(
@@ -2133,9 +2128,7 @@ def ghostdesk_click(
     approval_cb: ApprovalCallback | None = None,
 ) -> str:
     """Delegated to ``celina_pkg.tools.vision.ghostdesk_click`` (single authority)."""
-    return _vision_ghostdesk_click(
-        selector, x=x, y=y, approval_cb=approval_cb
-    )
+    return _vision_ghostdesk_click(selector, x=x, y=y, approval_cb=approval_cb)
 
 
 _APPROVAL_TOOL_MAP: dict[str, Callable[..., Any]] = {

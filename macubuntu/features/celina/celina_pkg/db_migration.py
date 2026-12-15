@@ -108,8 +108,14 @@ _MAX_RECEIPT_BYTES = 65_536
 
 
 def _file_metadata(info: os.stat_result) -> tuple[int, int, int, int, int, int]:
-    return (info.st_mode, info.st_dev, info.st_ino, info.st_size,
-            info.st_mtime_ns, info.st_ctime_ns)
+    return (
+        info.st_mode,
+        info.st_dev,
+        info.st_ino,
+        info.st_size,
+        info.st_mtime_ns,
+        info.st_ctime_ns,
+    )
 
 
 def _opened_regular_file(path: Path) -> int:
@@ -128,8 +134,11 @@ def _opened_regular_file(path: Path) -> int:
 def _unchanged_open_file(path: Path, fd: int, initial: os.stat_result) -> None:
     after = os.fstat(fd)
     current = os.stat(path, follow_symlinks=False)
-    if (not stat.S_ISREG(current.st_mode) or _file_metadata(initial) != _file_metadata(after) or
-            _file_metadata(initial) != _file_metadata(current)):
+    if (
+        not stat.S_ISREG(current.st_mode)
+        or _file_metadata(initial) != _file_metadata(after)
+        or _file_metadata(initial) != _file_metadata(current)
+    ):
         raise ValueError("File changed during inspection")
 
 
@@ -192,37 +201,54 @@ def _load_receipt(path: Path) -> tuple[object, tuple[int, int, int, int, int, in
 def _valid_fingerprint(value: object, *, optional: bool) -> bool:
     if value is None:
         return optional
-    return (isinstance(value, list) and len(value) == 6 and
-            all(type(item) is int for item in value[:5]) and
-            all(item >= 0 for item in value[:3]) and
-            isinstance(value[5], str) and re.fullmatch(r"[0-9a-f]{64}", value[5]) is not None)
+    return (
+        isinstance(value, list)
+        and len(value) == 6
+        and all(type(item) is int for item in value[:5])
+        and all(item >= 0 for item in value[:3])
+        and isinstance(value[5], str)
+        and re.fullmatch(r"[0-9a-f]{64}", value[5]) is not None
+    )
 
 
 def _receipt_matches(source: Path, destination: Path) -> bool:
     try:
         receipt_path = _receipt_path(destination)
         receipt, receipt_metadata = _load_receipt(receipt_path)
-        if (not isinstance(receipt, dict) or
-                set(receipt) != {"version", "source", "destination", "device", "inode", "source_state"} or
-                type(receipt["version"]) is not int or receipt["version"] != 1 or
-                receipt["source"] != str(source.absolute()) or
-                receipt["destination"] != str(destination.absolute()) or
-                type(receipt["device"]) is not int or receipt["device"] < 0 or
-                type(receipt["inode"]) is not int or receipt["inode"] < 0 or
-                not isinstance(receipt["source_state"], list) or len(receipt["source_state"]) != 2 or
-                not _valid_fingerprint(receipt["source_state"][0], optional=False) or
-                not _valid_fingerprint(receipt["source_state"][1], optional=True)):
+        if (
+            not isinstance(receipt, dict)
+            or set(receipt)
+            != {"version", "source", "destination", "device", "inode", "source_state"}
+            or type(receipt["version"]) is not int
+            or receipt["version"] != 1
+            or receipt["source"] != str(source.absolute())
+            or receipt["destination"] != str(destination.absolute())
+            or type(receipt["device"]) is not int
+            or receipt["device"] < 0
+            or type(receipt["inode"]) is not int
+            or receipt["inode"] < 0
+            or not isinstance(receipt["source_state"], list)
+            or len(receipt["source_state"]) != 2
+            or not _valid_fingerprint(receipt["source_state"][0], optional=False)
+            or not _valid_fingerprint(receipt["source_state"][1], optional=True)
+        ):
             return False
         info = os.stat(destination, follow_symlinks=False)
-        if (not stat.S_ISREG(info.st_mode) or
-                (info.st_dev, info.st_ino) != (receipt["device"], receipt["inode"])):
+        if not stat.S_ISREG(info.st_mode) or (info.st_dev, info.st_ino) != (
+            receipt["device"],
+            receipt["inode"],
+        ):
             return False
         if _source_state(source) != receipt["source_state"]:
             return False
         after = os.stat(destination, follow_symlinks=False)
         receipt_after = os.stat(receipt_path, follow_symlinks=False)
-        return (stat.S_ISREG(after.st_mode) and _file_metadata(after) == _file_metadata(info) and
-                stat.S_ISREG(receipt_after.st_mode) and _file_metadata(receipt_after) == receipt_metadata)
+        return (
+            stat.S_ISREG(after.st_mode)
+            and _file_metadata(after) == _file_metadata(info)
+            and stat.S_ISREG(receipt_after.st_mode)
+            and _file_metadata(receipt_after) == receipt_metadata
+        )
     except (OSError, UnicodeError, ValueError, RecursionError):
         return False
 

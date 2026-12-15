@@ -140,12 +140,14 @@ def _load_manifest(manifest_path: Path) -> dict:
     return data
 
 
-def retire(db_path: str | Path, *, quarantine_dir: str | Path,
-           confirm_retire: bool = False) -> dict:
+def retire(
+    db_path: str | Path, *, quarantine_dir: str | Path, confirm_retire: bool = False
+) -> dict:
     """Archive then drop the legacy table. Requires explicit confirmation."""
     if not confirm_retire:
         raise L1RetirementError(
-            "retire requires confirm_retire=True (operator approval after review)")
+            "retire requires confirm_retire=True (operator approval after review)"
+        )
     path = Path(db_path)
     info = classify(path)
     if info["status"] == "absent":
@@ -169,7 +171,8 @@ def retire(db_path: str | Path, *, quarantine_dir: str | Path,
     report = _bv.validate_snapshot(snapshot, expected_sha256=snapshot_sha, probe_table=LEGACY_TABLE)
     if not report["ok"] or report["probe_rows"] != info["legacy_rows"]:
         raise L1RetirementError(
-            f"quarantine snapshot failed validation; legacy table untouched: {report}")
+            f"quarantine snapshot failed validation; legacy table untouched: {report}"
+        )
 
     manifest: dict = {
         "schema": _SCHEMA,
@@ -197,7 +200,8 @@ def retire(db_path: str | Path, *, quarantine_dir: str | Path,
         if LEGACY_TABLE in tables or v2_after != info["v2_rows"] or integrity != "ok":
             conn.rollback()
             raise L1RetirementError(
-                "in-transaction verification failed; DROP rolled back, nothing changed")
+                "in-transaction verification failed; DROP rolled back, nothing changed"
+            )
         conn.commit()
     finally:
         conn.close()
@@ -216,16 +220,25 @@ def retire(db_path: str | Path, *, quarantine_dir: str | Path,
         "integrity": after.get("integrity"),
         "vacuum": vacuum,
     }
-    if after.get("legacy_present") or after.get("v2_rows") != info["v2_rows"] \
-            or after.get("integrity") != "ok":
+    if (
+        after.get("legacy_present")
+        or after.get("v2_rows") != info["v2_rows"]
+        or after.get("integrity") != "ok"
+    ):
         manifest["status"] = "dropped_unverified"
         _atomic_write_json(manifest_path, manifest)
         raise L1RetirementError(
-            "DROP committed but post-verification failed; snapshot retained for restore")
+            "DROP committed but post-verification failed; snapshot retained for restore"
+        )
     manifest["status"] = "completed"
     _atomic_write_json(manifest_path, manifest)
-    return {"status": "completed", "changed": True, "txid": txid,
-            "quarantine_dir": str(tx_dir), "manifest": manifest}
+    return {
+        "status": "completed",
+        "changed": True,
+        "txid": txid,
+        "quarantine_dir": str(tx_dir),
+        "manifest": manifest,
+    }
 
 
 def _checkpoint_and_clear_sidecars(path: Path) -> None:
@@ -246,17 +259,20 @@ def _checkpoint_and_clear_sidecars(path: Path) -> None:
         pass
     if wal.exists() and wal.stat().st_size > 0:
         raise L1RetirementError(
-            "uncheckpointed WAL content remains; stop writers and checkpoint first")
+            "uncheckpointed WAL content remains; stop writers and checkpoint first"
+        )
     wal.unlink(missing_ok=True)
     shm.unlink(missing_ok=True)
 
 
-def restore(db_path: str | Path, quarantine_dir: str | Path, txid: str, *,
-            confirm_restore: bool = False) -> dict:
+def restore(
+    db_path: str | Path, quarantine_dir: str | Path, txid: str, *, confirm_restore: bool = False
+) -> dict:
     """Undo a retirement from its quarantine snapshot (fail-closed, narrow)."""
     if not confirm_restore:
         raise L1RetirementError(
-            "restore requires confirm_restore=True (operator approval after review)")
+            "restore requires confirm_restore=True (operator approval after review)"
+        )
     path = Path(db_path)
     if path.is_symlink():
         raise L1RetirementError(f"refusing symlinked database: {path}")
@@ -279,14 +295,18 @@ def restore(db_path: str | Path, quarantine_dir: str | Path, txid: str, *,
     if current["v2_rows"] != manifest["after"]["v2_rows"]:
         raise L1RetirementError(
             "v2 row count changed since retirement (post-retirement writes exist); "
-            "refusing file-replace restore — operator must merge manually")
+            "refusing file-replace restore — operator must merge manually"
+        )
 
     tmp = path.with_name(f".{path.name}.restore-{txid}.tmp")
     _bv.snapshot_database(snapshot, tmp)
     rebuilt = classify(tmp)
-    if not rebuilt.get("legacy_present") or rebuilt.get("legacy_rows") != manifest["before"]["legacy_rows"] \
-            or rebuilt.get("v2_rows") != manifest["before"]["v2_rows"] \
-            or rebuilt.get("integrity") != "ok":
+    if (
+        not rebuilt.get("legacy_present")
+        or rebuilt.get("legacy_rows") != manifest["before"]["legacy_rows"]
+        or rebuilt.get("v2_rows") != manifest["before"]["v2_rows"]
+        or rebuilt.get("integrity") != "ok"
+    ):
         tmp.unlink(missing_ok=True)
         raise L1RetirementError(f"rebuilt DB failed verification; original untouched: {rebuilt}")
     os.replace(tmp, path)
