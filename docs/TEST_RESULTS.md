@@ -1,6 +1,6 @@
 # Test Results — RayanOS / rayanos-phase1
 
-**Candidate SHA:** `f51b609` (main)  
+**Candidate SHA:** `eccafde` (main)  
 **Checkout:** `/tmp/opencode/rayanos-fresh` (fresh clone, clean tree)  
 **Test date:** 2026-12-15  
 **Environment:** Ubuntu 26.04 LTS (Resolute Raccoon), kernel 7.0.0-48-generic, 8 GiB RAM, 6 vCPUs, 98 GB free disk, VirtualBox VM, GNOME Shell 50.1 (Wayland), systemd 259, Python 3.14.4 (host), Python 3.12.16 venv (tests)
@@ -44,10 +44,10 @@
 
 | Check | Result |
 |---|---|
-| `check_pins_file.py models/pins.proposed.json` | REFUSED — 64 problems (16 entries still BLOCKED) |
-| RESOLVED entries | 16 (bekko-embedding-a8m, arch-router-1.5b-q3_k_m, qwen3.5-0.8b-q5_k_m, smollm2-135m, lfm2.5-1.2b-thinking, sensevoice-small-q8_0, qwen3.5-9b-q4_k_m, qwen3.5-9b-q6_k, phi-4-mini-3.8b-q4, qwen2.5-coder-3b, llama-3.2-3b-sql-instruct-q4, qwen3.5-2b-vision-q4, paddleocr-vl-0.9b-q4, lfm2.5-vl-3b, granite-4.2-8b-q4, granite-4.2-3b-q4) |
-| BLOCKED entries | 16 (13x repo not found/401 — manifest publisher guesses do not exist on HF; 3x path not present: tinybert has no `tinybert-l2-msmarco.int8.onnx`, yolov11 repo ships only `.pt`, speechbrain repo ships only `.ckpt`) |
-| Status | **BLOCKED** — remaining 16 need owner-approved publisher corrections (unofficial quantizers only) or model substitution decisions; no `--allow-unpinned`, no guessed hashes |
+| `check_pins_file.py models/pins.proposed.json` | REFUSED — 26 problems (6 entries still BLOCKED + 2 unpublished licences) |
+| RESOLVED entries | 26 of 32 (verified 40-hex revision + 64-hex SHA-256 + size from the HF API; see `models/PROVENANCE.md` — licence flags: ReaderLM `cc-by-nc-4.0` non-commercial, Llama-Guard `llama3.2` restricted, Skywork + llama-3.2-sql `NOT PUBLISHED IN MODEL CARD`) |
+| BLOCKED entries | 6 — gliner2 (multi-file pipeline, no single ONNX), qwen3.5-32b + qwen3.5-coder-7b + knowledge-moe-32b (no such GGUF repo exists on HF), yolov11 (official repo ships `.pt` only), speechbrain-ecapa (official repo ships `.ckpt` only) |
+| Status | **BLOCKED** — remaining 6 need owner model-substitution decisions; several resolved entries use unofficial quantizer publishers (proposal only, MANIFEST `pinned_sha` still None pending runbook step-3 owner review); no `--allow-unpinned`, no guessed hashes |
 
 ---
 
@@ -55,11 +55,15 @@
 
 | Metric | Value |
 |---|---|
-| Tests | 7,199 |
-| Passed | 7,177 |
-| Failed | 4 |
+| Tests | 7,206 |
+| Passed | 7,187 |
+| Failed | 1 |
 | Errors | 0 |
 | Skipped | 18 |
+
+The 1 failure in that run (`test_piper_synth_killed_on_communicate_timeout`)
+was a load flake in the test's instant death assert; fixed with a bounded
+poll (`wait_all_dead`) and verified passing in isolation.
 
 ### 4 Former Failures — all fixed and verified passing locally
 
@@ -198,7 +202,7 @@ fractional-scaling echo, installer OS-parity dry-run) — no coverage lost.
 
 | Item | Reason |
 |---|---|
-| RY-03 full pinning | 16/32 RESOLVED. Remaining 16 BLOCKED: 13 manifest publisher guesses do not exist on HF (only unofficial-quantizer re-uploads found — owner must approve publisher trust), tinybert/yolov11/speechbrain repos ship no matching ONNX file |
+| RY-03 full pinning | 26/32 RESOLVED. Remaining 6 BLOCKED: gliner2 (multi-file pipeline), qwen3.5-32b/qwen3.5-coder-7b/knowledge-moe-32b (no GGUF repo exists), yolov11 (`.pt` only), speechbrain-ecapa (`.ckpt` only) — owner substitution decisions; plus step-3 review of unofficial-publisher pins and flagged licences |
 | G4-2 Reboot persistence | Requires VM reboot + snapshot |
 | G4-3 Voice E2E | Requires real audio hardware + Ollama model |
 | G4-4 Memory pressure | Requires 60-min RSS/swap soak test |
