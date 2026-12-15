@@ -60,7 +60,7 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     # (see `pin_verified_hashes` below).
     "qwen3.5-0.8b-q5_k_m.gguf": (
         "unsloth/Qwen3.5-0.8B-GGUF",  # UNVERIFIED
-        "qwen3.5-0.8b-q5_k_m.gguf",  # UNVERIFIED
+        "Qwen3.5-0.8B-Q5_K_M.gguf",  # UNVERIFIED — confirmed case from HF tree
         None,
         650 * 1024 * 1024,
     ),
@@ -153,7 +153,7 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     # UNVERIFIED URL
     "llama-3.2-3b-sql-instruct-q4.gguf": (
         "brittlewis12/Llama-3.2-3B-Instruct-GGUF",
-        "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+        "llama-3.2-3b-instruct.Q4_K_M.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
         2019000000,
     ),
@@ -216,7 +216,7 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     # UNVERIFIED URL
     "granite-4.2-8b-q4.gguf": (
         "ibm-granite/granite-4.2-8b-GGUF",
-        "granite-4.2-8b-q4_k_m.gguf",
+        "granite-4.2-8b-Q4_K_M.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
         5369000000,
     ),
@@ -244,7 +244,7 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     # UNVERIFIED URL
     "granite-4.2-3b-q4.gguf": (
         "ibm-granite/granite-4.2-3b-GGUF",
-        "granite-4.2-3b-q4_k_m.gguf",
+        "granite-4.2-3b-Q4_K_M.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
         2405000000,
     ),

@@ -11,8 +11,8 @@ BLOCKED means the value could not be fetched and confirmed — it was NOT guesse
 | gliner2-edge-multi.int8.onnx | urchade/gliner2_multi-v1/gliner2-edge-multi.int8.onnx | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
 | qwen3.5-0.8b-q5_k_m.gguf | unsloth/Qwen3.5-0.8B-GGUF/qwen3.5-0.8b-q5_k_m.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
 | botpsy-0.8b-q4_k_m.gguf | botpsy/BotPsy-0.8B-GGUF/botpsy-0.8b-q4_k_m.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
-| smollm2-135m-q4_k_m.gguf | bartowski/SmolLM2-135M-Instruct-GGUF/SmolLM2-135M-Instruct-Q4_K_M.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
-| lfm2.5-1.2b-thinking-q4_k_m.gguf | LiquidAI/LFM2.5-1.2B-Thinking-GGUF/LFM2.5-1.2B-Thinking-Q4_K_M.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
+| smollm2-135m-q4_k_m.gguf | bartowski/SmolLM2-135M-Instruct-GGUF/SmolLM2-135M-Instruct-Q4_K_M.gguf | 09816acd5d99df7be770d85ea30822623dab342c | 2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d | apache-2.0 | RESOLVED |
+| lfm2.5-1.2b-thinking-q4_k_m.gguf | LiquidAI/LFM2.5-1.2B-Thinking-GGUF/LFM2.5-1.2B-Thinking-Q4_K_M.gguf | b71945805f7d4d87dabd73e26098d44bcad6c35f | 4a1e1824f71091f368137b6966094461019f6af3a5aadd96033bee59fc9eaeea | other | RESOLVED |
 | sensevoice-small-q8_0.gguf | lovemefan/SenseVoice-gguf/sensevoice-small-q8_0.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
 | svara-tts-v1.gguf | svara/svara-tts-v1-gguf/svara-tts-v1.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
 | qwen3.5-9b-q4_k_m.gguf | Qwen/Qwen3.5-9B-GGUF/qwen3.5-9b-q4_k_m.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
@@ -20,14 +20,14 @@ BLOCKED means the value could not be fetched and confirmed — it was NOT guesse
 | qwen3.5-32b-q4_k_m.gguf | Qwen/Qwen3.5-32B-GGUF/qwen3.5-32b-q4_k_m.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
 | qwen3.5-coder-7b-q4.gguf | Qwen/Qwen3.5-Coder-7B-GGUF/qwen3.5-coder-7b-q4_k_m.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
 | phi-4-mini-3.8b-q4.gguf | microsoft/Phi-4-mini-instruct-GGUF/Phi-4-mini-instruct-Q4_K_M.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
-| qwen2.5-coder-3b-q4.gguf | Qwen/Qwen2.5-Coder-3B-Instruct-GGUF/qwen2.5-coder-3b-instruct-q4_k_m.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
+| qwen2.5-coder-3b-q4.gguf | Qwen/Qwen2.5-Coder-3B-Instruct-GGUF/qwen2.5-coder-3b-instruct-q4_k_m.gguf | f74adce6aa16316c625447af059dbebe4983757c | 724fb256bec1ff062b2f65e4569e871ad2e95ab2a3989723d1769c54294730b7 | other | RESOLVED |
 | skywork-or1-math-7b-q4.gguf | Skywork/Skywork-OR1-Math-7B-GGUF/skywork-or1-math-7b-q4_k_m.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
 | llama-3.2-3b-sql-instruct-q4.gguf | brittlewis12/Llama-3.2-3B-Instruct-GGUF/Llama-3.2-3B-Instruct-Q4_K_M.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
 | tablegpt2-7b-q4.gguf | TableGPT/TableGPT2-7B-GGUF/tablegpt2-7b-q4_k_m.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
 | nuextract-1.5-q4.gguf | numind/NuExtract-1.5-GGUF/nuextract-1.5-Q4_K_M.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
 | qwen3.5-2b-vision-q4.gguf | Qwen/Qwen3.5-VL-2B-GGUF/qwen3.5-vl-2b-q4_k_m.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
 | paddleocr-vl-0.9b-q4.gguf | PaddlePaddle/PaddleOCR-VL-GGUF/paddleocr-vl-0.9b-q4_k_m.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
-| lfm2.5-vl-3b-q4.gguf | LiquidAI/LFM2.5-VL-3B-GGUF/LFM2.5-VL-3B-Q4_K_M.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
+| lfm2.5-vl-3b-q4.gguf | LiquidAI/LFM2.5-VL-3B-GGUF/LFM2.5-VL-3B-Q4_K_M.gguf | 6f730e9a2c454e8af9adc29db58e638e01e5957f | 2436cf4bbac9a16e5dfc7799a140e583c2bc15958f4b24a391f8a8b10ecb8884 | other | RESOLVED |
 | yolov11-nano.onnx | ultralytics/yolo11/yolo11n.onnx | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
 | speechbrain-ecapa.onnx | speechbrain/spkrec-ecapa-voxceleb/ecapa-tdnn.onnx | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
 | hy-mt3-1.8b-q5_k_m.gguf | Tencent-Hunyuan/HY-MT3-1.8B-GGUF/hy-mt3-1.8b-q5_k_m.gguf | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |

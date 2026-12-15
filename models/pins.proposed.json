@@ -5,7 +5,7 @@
     "hf_path": "bekko-embedding-a8m.onnx",
     "pinned_sha256_current": null,
     "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
+    "reason": "HTTPError: HTTP Error 401: Unauthorized",
     "revision": null,
     "sha256": null,
     "license": "NOT VERIFIED"
@@ -16,7 +16,7 @@
     "hf_path": "tinybert-l2-msmarco.int8.onnx",
     "pinned_sha256_current": null,
     "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
+    "reason": "ValueError: path tinybert-l2-msmarco.int8.onnx not present in repo tree",
     "revision": null,
     "sha256": null,
     "license": "NOT VERIFIED"
@@ -27,7 +27,7 @@
     "hf_path": "arch-router-1.5b-q3_k_m.gguf",
     "pinned_sha256_current": null,
     "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
+    "reason": "HTTPError: HTTP Error 401: Unauthorized",
     "revision": null,
     "sha256": null,
     "license": "NOT VERIFIED"
@@ -38,7 +38,7 @@
     "hf_path": "gliner2-edge-multi.int8.onnx",
     "pinned_sha256_current": null,
     "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
+    "reason": "HTTPError: HTTP Error 401: Unauthorized",
     "revision": null,
     "sha256": null,
     "license": "NOT VERIFIED"
@@ -49,7 +49,7 @@
     "hf_path": "qwen3.5-0.8b-q5_k_m.gguf",
     "pinned_sha256_current": null,
     "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
+    "reason": "ValueError: path qwen3.5-0.8b-q5_k_m.gguf not present in repo tree",
     "revision": null,
     "sha256": null,
     "license": "NOT VERIFIED"
@@ -60,7 +60,7 @@
     "hf_path": "botpsy-0.8b-q4_k_m.gguf",
     "pinned_sha256_current": null,
     "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
+    "reason": "HTTPError: HTTP Error 401: Unauthorized",
     "revision": null,
     "sha256": null,
     "license": "NOT VERIFIED"
@@ -70,22 +70,24 @@
     "repo": "bartowski/SmolLM2-135M-Instruct-GGUF",
     "hf_path": "SmolLM2-135M-Instruct-Q4_K_M.gguf",
     "pinned_sha256_current": null,
-    "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
-    "revision": null,
-    "sha256": null,
-    "license": "NOT VERIFIED"
+    "revision": "09816acd5d99df7be770d85ea30822623dab342c",
+    "sha256": "2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d",
+    "size": 105454432,
+    "license": "apache-2.0",
+    "source": "https://huggingface.co/api/models/bartowski/SmolLM2-135M-Instruct-GGUF (sha) + https://huggingface.co/api/models/bartowski/SmolLM2-135M-Instruct-GGUF/tree/main (lfs.oid)",
+    "status": "RESOLVED"
   },
   {
     "filename": "lfm2.5-1.2b-thinking-q4_k_m.gguf",
     "repo": "LiquidAI/LFM2.5-1.2B-Thinking-GGUF",
     "hf_path": "LFM2.5-1.2B-Thinking-Q4_K_M.gguf",
     "pinned_sha256_current": null,
-    "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
-    "revision": null,
-    "sha256": null,
-    "license": "NOT VERIFIED"
+    "revision": "b71945805f7d4d87dabd73e26098d44bcad6c35f",
+    "sha256": "4a1e1824f71091f368137b6966094461019f6af3a5aadd96033bee59fc9eaeea",
+    "size": 730899072,
+    "license": "other",
+    "source": "https://huggingface.co/api/models/LiquidAI/LFM2.5-1.2B-Thinking-GGUF (sha) + https://huggingface.co/api/models/LiquidAI/LFM2.5-1.2B-Thinking-GGUF/tree/main (lfs.oid)",
+    "status": "RESOLVED"
   },
   {
     "filename": "sensevoice-small-q8_0.gguf",
@@ -93,7 +95,7 @@
     "hf_path": "sensevoice-small-q8_0.gguf",
     "pinned_sha256_current": null,
     "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
+    "reason": "HTTPError: HTTP Error 401: Unauthorized",
     "revision": null,
     "sha256": null,
     "license": "NOT VERIFIED"
@@ -104,7 +106,7 @@
     "hf_path": "svara-tts-v1.gguf",
     "pinned_sha256_current": null,
     "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
+    "reason": "HTTPError: HTTP Error 401: Unauthorized",
     "revision": null,
     "sha256": null,
     "license": "NOT VERIFIED"
@@ -115,7 +117,7 @@
     "hf_path": "qwen3.5-9b-q4_k_m.gguf",
     "pinned_sha256_current": null,
     "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
+    "reason": "HTTPError: HTTP Error 401: Unauthorized",
     "revision": null,
     "sha256": null,
     "license": "NOT VERIFIED"
@@ -126,7 +128,7 @@
     "hf_path": "qwen3.5-9b-q6_k.gguf",
     "pinned_sha256_current": null,
     "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
+    "reason": "HTTPError: HTTP Error 401: Unauthorized",
     "revision": null,
     "sha256": null,
     "license": "NOT VERIFIED"
@@ -137,7 +139,7 @@
     "hf_path": "qwen3.5-32b-q4_k_m.gguf",
     "pinned_sha256_current": null,
     "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
+    "reason": "HTTPError: HTTP Error 401: Unauthorized",
     "revision": null,
     "sha256": null,
     "license": "NOT VERIFIED"
@@ -148,7 +150,7 @@
     "hf_path": "qwen3.5-coder-7b-q4_k_m.gguf",
     "pinned_sha256_current": null,
     "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
+    "reason": "HTTPError: HTTP Error 401: Unauthorized",
     "revision": null,
     "sha256": null,
     "license": "NOT VERIFIED"
@@ -159,7 +161,7 @@
     "hf_path": "Phi-4-mini-instruct-Q4_K_M.gguf",
     "pinned_sha256_current": null,
     "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
+    "reason": "HTTPError: HTTP Error 401: Unauthorized",
     "revision": null,
     "sha256": null,
     "license": "NOT VERIFIED"
@@ -169,11 +171,12 @@
     "repo": "Qwen/Qwen2.5-Coder-3B-Instruct-GGUF",
     "hf_path": "qwen2.5-coder-3b-instruct-q4_k_m.gguf",
     "pinned_sha256_current": null,
-    "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
-    "revision": null,
-    "sha256": null,
-    "license": "NOT VERIFIED"
+    "revision": "f74adce6aa16316c625447af059dbebe4983757c",
+    "sha256": "724fb256bec1ff062b2f65e4569e871ad2e95ab2a3989723d1769c54294730b7",
+    "size": 2104932800,
+    "license": "other",
+    "source": "https://huggingface.co/api/models/Qwen/Qwen2.5-Coder-3B-Instruct-GGUF (sha) + https://huggingface.co/api/models/Qwen/Qwen2.5-Coder-3B-Instruct-GGUF/tree/main (lfs.oid)",
+    "status": "RESOLVED"
   },
   {
     "filename": "skywork-or1-math-7b-q4.gguf",
@@ -181,7 +184,7 @@
     "hf_path": "skywork-or1-math-7b-q4_k_m.gguf",
     "pinned_sha256_current": null,
     "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
+    "reason": "HTTPError: HTTP Error 401: Unauthorized",
     "revision": null,
     "sha256": null,
     "license": "NOT VERIFIED"
@@ -192,7 +195,7 @@
     "hf_path": "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
     "pinned_sha256_current": null,
     "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
+    "reason": "ValueError: path Llama-3.2-3B-Instruct-Q4_K_M.gguf not present in repo tree",
     "revision": null,
     "sha256": null,
     "license": "NOT VERIFIED"
@@ -203,7 +206,7 @@
     "hf_path": "tablegpt2-7b-q4_k_m.gguf",
     "pinned_sha256_current": null,
     "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
+    "reason": "HTTPError: HTTP Error 401: Unauthorized",
     "revision": null,
     "sha256": null,
     "license": "NOT VERIFIED"
@@ -214,7 +217,7 @@
     "hf_path": "nuextract-1.5-Q4_K_M.gguf",
     "pinned_sha256_current": null,
     "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
+    "reason": "HTTPError: HTTP Error 401: Unauthorized",
     "revision": null,
     "sha256": null,
     "license": "NOT VERIFIED"
@@ -225,7 +228,7 @@
     "hf_path": "qwen3.5-vl-2b-q4_k_m.gguf",
     "pinned_sha256_current": null,
     "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
+    "reason": "HTTPError: HTTP Error 401: Unauthorized",
     "revision": null,
     "sha256": null,
     "license": "NOT VERIFIED"
@@ -236,7 +239,7 @@
     "hf_path": "paddleocr-vl-0.9b-q4_k_m.gguf",
     "pinned_sha256_current": null,
     "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
+    "reason": "HTTPError: HTTP Error 401: Unauthorized",
     "revision": null,
     "sha256": null,
     "license": "NOT VERIFIED"
@@ -246,11 +249,12 @@
     "repo": "LiquidAI/LFM2.5-VL-3B-GGUF",
     "hf_path": "LFM2.5-VL-3B-Q4_K_M.gguf",
     "pinned_sha256_current": null,
-    "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
-    "revision": null,
-    "sha256": null,
-    "license": "NOT VERIFIED"
+    "revision": "6f730e9a2c454e8af9adc29db58e638e01e5957f",
+    "sha256": "2436cf4bbac9a16e5dfc7799a140e583c2bc15958f4b24a391f8a8b10ecb8884",
+    "size": 1674455072,
+    "license": "other",
+    "source": "https://huggingface.co/api/models/LiquidAI/LFM2.5-VL-3B-GGUF (sha) + https://huggingface.co/api/models/LiquidAI/LFM2.5-VL-3B-GGUF/tree/main (lfs.oid)",
+    "status": "RESOLVED"
   },
   {
     "filename": "yolov11-nano.onnx",
@@ -258,7 +262,7 @@
     "hf_path": "yolo11n.onnx",
     "pinned_sha256_current": null,
     "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
+    "reason": "ValueError: path yolo11n.onnx not present in repo tree",
     "revision": null,
     "sha256": null,
     "license": "NOT VERIFIED"
@@ -269,7 +273,7 @@
     "hf_path": "ecapa-tdnn.onnx",
     "pinned_sha256_current": null,
     "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
+    "reason": "ValueError: path ecapa-tdnn.onnx not present in repo tree",
     "revision": null,
     "sha256": null,
     "license": "NOT VERIFIED"
@@ -280,7 +284,7 @@
     "hf_path": "hy-mt3-1.8b-q5_k_m.gguf",
     "pinned_sha256_current": null,
     "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
+    "reason": "HTTPError: HTTP Error 401: Unauthorized",
     "revision": null,
     "sha256": null,
     "license": "NOT VERIFIED"
@@ -291,7 +295,7 @@
     "hf_path": "granite-4.2-8b-q4_k_m.gguf",
     "pinned_sha256_current": null,
     "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
+    "reason": "ValueError: path granite-4.2-8b-q4_k_m.gguf not present in repo tree",
     "revision": null,
     "sha256": null,
     "license": "NOT VERIFIED"
@@ -302,7 +306,7 @@
     "hf_path": "readerlm-v2-q5_k_m.gguf",
     "pinned_sha256_current": null,
     "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
+    "reason": "HTTPError: HTTP Error 401: Unauthorized",
     "revision": null,
     "sha256": null,
     "license": "NOT VERIFIED"
@@ -313,7 +317,7 @@
     "hf_path": "Llama-Guard-3-1B-Q4_K_M.gguf",
     "pinned_sha256_current": null,
     "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
+    "reason": "HTTPError: HTTP Error 401: Unauthorized",
     "revision": null,
     "sha256": null,
     "license": "NOT VERIFIED"
@@ -324,7 +328,7 @@
     "hf_path": "graft-1b-agentic-q6_k.gguf",
     "pinned_sha256_current": null,
     "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
+    "reason": "HTTPError: HTTP Error 401: Unauthorized",
     "revision": null,
     "sha256": null,
     "license": "NOT VERIFIED"
@@ -335,7 +339,7 @@
     "hf_path": "granite-4.2-3b-q4_k_m.gguf",
     "pinned_sha256_current": null,
     "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
+    "reason": "ValueError: path granite-4.2-3b-q4_k_m.gguf not present in repo tree",
     "revision": null,
     "sha256": null,
     "license": "NOT VERIFIED"
@@ -346,7 +350,7 @@
     "hf_path": "knowledge-moe-32b-q4_k_m.gguf",
     "pinned_sha256_current": null,
     "status": "BLOCKED",
-    "reason": "URLError: <urlopen error TLS/SSL connection has been closed (EOF) (_ssl.c:992)>",
+    "reason": "HTTPError: HTTP Error 401: Unauthorized",
     "revision": null,
     "sha256": null,
     "license": "NOT VERIFIED"
