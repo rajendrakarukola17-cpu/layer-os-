@@ -112,6 +112,21 @@ ANCE.md` refreshed from HF API pinning run (4 RESOLVED / 28 BLOCKED) |
 
 ---
 
+## Stability Certification — Experimental Features (Stable / Off by Default)
+
+The following experimental features were **tested and verified stable** (289 tests, 0 failures). Per AGENTS.md productionization rule, they **remain off by default** — no default was changed, no code was modified to enable them. Promotion to default-on requires an explicit promotion review (8 steps in AGENTS.md).
+
+| Feature | Config Default | Test Count | Status | Sandbox / Fail-Closed |
+|---|---|---|---|---|
+| External Web Comms (`web_comms.enabled`) | `enabled: False`, `allowed_hosts: []` | 10 files | STABLE | `net_policy.py`: HTTPS-only, no embedded creds, SSRF/private-IP/metadata blocking, redirect revalidation |
+| MCP Servers (`mcp-servers.json`) | All 20 `enabled: false` | 10 files | STABLE | SHA-256 integrity pins; bwrap/docker sandboxes; n8n gated behind `web_comms=true` + net allowlist |
+| Tier-2 Actuation (file writes, shell/sandbox, messaging, webhooks, GUI clicks) | `_trusted_issuer_available()` → `False`; no broker client wired | 14 files | STABLE | Fail-closed: denied when broker down/issuer unavailable; zero registered actions |
+| Autonomy / Proactive Daemon / Main Brain Escalation | `observe_only: True`; `CELINA_ESCALATION=none` | 10 files | STABLE | Observe-only by default; escalation opt-in via `CELINA_ESCALATION=main_brain_preempt` |
+
+**Not changed:** No config defaults were flipped. All features remain off-by-default. Promotion requires: trusted issuer integration, broker client wiring, G4 socket activation E2E (G4-7), Round 2 P1s, real hardware validation, and explicit promotion review sign-off.
+
+---
+
 ## Not Verified (G4 / hardware-dependent)
 
 | Item | Reason |
