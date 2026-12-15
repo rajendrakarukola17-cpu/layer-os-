@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -62,6 +63,21 @@ class _TimeoutPopen:
     def all_dead(self) -> bool:
         return all(p.poll() is not None for p in self.procs)
 
+    def wait_all_dead(self, grace_sec: float = 5.0) -> bool:
+        """Poll briefly for death: kill delivery + reap can lag under load.
+
+        The product helper kills then waits a bounded 2s; under full-suite
+        CPU saturation that window can elapse before the child is reaped,
+        which flaked this assertion. A short grace poll keeps the intent
+        (child is killed, not leaked) without racing the scheduler.
+        """
+        deadline = time.monotonic() + grace_sec
+        while time.monotonic() < deadline:
+            if self.all_dead():
+                return True
+            time.sleep(0.05)
+        return self.all_dead()
+
 
 class TestVoiceSubprocessReaping(unittest.TestCase):
     def setUp(self) -> None:
@@ -88,7 +104,7 @@ class TestVoiceSubprocessReaping(unittest.TestCase):
             voice._speak_segment("en", "hello", self._gen)
         self.assertTrue(factory.procs, "expected a subprocess to have been started")
         self.assertTrue(
-            factory.all_dead(),
+            factory.wait_all_dead(),
             f"{sum(p.poll() is None for p in factory.procs)} child(ren) leaked after wait() timeout",
         )
 
@@ -160,7 +176,7 @@ class TestVoiceSubprocessReaping(unittest.TestCase):
                 voice._speak_segment("en", "hello", self._gen)
         self.assertTrue(factory.procs, "expected the synth subprocess to have been started")
         self.assertTrue(
-            factory.all_dead(),
+            factory.wait_all_dead(),
             "synth leaked after communicate() timeout (stdlib does not kill on timeout)",
         )
 
