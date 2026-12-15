@@ -164,8 +164,7 @@ class SharedAdmissionGate:
         with self._locked():
             if not (self._root / _RECORD).exists():
                 self._save_record(
-                    {"state": OPEN, "controller_id": "", "generation": 0,
-                     "maintenance_done": False}
+                    {"state": OPEN, "controller_id": "", "generation": 0, "maintenance_done": False}
                 )
             else:
                 # Resume the durable state as-is. A participant joining
@@ -271,8 +270,7 @@ class SharedAdmissionGate:
             self._load_record_locked()
             participants = self._load_participants_locked()
             participants.add(participant_id)
-            _write_json_atomic(self._root / _PARTICIPANTS,
-                               {"participants": sorted(participants)})
+            _write_json_atomic(self._root / _PARTICIPANTS, {"participants": sorted(participants)})
 
     def admit(self, participant_id: str) -> str:
         with self._locked():
@@ -343,11 +341,14 @@ class SharedAdmissionGate:
                 if owner_pid and _pid_alive(owner_pid):
                     raise WrongController(f"controller already claimed by live {owner!r}")
             self._controller_pid = os.getpid()
-            self._save_record({k: payload[k] for k in
-                                ("state", "generation", "maintenance_done") if k in payload}
-                               | {"controller_id": controller_id,
-                                  "generation": payload.get("generation", 0),
-                                  "maintenance_done": bool(payload.get("maintenance_done"))})
+            self._save_record(
+                {k: payload[k] for k in ("state", "generation", "maintenance_done") if k in payload}
+                | {
+                    "controller_id": controller_id,
+                    "generation": payload.get("generation", 0),
+                    "maintenance_done": bool(payload.get("maintenance_done")),
+                }
+            )
 
     def recover_controller(self, controller_id: str) -> None:
         """Recover ownership after the recorded controller process died.
@@ -365,10 +366,14 @@ class SharedAdmissionGate:
             was_state = payload["state"]
             new_state = REVIEW if was_state != OPEN else OPEN
             self._controller_pid = os.getpid()
-            self._save_record({"state": new_state,
-                                "controller_id": controller_id,
-                                "generation": payload.get("generation", 0),
-                                "maintenance_done": False})
+            self._save_record(
+                {
+                    "state": new_state,
+                    "controller_id": controller_id,
+                    "generation": payload.get("generation", 0),
+                    "maintenance_done": False,
+                }
+            )
             self.state = new_state
             self.recovered_closed = was_state != OPEN
 
@@ -378,10 +383,14 @@ class SharedAdmissionGate:
             self._require_controller(payload, controller_id)
             if payload["state"] != OPEN:
                 raise AdmissionError(f"cannot begin close from state {payload['state']}")
-            self._save_record({"state": CLOSING,
-                                "controller_id": controller_id,
-                                "generation": payload.get("generation", 0),
-                                "maintenance_done": False})
+            self._save_record(
+                {
+                    "state": CLOSING,
+                    "controller_id": controller_id,
+                    "generation": payload.get("generation", 0),
+                    "maintenance_done": False,
+                }
+            )
             self.state = CLOSING
 
     def acquire_exclusion(self, controller_id: str) -> bool:
@@ -392,10 +401,14 @@ class SharedAdmissionGate:
                 raise AdmissionError(f"exclusion requires CLOSING state, got {payload['state']}")
             if active:
                 return False
-            self._save_record({"state": EXCLUSION,
-                                "controller_id": controller_id,
-                                "generation": payload.get("generation", 0),
-                                "maintenance_done": False})
+            self._save_record(
+                {
+                    "state": EXCLUSION,
+                    "controller_id": controller_id,
+                    "generation": payload.get("generation", 0),
+                    "maintenance_done": False,
+                }
+            )
             self.state = EXCLUSION
             return True
 
@@ -451,13 +464,21 @@ class SharedAdmissionGate:
             payload, _parts, _active = self._current_locked()
             self._require_controller(payload, controller_id)
             if payload["state"] != EXCLUSION:
-                raise AdmissionError(f"maintenance requires EXCLUSION state, got {payload['state']}")
-            self._save_record({"state": EXCLUSION,
-                                "controller_id": controller_id,
-                                "generation": payload.get("generation", 0),
-                                "maintenance_done": True})
+                raise AdmissionError(
+                    f"maintenance requires EXCLUSION state, got {payload['state']}"
+                )
+            self._save_record(
+                {
+                    "state": EXCLUSION,
+                    "controller_id": controller_id,
+                    "generation": payload.get("generation", 0),
+                    "maintenance_done": True,
+                }
+            )
 
-    def issue_restart_token(self, controller_id: str, service_id: str, *, ttl_s: float = 300) -> str:
+    def issue_restart_token(
+        self, controller_id: str, service_id: str, *, ttl_s: float = 300
+    ) -> str:
         """Issue a single-use restart token for one designated service.
 
         Requires EXCLUSION state with maintenance completed. Only the
@@ -473,7 +494,8 @@ class SharedAdmissionGate:
             self._require_controller(payload, controller_id)
             if payload["state"] != EXCLUSION:
                 raise AdmissionError(
-                    f"restart tokens require EXCLUSION state, got {payload['state']}")
+                    f"restart tokens require EXCLUSION state, got {payload['state']}"
+                )
             if not payload.get("maintenance_done"):
                 raise AdmissionError("maintenance has not been completed under exclusion")
             token = secrets.token_hex(32)
@@ -539,18 +561,24 @@ class SharedAdmissionGate:
             if payload["state"] == EXCLUSION and not payload.get("maintenance_done"):
                 raise AdmissionError("maintenance has not been completed under exclusion")
             outstanding = sum(
-                1 for e in self._load_restart_tokens_locked().values()
+                1
+                for e in self._load_restart_tokens_locked().values()
                 if isinstance(e, dict) and e.get("status") == "issued"
             )
             if outstanding:
                 raise AdmissionError(
-                    f"restart tokens outstanding: {outstanding} unconsumed/unrevoked")
+                    f"restart tokens outstanding: {outstanding} unconsumed/unrevoked"
+                )
             if payload["state"] not in (EXCLUSION, REVIEW):
                 raise AdmissionError(f"cannot reopen from state {payload['state']}")
-            self._save_record({"state": OPEN,
-                                "controller_id": controller_id,
-                                "generation": int(payload.get("generation", 0)) + 1,
-                                "maintenance_done": False})
+            self._save_record(
+                {
+                    "state": OPEN,
+                    "controller_id": controller_id,
+                    "generation": int(payload.get("generation", 0)) + 1,
+                    "maintenance_done": False,
+                }
+            )
             self.state = OPEN
             self.recovered_closed = False
 
@@ -558,10 +586,14 @@ class SharedAdmissionGate:
         with self._locked():
             payload, _parts, _active = self._current_locked()
             self._require_controller(payload, controller_id)
-            self._save_record({"state": REVIEW,
-                                "controller_id": controller_id,
-                                "generation": payload.get("generation", 0),
-                                "maintenance_done": False})
+            self._save_record(
+                {
+                    "state": REVIEW,
+                    "controller_id": controller_id,
+                    "generation": payload.get("generation", 0),
+                    "maintenance_done": False,
+                }
+            )
             self.state = REVIEW
 
     def prune_stale(self, controller_id: str) -> int:

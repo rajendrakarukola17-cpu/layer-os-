@@ -428,7 +428,9 @@ if [[ -f "${CELINA_DIR}/requirements.lock" ]]; then
     run_isolated_build "${PIP}" -m pip install --require-hashes -r "${CELINA_DIR}/requirements.lock" || { fail "Core requirements (locked) install failed"; exit 1; }
 else
     log "No requirements.lock — installing from requirements.txt (unpinned)"
-    run_isolated_build "${PIP}" -m pip install --upgrade pip || { fail "pip upgrade failed"; exit 1; }
+    # pip is NOT upgraded here: `pip install --upgrade pip` fetches whatever is
+    # newest at install time, an unpinned remote reference (P4-D5). The venv's
+    # bundled pip is used as-is; upgrade it deliberately, not silently.
     run_isolated_build "${PIP}" -m pip install -r "${CELINA_DIR}/requirements.txt" || { fail "Core requirements install failed"; exit 1; }
 fi
 

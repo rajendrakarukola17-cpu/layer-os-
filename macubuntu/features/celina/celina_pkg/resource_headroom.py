@@ -16,7 +16,6 @@ Safe behavior:
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 PROC_CGROUP = Path("/proc/self/cgroup")

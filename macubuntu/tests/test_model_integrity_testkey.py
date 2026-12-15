@@ -66,6 +66,41 @@ def test_test_only_key_rejects_tampered_model(signed_fixture) -> None:
         mi.verify_model_hash_strict(signed_fixture, lock_id="fixture-model")
 
 
+def test_test_only_key_rejects_truncated_model(signed_fixture) -> None:
+    """An interrupted download (truncated file) must fail on the digest."""
+    signed_fixture.write_bytes(signed_fixture.read_bytes()[:5])
+    with pytest.raises(mi.ModelIntegrityError, match="digest mismatch"):
+        mi.verify_model_hash_strict(signed_fixture, lock_id="fixture-model")
+
+
+def test_interrupted_download_recovers_after_completion(signed_fixture) -> None:
+    """After the download completes, the same path verifies again."""
+    full = signed_fixture.read_bytes()
+    signed_fixture.write_bytes(full[:5])
+    with pytest.raises(mi.ModelIntegrityError, match="digest mismatch"):
+        mi.verify_model_hash_strict(signed_fixture, lock_id="fixture-model")
+    signed_fixture.write_bytes(full)
+    assert mi.verify_model_hash_strict(signed_fixture, lock_id="fixture-model") is True
+
+
+def test_test_only_key_rejects_corrupt_signature(signed_fixture) -> None:
+    data = bytearray(mi.MODEL_SIGNATURE.read_bytes())
+    data[0] ^= 0xFF
+    mi.MODEL_SIGNATURE.write_bytes(bytes(data))
+    with pytest.raises(mi.ModelIntegrityError, match="invalid manifest signature"):
+        mi.verify_model_hash_strict(signed_fixture, lock_id="fixture-model")
+
+
+def test_test_only_key_rejects_wrong_key(signed_fixture, tmp_path, monkeypatch) -> None:
+    other_priv = tmp_path / "other-ed25519.pem"
+    other_pub = tmp_path / "other-ed25519.pub"
+    _openssl("genpkey", "-algorithm", "ed25519", "-out", str(other_priv))
+    _openssl("pkey", "-in", str(other_priv), "-pubout", "-out", str(other_pub))
+    monkeypatch.setattr(mi, "PINNED_MODEL_PUBLIC_KEY", other_pub.read_bytes())
+    with pytest.raises(mi.ModelIntegrityError, match="invalid manifest signature"):
+        mi.verify_model_hash_strict(signed_fixture, lock_id="fixture-model")
+
+
 def test_test_only_key_rejects_tampered_manifest(signed_fixture) -> None:
     manifest = mi.MODEL_MANIFEST
     manifest.write_text(json.dumps({"fixture-model": "0" * 64}))

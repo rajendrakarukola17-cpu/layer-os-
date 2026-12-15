@@ -453,7 +453,6 @@ def _ensure_l1_v2_table(conn: sqlite3.Connection) -> None:
     )
 
 
-
 # Skipped-row surfacing for L1 lookup (in-memory only; no persistence).
 # Process-local diagnostics: visible only via l1_skip_counts() in THIS
 # process. cache_lookup already persists hit/miss telemetry via
@@ -550,6 +549,7 @@ def _decode_l1_blob(blob: Any) -> tuple[Any | None, str | None]:
                 return None, "ambiguous"
         return cand, None
     return _try_float_blob(raw)
+
 
 def cache_store(text: str, response: str, *, db_path: Path | None = None) -> None:
     """Stores a response in the versioned L1 cache (same DB file as L0)."""
