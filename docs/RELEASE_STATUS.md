@@ -17,7 +17,7 @@ Each gate records its current status, the evidence, and exactly what would still
 | **G07** Model/dependency supply chain | BLOCKED | 18/32 pins landed (clear MIT/Apache-2.0 licences); 26/32 resolved in proposal; hashes verified | Owner review of 8 flagged-licence pins + 6 nonexistent-repo substitutions; then a download-enabled test on a networked host |
 | **G08** Runtime resource management | IN PROGRESS | CPU/slice/ZRAM measurements (VM); `celina-ai.slice` wired live (cgroup placement verified); lean-services stage; **Crash/restart stable, no leak** (live) | GPU + PSI/swap-under-load + multi-tier measurements (real host); VM measurements don't close it |
 | **G09** Privacy & data lifecycle | IN PROGRESS | Traced data-flow assessment doc | Independent reviewed data-flow sign-off |
-| **G10** Automated CI & integration | PASS (VM/remote) | Full suite green on `856d640` remote + locally; `verify_layer.sh` all gates | Keep green on the final candidate SHA |
+| **G10** Automated CI & integration | PASS (VM/remote) | Full suite green on `856d640` remote + locally (7,211 tests; 2 durability/hygiene flakes fixed: JSONL-mirror fsync, session-binding connect retry); `verify_layer.sh` all gates | Keep green on the final candidate SHA |
 | **G11** Failure injection & validation | IN PROGRESS | V1–V15 evidence matrix doc (fixture/live vs VM) | Remaining VM executions (V3–V11, V13–V15) on a candidate |
 | **G12** Supported hardware & UAT | IN PROGRESS | Ubuntu 26.04 VM + CPU evidence; `macos-only` + `default-8gb` dry-runs | Multi-tier hardware matrix + real-GPU/user-acceptance |
 | **G13** Memory compatibility & undo | IN PROGRESS | memory/undo/journal fixture suites pass | Representative legacy DBs; transactional undo live demo |
