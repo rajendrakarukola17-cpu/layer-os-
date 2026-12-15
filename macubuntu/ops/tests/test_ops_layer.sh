@@ -128,8 +128,16 @@ cat > "$REG" <<'JSON'
 }
 JSON
 
+# Hermetic HOME: the real ~/.local/share/celina/.install.lock is held shared
+# by running Celina daemons by design (runtime_launcher.py). Without a
+# sandbox HOME the stubbed pip path reports "installer lock is busy" merely
+# because Celina is running on this host.
+SANDBOX_HOME="$ROOT/home"
+mkdir -p "$SANDBOX_HOME"
+
 ENVV=(
   "PATH=$STUBBIN:$PATH"
+  "HOME=$SANDBOX_HOME"
   "OPS_REGISTRY=$REG"
   "OPS_STATE_DIR=$ROOT/state"
   "OPS_LOG_DIR=$ROOT/logs"
