@@ -55,15 +55,25 @@
 
 | Metric | Value |
 |---|---|
-| Tests | 7,206 |
-| Passed | 7,187 |
-| Failed | 1 |
+| Tests | 7,212 |
+| Passed | 7,194 |
+| Failed | 0 |
 | Errors | 0 |
 | Skipped | 18 |
 
-The 1 failure in that run (`test_piper_synth_killed_on_communicate_timeout`)
-was a load flake in the test's instant death assert; fixed with a bounded
-poll (`wait_all_dead`) and verified passing in isolation.
+**Final candidate run (HEAD `199deba` / `d7666bd`+): fully green.**
+Two durability/hygiene flakes were fixed to get here:
+- `test_jsonl_rotates_at_cap` — `events._append` now flushes+fsyncs the
+  JSONL mirror before returning (a returned write is complete on disk).
+- `test_guard_one_hundred_foreign_connections_...` — session-binding test
+  `_connect` retries transient `BlockingIOError` (listen-backlog EAGAIN
+  under full-suite CPU saturation) for up to 5s.
+- `test_piper_synth_killed_on_communicate_timeout` — earlier load flake,
+  fixed with bounded `wait_all_dead()` grace poll.
+
+Earlier 7,206-test run: 7,187 passed / 1 failed / 18 skipped (before the
+events fsync fix). Earlier 7,199-test run: 4 environment-artifact failures
+(all fixed; see table below).
 
 ### 4 Former Failures — all fixed and verified passing locally
 
