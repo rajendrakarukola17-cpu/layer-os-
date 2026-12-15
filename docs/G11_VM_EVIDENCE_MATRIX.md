@@ -11,7 +11,7 @@ Plan source: `macubuntu/features/celina/docs/PHASE1_VM_EVIDENCE_PLAN.md`.
 | P1 | Clean Ubuntu 26.04 VM + snapshot tooling | VM exists (VirtualBox, 8 GB); snapshots are the owner's hypervisor action |
 | P2 | Trusted `llama-server` binary + ≥1 worker GGUF with recorded SHA-256/license/revision | **Partial:** 26/32 pins resolved in `models/pins.proposed.json` (proposal only; MANIFEST `pinned_sha` still None, downloads still opt-in). No binary/model downloaded — downloads remain forbidden until owner step-3 review |
 | P3 | Explicit user approval per enablement (admission wiring, retirement, key ceremonies) | **Pending owner decisions** (BD-1, D-06 direction) |
-| P4 | D-04 island D-Bus policy gap fixed or waived | **Open:** `system/gnome/extensions/celina-island@macubuntu.org/approvalCard.js` exports `org.macubuntu.CelinaIsland.RequestApproval` with no matching `<policy>` in `system/dbus/org.macubuntu.Celina.conf` and no caller peer-UID check in the extension (see VM_HARDWARE_VERIFICATION_CHECKLIST D-04) |
+| P4 | D-04 island D-Bus policy gap fixed or waived | **Fixed in code (live GNOME run still pending):** extension authenticates senders via `GetConnectionCredentials` (`senderAuth.js`, fail-closed) and now owns `org.macubuntu.CelinaIsland` via `Gio.Bus.own_name`; session policy scopes own/send/receive for the island interface. Structural tests in `test_d04_sender_auth.py`; live Shell behavior remains G4-only |
 
 ## Matrix
 
@@ -28,7 +28,7 @@ Plan source: `macubuntu/features/celina/docs/PHASE1_VM_EVIDENCE_PLAN.md`.
 | V9 | Latch survives restart/reboot | Fixture + CLI tests pass | **NOT VERIFIED** — needs P2 + reboot |
 | V10 | Backup/sign/restore + L1 retirement | Fixture tests pass (tamper detection, sandbox restore) | **NOT VERIFIED** — representative-store drill not done |
 | V11 | Cognition orchestrator (default off) | Reachability fixtures pass; default `none` unchanged | **NOT VERIFIED** — needs P2 |
-| V12 | D-Bus cross-UID rejection | **Live on this VM:** same-UID `GetStatus` OK; UID-1001 probe denied (service unreachable on foreign session bus); policy default-deny traced | **Partially verified locally** — formal G4-6 run with archived logs still pending; P4 island gap open |
+| V12 | D-Bus cross-UID rejection | **Live on this VM:** same-UID `GetStatus` OK; UID-1001 probe denied (service unreachable on foreign session bus); policy default-deny traced; P4 island policy gap fixed in code (see above) | **Partially verified locally** — formal G4-6 run with archived logs still pending |
 | V13 | Voice E2E | Mock/security fixtures only (mocks never presented as real speech) | **NOT VERIFIED** — needs real binaries/models/mic |
 | V14 | Memory switching soak (60 min) | Harness exists (`hardware-release-gate.sh`); criteria recorded | **NOT VERIFIED** — soak not run |
 | V15 | Key-custody operator drill | Fixture key custody tests pass | **NOT VERIFIED** — needs P3-approved drill on VM account |
