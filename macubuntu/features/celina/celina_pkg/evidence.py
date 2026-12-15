@@ -235,10 +235,15 @@ def detect_prompt_injection(text: str) -> list[str]:
 
 
 def _compute_entry_hash(record_without_hash: dict[str, Any]) -> str:
-    canonical = json.dumps(record_without_hash, sort_keys=True, separators=(",", ":")).encode(
-        "utf-8"
-    )
-    return hashlib.sha256(canonical).hexdigest()
+    canonical = json.dumps(record_without_hash, sort_keys=True, separators=(",", ":"))
+    # Prefer the Rust Hash (Gear 0 FFI) when its .so is present; the stdlib
+    # path is identical for ASCII canonical JSON and remains the fallback.
+    try:
+        from .gear0_utils import gear0_sha256
+
+        return gear0_sha256(canonical)
+    except Exception:  # noqa: BLE001 - FFI optional; stdlib path is authoritative
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _sha256_file(path: Path) -> str:
