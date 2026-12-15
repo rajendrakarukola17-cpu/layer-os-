@@ -36,4 +36,4 @@
 - [~] P2-9: Doc consolidation — identified duplicates, plan needed
 
 ## Commit
-- [ ] Commit all fixes and push to feature branch
+- [x] Fixes were committed and merged through PRs #12 and #13; current evidence is tracked in `docs/STATUS.md`.

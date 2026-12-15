@@ -11,7 +11,7 @@ From a checkout of this repository, on a machine with normal internet
 access:
 
 ```bash
-cd rayanos
+cd rayanos-phase1
 python3 macubuntu/tools/pin_models.py            # all 32 entries
 # or a subset while debugging:
 python3 macubuntu/tools/pin_models.py --only bekko-embedding-a8m.onnx

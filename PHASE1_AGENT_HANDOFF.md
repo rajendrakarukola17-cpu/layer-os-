@@ -11,6 +11,112 @@ the update log at the bottom and adjust the backlog), and keep
 candidate exists (candidate SHA unassigned, owners unassigned). Fixture
 passes below are *not* full CI, Linux, VM or hardware validation.
 
+## CURRENT STATUS — read this first (updated 2026-12-10, every increment)
+
+**Checkout vs old baseline (distinguish before acting):**
+- **Current checkout:** `C:\Users\USER\Downloads\workspace-01a259ba-d310-7824-9b6a-22760d5464eb\RayanOS`, branch `main` @ `228ec2682b2afb93c7b02d6cbe3108d1e3220d04` (HEAD `228ec26`: handoff correction commit), **65 commits ahead of `origin/main`**, **not pushed**. Working tree dirty: 3 modified tracked + 9 untracked (all docs — no uncommitted code). WSL Ubuntu 26.04 available for full-suite testing at `/home/tester/rayanos-test/macubuntu/` (full suite: 6804 passed, 127 failed, 19 skipped, 8 errors — all pre-existing environment issues from POSIX-only imports in `config.py`; full suite not runnable on Windows). No WSL started for W2.
+- **Old baseline (historical only):** `/home/user/RayanOS`, branch `local/phase1-foundation` @ `cbcac8341e8e0b751087ee135ec37735e6c4942b`, dirty, not a release identity. Preserved in `Work_Notes/PHASE_1_PROGRESS.md` history; do not treat it as the current tree.
+- **Gear 0 decode fix A3:** **COMMITTED** as `80bda68` (exactly `gear0.py` + `test_phase1_gear0_decode_fix.py`, +286/−8 across 2 files). Verified via `git show 80bda68`. Not applied-uncommitted; it is in HEAD. Rollback = revert `80bda68`. Nothing was ever pushed.
+- Commit nothing further without explicit owner approval (standing instruction). (Incident note: an earlier commit attempt `c42a26f` accidentally swept the two doc modifications in via shell quoting; it was soft-reset and recommitted as `80bda68` with exactly `gear0.py` + its test — nothing was pushed at any point.)
+- **Uncommitted pending files (docs only):** `PHASE1_COMPLETION_AUDIT.md`,
+  `PHASE1_UNINSTALL_OWNERSHIP_AUDIT.md`, `PHASE1_GEAR0_INVESTIGATION.md`,
+  modified `PHASE1_PINNING_RESEARCH.md`, `PHASE1_AGENT_HANDOFF.md` (this file),
+  `docs/PHASE2_SUPPLEMENT.md`, `docs/PHASE2_BASELINE.md`,
+  `docs/PHASE2_P2_00_BASELINE_REVIEW.md`, `docs/PHASE2_P2_01_VOICE_TRACE.md`,
+  `docs/PHASE2_P2_05_TRUSTED_PATH_TRACE.md`, `docs/PHASE2_OVERCLAIM_REVIEW.md`
+  (all in-repo); workspace-root
+  `OPENCODE_RAYANOS_HANDOFF_PHASE1_CLOSEOUT.md` +
+  `OPENCODE_PHASE_2_SUPPLEMENT.md` (outside repo, not versioned).
+  Additionally `OPENCODE_NEXT_AGENT_HANDOFF.md` is untracked inside this repo
+  (see §5 / the next-agent handoff).
+- **Whisper download gate candidate (unapplied, disposable only):**
+  `_whisper_load_kwargs()` local-only by default, `CELINA_ALLOW_MODEL_DOWNLOAD=1`
+  consent opt-in; both WhisperModel sites + selector strings. Fixture
+  run: gate tests + voice suites **105 passed** (WSL disposable). Awaiting
+  apply approval; no downloads/mic/code changes made.
+- **W2 candidate FIXTURE-COMPLETED, UNAPPLIED (2026-12-10; completed 2026-12-11 UTC):**
+  the W2 disposable-copy test launch and follow-up host checks timed
+  out at the shell layer; the **cause remains UNKNOWN** (a distro-entry
+  wait message was observed, then entry later succeeded — queued
+  commands evidently proceeded once unblocked, but W2's own progress
+  is unestablished). Later completions: the read-only status check
+  finally ran inside the distro (in-distro date Fri Dec 11 05:34:39
+  UTC 2026) and observed PID 2752 `bash …/wsl-whisperfix2.sh`
+  etime 00:00 with `/home/tester/whisperfix2.log` not yet created
+  (NO_LOG_YET; check exit 1 from the missing log, not a test result);
+  the trivial probe completed `DISTRO_ALIVE` RC=0. **The W2 run
+  itself then completed: `PYTEST_RC=0`, **108 passed**, 2 warnings
+(unknown pytest config options `timeout`/`timeout_method` in the
+venv — harness noise, not failures), `WHISPERFIX_DONE`. That is the
+disposable-copy W2 gate (7 tests) + voice suites set; candidate W2
+remains **unapplied** to the real tree awaiting owner apply
+decision. Nothing was terminated and no
+  duplicate run was started; any W2 completion will be reported
+  verbatim before further action. Owner to inspect the host/WSL
+  state interactively on the host console when able.
+- **P2-00 stance (owner-directed):** installer gate constants are
+  refusal thresholds, **not** a supported-hardware promise — Ubuntu/
+  GNOME/disk/8-16-32 GB profiles recorded UNVERIFIED until tested;
+  cloud off by default, explicit consent required before engaging.
+- **P2-01 voice trace done (read-only):** mock-ASR guard verified
+  (`allow_mock=False` default raises; TTS mock never played); real
+  SenseVoice/Svara binaries+models absent (no install path in-tree);
+  faster-whisper first-use download behaviour flagged. Doc:
+  `docs/PHASE2_P2_01_VOICE_TRACE.md`.
+- **P2-05 trusted-path trace done (read-only, revised 2026-12-10):**
+  scoped per-path findings only — in the paths inspected, Tier-2
+  execution denies at named points because `_trusted_issuer_available()`
+  / `approval_broker_available()` are hardcoded False and no broker
+  client is wired in the inspected tree; broker daemon code exists
+  (standalone, default-off, zero-action default) but is **not**
+  integrated or live-tested. Coverage is partial: scripted inventory
+  counts 144 `subprocess.*` + 76 `run_command(` sites across 70 files
+  in `celina_pkg`, most **not yet traced per-function (UNKNOWN list
+  in doc)**; sampled non-approval surfaces noted (D-Bus methods
+  beyond `ask_prompt` are UID-gated only; everyday lock exec is
+  dead-by-dry-run-contract). Sandbox denylist+bwrap verified in
+  `code_sandbox` (unsandboxed hatch reachable only post-approval;
+  flagged for wiring time); eval simulated-issuer seam flagged.
+  Doc: `docs/PHASE2_P2_05_TRUSTED_PATH_TRACE.md`; overclaim review:
+  `docs/PHASE2_OVERCLAIM_REVIEW.md`.
+- **Gear 0 decode fix (A3) COMMITTED as `80bda68`** (2 files only:
+  `gear0.py` + `test_phase1_gear0_decode_fix.py`; owner-approved after
+  A→A2→A3 fixture iterations; disposable-copy runs: focused+broad
+  **55 passed**). Ambiguous dual-valid rows skip; legit
+  `[`-starting float rows are accepted losses (safe misses).
+  Rollback = revert `80bda68` (restores the numpy-less miss; rows
+  valid under both versions). Docs below remain uncommitted.
+- **Phase 1 verdict:** substantial fixture work is complete; remaining
+  coverage and local work are not fully established. NOT complete as a
+  gate (0/16 PASS). See `PHASE1_COMPLETION_AUDIT.md` (incl. the four
+  addition workstreams: gears PARTIAL, Performance Lab/Guardian/
+  Launch Optimizer NOT STARTED as code, Rayan Connect PROPOSAL only,
+  productionization = guarded matrix, no promotions).
+- **Evidence anchors (exact):** whole-repo **6911 passed / 17 skipped /
+  0 failed on tree `107ef19`** (not HEAD — see audit provenance);
+  cluster **390 passed**; stages 19/19 fixture-verified (44 tests,
+  stubbed mutators); cognition traced 9/9 (13 tests, fakes only);
+  Gear 0 investigation measured (determinism ✓, cross-encoding
+  asymmetry FOUND, corrupt rows silently skipped — fix proposed,
+  diff-first, NOT applied).
+- **Standing holds (owner decisions):** no push · no VM · no downloads
+  (Q12=C) · no real keys (Q14=B fixture-only) · no production wiring
+  (Q3 design-only, Q4/Q6/Q7 deferred) · D-06 HELD at v3 (receipt-based
+  redesign direction recorded in uninstall audit §5; `cmp` is NOT
+  ownership proof) · Q13 key backend undecided · Q15/Q17
+  candidate/pilot not yet · 401s = unresolved access failures, no
+  token requested/stored.
+- **Awaiting owner:** (1) commit approval for pending docs (Gear 0 fix A3
+  is committed as `80bda68`; only docs remain uncommitted);
+  (2) Phase 2 first increment choice (P2-01 voice trace / P2-00
+  contract decisions). Gear 0 fix diff was presented and approved
+  (owner: "proceed with this narrow fix", A3 revision) and is committed.
+- **Phase 2:** started at baseline only (`docs/PHASE2_BASELINE.md`
+  maps P2-00…P2-08 to current source/evidence; supplement preserved
+  verbatim in `docs/PHASE2_SUPPLEMENT.md`). Historical
+  `rayanos-phase2-*` artifacts are **absent** from this workspace —
+  do not invent their contents.
+
 ## Read these first (in order)
 
 1. This file.
@@ -382,6 +488,8 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
 | 2026-12-09 | (this series) | Gear 0 tokenizer-contract investigation: no ONNX artifacts locally, all 3 models BLOCKED/unpinned, zero tokenizer machinery; extract status/docstring corrected to regex-only truth (session never opened) | Windows gear0 fallback tests 11 passed; evidence protocol in `PHASE1_GEAR0_TOKENIZER_CONTRACT.md` |
 | 2026-12-09 | (this series) | Legacy migration planning prototype: read-only layout classification (legacy-only/partial/managed-only/mixed/neither + identities), step plan with cutover hard-disabled, publish-into-legacy refusal preserved (journal aborted-not-flipped, legacy byte-untouched) | Linux coordinator **37 passed**; release cluster **131 passed** |
 | 2026-12-09 | (this series) | Legacy retirement/cutover prototype behind explicit opt-in: identity-verified journaled move-aside + restore, `execute_legacy_migration` (retire → gate-serialized publish → auto-restore on failure), retirement recovery classifier | Linux coordinator **42 passed**; release cluster **136 passed**; hygiene clean |
+| 2026-12-09 | (this series) | Gear 0 read-only investigation (owner-approved fixture scope): determinism across hash seeds verified, onnxruntime not loaded by gear0 import, `_onnx_session` dead code (zero callers); measured cosines (identical 1.0000001 float32 overshoot, collisions structural — distinct tokens tok8/tok16 cosine 1.0); **cross-encoding asymmetry found** (JSON-stored→float lookup hits, float-stored→numpy-less lookup misses); corrupt rows silently skipped; legacy rows never read. Findings doc `PHASE1_GEAR0_INVESTIGATION.md`; fix proposal (numpy-less float decode + skipped-row telemetry) presented diff-first, NOT applied | Disposable tmp DBs/subprocesses (WSL venv); no code/DB/pin changes |
+| 2026-12-09 | (owner-directed) | Documentation corrections per owner review: completion audit reworded (“substantial fixture work is complete; remaining coverage and local work are not fully established” replaces fixture-complete/every-item claims; 6911 attributed to `107ef19` tree, explicitly not regression-free proof); uninstall audit corrected (snapshot recoverability = verify-per-snapshot only; ops markers downgraded to installer attestation with provenance review; race-free claim withdrawn; exact loop counts 41/23/29; garbled paragraph fixed; manifest non-atomicity noted); pinning research 401s reworded as unresolved access failures (no token requested/stored) | Docs only, still uncommitted pending approval |
 
 Working-tree SHA-256 at last update (not a candidate): `gear05.py`
 `9bcdd7745a977c828d9657d225f2a51aa31fc75f7341dc20bb7d4cfcd5da8c62`,

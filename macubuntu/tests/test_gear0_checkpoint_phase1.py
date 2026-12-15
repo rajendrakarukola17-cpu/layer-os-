@@ -369,3 +369,65 @@ def test_corrupt_source_is_not_published_as_a_checkpoint(isolated_storage):
     assert source.read_bytes() == before
     assert not list((isolated_storage / "checkpoints").iterdir())
     assert not storage.list_checkpoints()
+
+
+def test_snapshot_connections_set_busy_timeout(isolated_storage):
+    """A5: every SQLite connection in gear0_storage sets a busy timeout.
+
+    The checkpoint opens two connections. Without an explicit busy_timeout a
+    locked database falls back to SQLite's implicit retry loop, which is exactly
+    what the progress-callback deadline exists to bound -- the bound is only
+    real if the connection stops waiting on its own. This asserts the behaviour
+    on the live connections rather than grepping the source, because a grep for
+    the string passes even if it is set on a connection that never runs.
+    """
+    observed: list[tuple[int, int]] = []
+    real_connect = storage.sqlite3.connect
+
+    def recording_connect(*args, **kwargs):
+        conn = real_connect(*args, **kwargs)
+        # busy_timeout is a read-only-in-practice pragma: reading it returns the
+        # configured value for *this* connection.
+        observed.append((id(conn), conn.execute("PRAGMA busy_timeout").fetchone()[0]))
+        return conn
+
+    with sqlite3.connect(isolated_storage / "shared/sample.db") as keepalive:
+        keepalive.execute("INSERT INTO entries VALUES ('before snapshot')")
+        keepalive.commit()
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(storage.sqlite3, "connect", recording_connect)
+            cp = Path(storage.create_checkpoint("busy"))
+
+    assert len(observed) == 2, f"expected 2 checkpoint connections, saw {len(observed)}"
+    for _conn_id, timeout_ms in observed:
+        assert timeout_ms == storage._CHECKPOINT_BUSY_TIMEOUT_MS, (
+            "checkpoint connection left busy_timeout at the SQLite default"
+        )
+    assert timeout_ms > 0, "busy_timeout must be non-zero, or SQLite gives up instantly"
+    with sqlite3.connect(cp / "sample.db") as snapshot:
+        assert snapshot.execute("SELECT value FROM entries").fetchall() == [
+            ("first",),
+            ("before snapshot",),
+        ]
+
+
+def test_snapshot_does_not_force_wal_on_the_readonly_source(tmp_path):
+    """journal_mode is a file property, so it must not be set on the read-only
+    source handle: SQLite rejects it with "attempt to write a readonly database".
+    The destination is a fresh writable checkpoint file and does get WAL.
+    """
+    source = tmp_path / "rollback-mode.db"
+    with sqlite3.connect(source) as writer:
+        assert writer.execute("PRAGMA journal_mode=DELETE").fetchone()[0] == "delete"
+        writer.execute("CREATE TABLE entries (value TEXT)")
+        writer.execute("INSERT INTO entries VALUES ('rollback journal')")
+        writer.commit()
+
+    snapshot = tmp_path / "snapshot.db"
+    storage._snapshot_db(source, snapshot)
+
+    with sqlite3.connect(snapshot) as result:
+        assert result.execute("SELECT value FROM entries").fetchall() == [
+            ("rollback journal",)
+        ]
+        assert result.execute("PRAGMA journal_mode").fetchone()[0] == "wal"

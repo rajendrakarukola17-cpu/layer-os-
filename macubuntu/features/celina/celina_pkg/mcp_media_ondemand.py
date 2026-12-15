@@ -148,9 +148,7 @@ def handle_tools_call(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
                 "content": [
                     {
                         "type": "text",
-                        "text": json.dumps(
-                            {"error": "width/height/steps must be integers"}
-                        ),
+                        "text": json.dumps({"error": "width/height/steps must be integers"}),
                     },
                 ],
             }

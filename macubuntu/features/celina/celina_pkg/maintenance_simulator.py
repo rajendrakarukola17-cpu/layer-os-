@@ -16,12 +16,26 @@ from typing import Any
 
 _NAME = re.compile(r"[A-Za-z0-9_.@:-]{1,128}\Z")
 _MAX_UNITS = 128
-_KEYS = frozenset({
-    "triggers", "services", "initial", "stop_outcomes", "after_stop",
-    "children_after_stop", "install_lock", "writer_lock", "after_locks",
-    "children_after_locks", "work_outcome", "after_work", "children_after_work",
-    "start_outcomes", "after_service_start", "after_trigger_start",
-})
+_KEYS = frozenset(
+    {
+        "triggers",
+        "services",
+        "initial",
+        "stop_outcomes",
+        "after_stop",
+        "children_after_stop",
+        "install_lock",
+        "writer_lock",
+        "after_locks",
+        "children_after_locks",
+        "work_outcome",
+        "after_work",
+        "children_after_work",
+        "start_outcomes",
+        "after_service_start",
+        "after_trigger_start",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -49,9 +63,13 @@ def _snapshot(value: object, names: list[str]) -> dict[str, str] | None:
     states: dict[str, str] = {}
     for name in names:
         entry = value[name]
-        if (type(entry) is not dict or set(entry) != {"state", "pending"} or
-                type(entry["state"]) is not str or entry["state"] not in ("active", "inactive") or
-                entry["pending"] is not False):
+        if (
+            type(entry) is not dict
+            or set(entry) != {"state", "pending"}
+            or type(entry["state"]) is not str
+            or entry["state"] not in ("active", "inactive")
+            or entry["pending"] is not False
+        ):
             return None
         states[name] = entry["state"]
     return states
@@ -87,8 +105,13 @@ def simulate(scenario: object) -> SimulationResult:
         return result("simulated-refused", "invalid scenario")
     triggers = _units(scenario.get("triggers"))
     services = _units(scenario.get("services"))
-    if (triggers is None or services is None or not services or
-            len(triggers) + len(services) > _MAX_UNITS or set(triggers) & set(services)):
+    if (
+        triggers is None
+        or services is None
+        or not services
+        or len(triggers) + len(services) > _MAX_UNITS
+        or set(triggers) & set(services)
+    ):
         return result("simulated-refused", "invalid or overlapping inventory")
     names = triggers + services
     initial = _snapshot(scenario.get("initial"), names)
@@ -109,8 +132,9 @@ def simulate(scenario: object) -> SimulationResult:
                     return result("simulated-manual-review", f"{kind} stop not confirmed")
 
     stopped = {name: "inactive" for name in names}
-    if (_snapshot(scenario.get("after_stop"), names) != stopped or
-            not _no_children(scenario.get("children_after_stop"))):
+    if _snapshot(scenario.get("after_stop"), names) != stopped or not _no_children(
+        scenario.get("children_after_stop")
+    ):
         return result("simulated-manual-review", "stopped state or child observation uncertain")
 
     # Proposed ordering only. This does not acquire either real flock.
@@ -125,16 +149,18 @@ def simulate(scenario: object) -> SimulationResult:
     def release_locks() -> None:
         events.extend(("unlock:writer", "unlock:install"))
 
-    if (_snapshot(scenario.get("after_locks"), names) != stopped or
-            not _no_children(scenario.get("children_after_locks"))):
+    if _snapshot(scenario.get("after_locks"), names) != stopped or not _no_children(
+        scenario.get("children_after_locks")
+    ):
         release_locks()
         return result("simulated-manual-review", "state changed after simulated lock acquisition")
     events.append("simulated-work")
     if not _is(scenario.get("work_outcome"), "success"):
         release_locks()
         return result("simulated-manual-review", "work failed or outcome uncertain")
-    if (_snapshot(scenario.get("after_work"), names) != stopped or
-            not _no_children(scenario.get("children_after_work"))):
+    if _snapshot(scenario.get("after_work"), names) != stopped or not _no_children(
+        scenario.get("children_after_work")
+    ):
         release_locks()
         return result("simulated-manual-review", "state changed during simulated work")
     release_locks()
@@ -147,7 +173,9 @@ def simulate(scenario: object) -> SimulationResult:
             events.append(f"start-service:{name}")
             if not _is(start_outcomes.get(name), "ok"):
                 return result("simulated-manual-review", "service restart not confirmed")
-    expected_services = {name: (initial[name] if name in services else "inactive") for name in names}
+    expected_services = {
+        name: (initial[name] if name in services else "inactive") for name in names
+    }
     if _snapshot(scenario.get("after_service_start"), names) != expected_services:
         return result("simulated-manual-review", "service restart observation is unsafe")
     for name in reversed(triggers):
