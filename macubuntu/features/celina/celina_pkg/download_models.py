@@ -34,13 +34,13 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
         "cross-encoder/ms-marco-TinyBERT-L2-v2",
         "onnx/model_qint8_avx512.onnx",
         None,
-        4_300_000,
+        4518071,
     ),
     "arch-router-1.5b-q3_k_m.gguf": (
         "katanemo/Arch-Router-1.5B.gguf",
         "Arch-Router-1.5B-Q3_K_M.gguf",
         None,
-        824 * 1024 * 1024,
+        824178112,
     ),
     "gliner2-edge-multi.int8.onnx": (
         "urchade/gliner2_multi-v1",
@@ -62,13 +62,13 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
         "unsloth/Qwen3.5-0.8B-GGUF",  # UNVERIFIED
         "Qwen3.5-0.8B-Q5_K_M.gguf",  # UNVERIFIED — confirmed case from HF tree
         None,
-        650 * 1024 * 1024,
+        590057728,
     ),
     "botpsy-0.8b-q4_k_m.gguf": (
         "qvac/BotPsy-0.8B-GGUFs",  # UNVERIFIED
         "botpsy-0.8b-q4_k_m-imat.gguf",  # UNVERIFIED — only Q4 variant published (imat)
         None,
-        530 * 1024 * 1024,
+        529296960,
     ),
     "smollm2-135m-q4_k_m.gguf": (
         "bartowski/SmolLM2-135M-Instruct-GGUF",
@@ -80,19 +80,19 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
         "LiquidAI/LFM2.5-1.2B-Thinking-GGUF",  # UNVERIFIED
         "LFM2.5-1.2B-Thinking-Q4_K_M.gguf",  # UNVERIFIED
         None,
-        1024 * 1024 * 1024,
+        730899072,
     ),
     "sensevoice-small-q8_0.gguf": (
         "lovemefan/sense-voice-gguf",  # UNVERIFIED
         "sense-voice-small-q8_0.gguf",  # UNVERIFIED
         None,
-        254 * 1024 * 1024,
+        291985952,
     ),
     "svara-tts-v1.gguf": (
         "mradermacher/svara-tts-v1-GGUF",  # UNVERIFIED
         "svara-tts-v1.Q4_K_M.gguf",  # UNVERIFIED
         None,
-        500 * 1024 * 1024,
+        2092568928,
     ),
     # === AGENT 4: MAIN BRAIN + SPECIALIST MODELS ===
     # Every repo/path below is derived from the upstream naming convention
@@ -106,14 +106,14 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
         "unsloth/Qwen3.5-9B-GGUF",
         "Qwen3.5-9B-Q4_K_M.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
-        5486000000,
+        5680522464,
     ),
     # UNVERIFIED URL
     "qwen3.5-9b-q6_k.gguf": (
         "unsloth/Qwen3.5-9B-GGUF",
         "Qwen3.5-9B-Q6_K.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
-        7848000000,
+        7458301152,
     ),
     # UNVERIFIED URL
     "qwen3.5-32b-q4_k_m.gguf": (
@@ -134,21 +134,21 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
         "unsloth/Phi-4-mini-instruct-GGUF",
         "Phi-4-mini-instruct-Q4_K_M.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
-        2684000000,
+        2491874272,
     ),
     # UNVERIFIED URL
     "qwen2.5-coder-3b-q4.gguf": (
         "Qwen/Qwen2.5-Coder-3B-Instruct-GGUF",
         "qwen2.5-coder-3b-instruct-q4_k_m.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
-        1930000000,
+        2104932800,
     ),
     # UNVERIFIED URL
     "skywork-or1-math-7b-q4.gguf": (
         "lmstudio-community/Skywork-OR1-Math-7B-GGUF",
         "Skywork-OR1-Math-7B-Q4_K_M.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
-        5046000000,
+        4683073536,
     ),
     # UNVERIFIED URL
     "llama-3.2-3b-sql-instruct-q4.gguf": (
@@ -169,28 +169,28 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
         "QuantFactory/NuExtract-GGUF",
         "NuExtract.Q4_K_M.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
-        2470000000,
+        2393231168,
     ),
     # UNVERIFIED URL
     "qwen3.5-2b-vision-q4.gguf": (
         "unsloth/Qwen3.5-2B-GGUF",
         "Qwen3.5-2B-Q4_K_M.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
-        2040000000,
+        1280835840,
     ),
     # UNVERIFIED URL
     "paddleocr-vl-0.9b-q4.gguf": (
         "PaddlePaddle/PaddleOCR-VL-1.8-GGUF",
         "PaddleOCR-VL-1.8-GGUF.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
-        1074000000,
+        935768736,
     ),
     # UNVERIFIED URL
     "lfm2.5-vl-3b-q4.gguf": (
         "LiquidAI/LFM2.5-VL-3B-GGUF",
         "LFM2.5-VL-3B-Q4_K_M.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
-        2147000000,
+        1674455072,
     ),
     # UNVERIFIED URL
     "yolov11-nano.onnx": (
@@ -211,7 +211,7 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
         "tencent/Hy-MT3-1.8B-GGUF",
         "Hy-MT3-1.8B-Q4_K_M.gguf",  # official repo publishes Q4_K_M/Q8_0 only (local name retains q5 label)
         None,  # TODO: pin SHA-256 after verifying on a networked host
-        1503000000,
+        1348432160,
     ),
     # UNVERIFIED URL
     "granite-4.2-8b-q4.gguf": (
@@ -232,21 +232,21 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
         "QuantFactory/Llama-Guard-3-1B-GGUF",
         "Llama-Guard-3-1B.Q4_K_M.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
-        1026000000,
+        955443712,
     ),
     # UNVERIFIED URL
     "graft-1b-agentic-q6.gguf": (
         "SmallAICreator/GRAFT-1B-Agentic",
         "GRAFT-1B-agentic-Q6_K.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
-        1042000000,
+        971445088,
     ),
     # UNVERIFIED URL
     "granite-4.2-3b-q4.gguf": (
         "ibm-granite/granite-4.2-3b-GGUF",
         "granite-4.2-3b-Q4_K_M.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
-        2405000000,
+        2244011552,
     ),
     # UNVERIFIED URL
     "knowledge-moe-32b-q4.gguf": (
