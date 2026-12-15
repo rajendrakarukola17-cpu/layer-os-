@@ -443,7 +443,7 @@
     },
     "celina_pkg.gear0_utils": {
       "class": "experimental",
-      "inbound": 0
+      "inbound": 1
     },
     "celina_pkg.gear0_voice": {
       "class": "experimental",

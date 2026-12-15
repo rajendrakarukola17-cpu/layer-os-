@@ -241,7 +241,8 @@ def _compute_entry_hash(record_without_hash: dict[str, Any]) -> str:
     try:
         from .gear0_utils import gear0_sha256
 
-        return gear0_sha256(canonical)
+        digest: str = gear0_sha256(canonical)
+        return digest
     except Exception:  # noqa: BLE001 - FFI optional; stdlib path is authoritative
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
