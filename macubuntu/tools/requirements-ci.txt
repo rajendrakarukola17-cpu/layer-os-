@@ -23,4 +23,4 @@ requests==2.34.2
 PyYAML==6.0.4
 numpy==2.5.5
 httpx==0.28.1
-filelock==4.4.2
+filelock==4.5.1
