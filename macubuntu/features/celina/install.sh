@@ -610,9 +610,47 @@ done
 # not 0600, even when the installer runs with umask 077.
 run chmod 644 /etc/systemd/system/ollama.service 2>/dev/null || true
 
-# Reload user systemd to pick up new units (non-fatal if no user bus yet)
-if [ "$DRY_RUN" != true ]; then
+# Reload user systemd to pick up new units (non-fatal if no user bus yet),
+# then ENABLE the daemons for auto-start. Without this, units installed via
+# install.sh/stage 70 stay disabled and Celina is inactive after reboot
+# (real-PC G4-2 finding RPC-P10-02). celina-daemon.service is deliberately
+# NOT enabled: it ExecStarts the same celina-dbus daemon as celina.service
+# (duplicate bus-name owner); ops feature celina-ai enables only
+# celina + celina-eventd, matching default_enabled=true there.
+if [ "$DRY_RUN" = true ]; then
+    log "[dry-run] would systemctl --user daemon-reload"
+    log "[dry-run] would systemctl --user enable celina.service celina-eventd.service"
+else
     systemctl --user daemon-reload 2>/dev/null || log "Note: user systemd daemon-reload skipped (no user bus)"
+    systemctl --user enable celina.service celina-eventd.service 2>/dev/null \
+        || log "Note: could not enable Celina user units (no user bus?); enable manually: systemctl --user enable celina.service celina-eventd.service"
+fi
+
+# ------------------------------------------------------------------
+# 6a2. Ops-layer markers (core / celina-ai) for repo-checkout installs
+# ------------------------------------------------------------------
+# health_check.sh/rollback.sh read ops/state/*.installed markers; installs
+# done via install.sh (stage 70) wrote none, so health_check reported
+# "drift" and rollback reported "nothing to roll back" for a working
+# install (real-PC findings RPC-P6-03/07, RPC-P10-07, RPC-P11-03).
+# Write the same marker shape ops/lib/common.sh marker_write produces,
+# but only when running from a repo checkout (ops/ exists alongside).
+OPS_DIR_CANDIDATE="${CELINA_DIR}/../../ops"
+if [[ -d "${OPS_DIR_CANDIDATE}/state" || -d "${OPS_DIR_CANDIDATE}" ]]; then
+    OPS_STATE_DIR="${OPS_DIR_CANDIDATE}/state"
+    if [ "$DRY_RUN" = true ]; then
+        log "[dry-run] would write ops markers: ${OPS_STATE_DIR}/core.installed, celina-ai.installed"
+    else
+        mkdir -p "${OPS_STATE_DIR}" || { fail "Failed to create ops state dir; earlier installation changes may be partial"; exit 1; }
+        _ops_ts="$(date -u +%Y-%m-%dT%H:%M:%S+00:00)"
+        _core_tmp="$(mktemp "${OPS_STATE_DIR}/.core.installed.XXXXXXXX")" || { fail "Failed to stage core marker"; exit 1; }
+        printf '{"feature":"core","installed_at":"%s","version":"1","units":[],"apt":["python3","python3-pip","python3-venv"],"flatpak":[]}\n' "$_ops_ts" > "$_core_tmp"
+        mv -fT "$_core_tmp" "${OPS_STATE_DIR}/core.installed" || { fail "Failed to publish core marker"; exit 1; }
+        _ai_tmp="$(mktemp "${OPS_STATE_DIR}/.celina-ai.installed.XXXXXXXX")" || { fail "Failed to stage celina-ai marker"; exit 1; }
+        printf '{"feature":"celina-ai","installed_at":"%s","version":"1","units":["celina.service","celina-eventd.service"],"apt":[],"flatpak":[]}\n' "$_ops_ts" > "$_ai_tmp"
+        mv -fT "$_ai_tmp" "${OPS_STATE_DIR}/celina-ai.installed" || { fail "Failed to publish celina-ai marker"; exit 1; }
+        log "Ops markers written: ${OPS_STATE_DIR}/core.installed, celina-ai.installed"
+    fi
 fi
 
 # ------------------------------------------------------------------

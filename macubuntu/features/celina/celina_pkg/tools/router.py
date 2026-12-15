@@ -2172,6 +2172,11 @@ _APPROVAL_TOOL_MAP: dict[str, Callable[..., Any]] = {
     "create_calendar_event": calendar_bridge.create_calendar_event,
     "ponytail_evaluate": ponytail_skill.PonytailSkill.evaluate_code_need,
     "skilspector_scan": skilspector_tool.SkillSpectorTool.scan_skill,
+    # RPC-P7-07 alignment: these sit in TIER2_APPROVAL_TOOLS
+    # (neural-schema security.tier2_approval_tools) and must resolve to
+    # their handlers here, or the approval map and the Tier-2 registry drift.
+    "run_skill": skills.run_skill,
+    "autonomous_gui_task": computer_use.autonomous_gui_task,
 }
 
 

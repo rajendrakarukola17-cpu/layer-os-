@@ -193,5 +193,25 @@ def test_list_entries_filters_by_event_type(ledger):
     assert "tool_execution" in event_types
 
 
+def test_ledger_heals_loose_permissions_on_open(tmp_path):
+    """RPC-01: pre-existing loose modes (775 dir / 664 ledger, as created by
+    umask-governed migration mkdirs on a real-PC install) are healed to the
+    0700/0600 invariant at EvidenceLedger construction."""
+    import os
+    import stat
+
+    ev_dir = tmp_path / "evidence"
+    ev_dir.mkdir()
+    os.chmod(ev_dir, 0o775)
+    ledger_path = ev_dir / "ledger.jsonl"
+    ledger_path.write_text("{}\n", encoding="utf-8")
+    os.chmod(ledger_path, 0o664)
+
+    EvidenceLedger(ledger_path=ledger_path, verify_anchor_on_open=False)
+
+    assert stat.S_IMODE(ev_dir.stat().st_mode) == 0o700
+    assert stat.S_IMODE(ledger_path.stat().st_mode) == 0o600
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))

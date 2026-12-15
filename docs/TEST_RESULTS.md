@@ -198,6 +198,29 @@ fractional-scaling echo, installer OS-parity dry-run) — no coverage lost.
 
 ---
 
+## Real-PC Report Disposition (bare-metal campaign, commit `8cf7b5c` of `rayanos`)
+
+Every FAIL/DEGRADED item in the attached real-PC campaign
+(`REAL_PC_TEST_REPORT.md` + `results.jsonl`: 88 PASS / 6 FAIL / 28 DEGRADED /
+4 BLOCKED / 1 SKIPPED-SAFETY) was re-verified against this checkout:
+
+| Finding | Disposition |
+|---|---|
+| RPC-01 evidence/ 775 + ledger 664 | **Fixed here:** `EvidenceLedger.__init__` heals dirs to 0700 + ledger/anchor files to 0600 regardless of creator (umask-governed migration mkdirs were the source); regression test added. Current append path already produced 0700/0600 — verified by repro |
+| RPC-06 `hw_detect.sh` f-string SyntaxError (py3.14) | **Already fixed in this repo** (heredoc rewrite with single-quoted keys + plain concat); snippet compiles and runs on Python 3.14.4 |
+| RPC-03 `fail_closed_boundary` unknown mark | **Fixed:** mark registered in `pytest.ini` (dozens of test usages retained deliberately) |
+| RPC-P7-07 Tier-2 map drift (`run_skill`, `autonomous_gui_task`) | **Fixed:** both added to `_APPROVAL_TOOL_MAP` with their real handlers (`skills.run_skill`, `computer_use.autonomous_gui_task`); registries now align 42/42 |
+| RPC-P10-02 units disabled after reboot | **Fixed:** `features/celina/install.sh` now `systemctl --user enable celina.service celina-eventd.service` (daemon twin deliberately not enabled — same ExecStart/bus name) |
+| RPC-P7-52 ZRAM inactive | **Fixed:** Stage 35 generator branch now verifies `/dev/zram0` after restart and falls back to zram-tools with a recorded warning instead of silent success |
+| RPC-P6-03/07, RPC-P10-07, RPC-P11-03 ops markers missing after `install.sh` installs → health drift / rollback "nothing to roll back" | **Fixed:** `install.sh` writes `core` + `celina-ai` ops markers (same shape as `marker_write`) on repo-checkout installs |
+| RPC-P7-02 chat does not route to tools (qwen3:1.7b) | **Fixed for deterministic intents:** `_deterministic_intent` gained a system-stats pattern and is now consulted in chat `ask()` before LLM tiers for read-only local tools (`get_system_stats`, `list_files`, `search_memory`); verified live: `ask("what are my system stats?")` → tool result, source `deterministic_intent`. General LLM tool-calling still depends on model capability |
+| RPC-P5-01/02/04 pytest clusters (17 serial / 26 parallel on 5.2 GB host, py3.14) | **Not reproducible with pinned deps** on Python 3.12 *and* 3.14 here (gear0-memory, code-sandbox, sqlite-helper, hardware-fixture, upgrade/restore clusters all pass; 54 + 105 tests). Real-PC factors were RAM/disk below floor + parallel isolation under pressure. One unhandled-thread-exception abort path in gate47 session-binding remains a known flake source under load |
+| RPC-P7-15/17/18/20/21 Gear0.5/MainBrain/Specialist "not callable" | **Naming-probe mismatch, not missing code:** `Gear05MicroRouter`/`get_gear05_router`, `SmolLMRunner`/`gear0_5_smolLM_generate`, `MainBrain.reason/sleep/wake`, `specialist_registry.candidates_for/execution_specialists` all exist and are used by `router.py`; verified callable. NLU/Gear0.5/MainBrain execution without model files honestly degrades (RY-03) |
+| RPC-P10-03 llama-server vs Ollama blob format | **By design:** Gear 0.5 owns standalone GGUF via pinned models; Ollama's internal store is not a Gear 0.5 artifact. Needs RY-03 landing + step-3 review |
+| RPC-05/RPC-G4 RAM/disk floor, RPC-P11-02 `--purge-data` safety skip, Tier-B WiFi, voice E2E | **External/owner-gated** — unchanged; gate behaviour correct (fail-safe abort, documented override) |
+
+---
+
 ## Not Verified (G4 / hardware-dependent)
 
 | Item | Reason |

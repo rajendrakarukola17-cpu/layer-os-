@@ -43,7 +43,28 @@ if apt_has systemd-zram-generator; then
         } | write_root_file /etc/systemd/zram-generator.conf 644
     fi
     run sudo systemctl daemon-reload || true
-    run sudo systemctl restart systemd-zram-setup@zram0.service 2>/dev/null || true
+    if [[ "$DRY_RUN" == "1" ]]; then
+        echo "      [dry-run] would modprobe zram, restart systemd-zram-setup@zram0.service, verify /dev/zram0, and fall back to zram-tools if missing"
+    else
+        run sudo modprobe zram 2>/dev/null || true
+        run sudo systemctl restart systemd-zram-setup@zram0.service 2>/dev/null || true
+        # Real-PC finding (RPC-P7-52): generator conf + restart can silently
+        # produce no device (zramctl empty, /swap.img used instead). Verify
+        # activation and fall back to zram-tools rather than reporting success.
+        if [[ ! -e /dev/zram0 ]]; then
+            record_warn "zram-generator produced no /dev/zram0 — falling back to zram-tools"
+            apt_install zram-tools || record_fail "zram-tools (zram-generator fallback)"
+            {
+                echo "# Tier-scaled ZRAM size ($(detect_hw_tier))"
+                echo "ZRAM_SIZE=${zram_sz}M"
+                echo "COMPRESSION_ALGORITHM=zstd"
+                echo "SWAP_PRIORITY=100"
+            } | write_root_file /etc/default/zramswap 644
+            systemctl_enable zramswap || record_fail "systemctl enable zramswap (fallback)"
+            run sudo systemctl restart zramswap 2>/dev/null || true
+            [[ -e /dev/zram0 ]] || record_warn "ZRAM still inactive after zram-tools fallback — see journalctl -u systemd-zram-setup@zram0.service -u zramswap"
+        fi
+    fi
 else
     step "systemd-zram-generator unavailable; configuring zram-tools fallback..."
     apt_install zram-tools || record_fail "zram-tools"

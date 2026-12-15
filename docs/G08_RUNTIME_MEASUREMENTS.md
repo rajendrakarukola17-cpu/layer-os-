@@ -15,7 +15,7 @@ measured on the test VM plus the code wiring it exposed.
 | Swap | none (`/proc/swaps` empty — this VM had a manual Celina install, Stage 35 ZRAM not yet applied; a real install deploys `zram-size = ram`) |
 | PSI (`/proc/pressure/memory`) | `some avg10=0.00 avg60=0.00 avg300=0.00`; `full` identical (no current pressure; cumulative totals non-zero) |
 | systemd-oomd | active; journal: "No swap; memory pressure usage will be degraded" |
-| GPU | VMware SVGA II; `glxinfo`: llvmpipe (software), direct rendering Yes — **no discrete-GPU evidence obtainable here** |
+| GPU | VMware SVGA II (`vmwgfx`, render node present); `glxinfo`: llvmpipe, `Accelerated: no`, no `svga_dri.so` in Mesa 26.0.3; `vulkaninfo`: only GPU0 = `llvmpipe (PHYSICAL_DEVICE_TYPE_CPU)` — **no hardware GPU device usable by Celina/llama.cpp in this VM; discrete-GPU evidence requires a real GPU host** |
 
 ## Per-unit memory (cgroup MemoryCurrent, `systemctl show`)
 

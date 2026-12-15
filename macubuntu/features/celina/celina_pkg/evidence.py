@@ -295,6 +295,18 @@ class EvidenceLedger:
         )
         self._durable_store = durable_store
         self._lock = threading.RLock()
+        # RPC-01 hardening: heal loose modes regardless of who created the
+        # dirs/files first (state migration/export mkdirs are umask-governed
+        # and produced evidence/=775, ledger.jsonl=664 on a real-PC install,
+        # violating the 0700/0600 invariant). Private dirs + files, always.
+        config.ensure_private_dir(self.ledger_path.parent)
+        config.ensure_private_dir(self.anchor_path.parent)
+        for sensitive in (self.ledger_path, self.anchor_path):
+            if sensitive.is_file():
+                try:
+                    os.chmod(sensitive, 0o600)
+                except OSError:
+                    pass
         if verify_anchor_on_open:
             self._verify_anchor_on_open()
 
