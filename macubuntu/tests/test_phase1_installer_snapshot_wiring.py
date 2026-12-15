@@ -135,12 +135,14 @@ def test_verify_ulauncher_required_only_when_thirdparty_allowed():
     assert 'check_cmd ulauncher            "Ulauncher"             "$INSTALL_THIRDPARTY"' in verify
 
 
-def test_install_keepalive_does_not_hold_tee_pipe():
+def test_install_uses_one_keepalive_without_holding_tee_pipe():
     install = (MACUBUNTU / "install.sh").read_text(encoding="utf-8")
-    # Both sudo-keepalive subshells (lock-section and stage-section) must
-    # close fd 9 AND stdout, or the tee pipe never reaches EOF at exit.
-    assert install.count(") 9>&- >/dev/null 2>&1 &") >= 2
-    assert 'kill "$SUDO_PID"' in install
+    # One keepalive starts before tee redirection and closes both the flock fd
+    # and stdout; a second loop only duplicates sudo probes and cleanup state.
+    assert install.count(") 9>&- >/dev/null 2>&1 &") == 1
+    assert 'SUDO_KEEPALIVE=$!' in install
+    assert 'kill "$SUDO_KEEPALIVE"' in install
+    assert 'SUDO_PID=$!' not in install
 
 
 def test_router_providers_delegates_tool_error_detection():
