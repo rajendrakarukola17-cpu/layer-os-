@@ -25,7 +25,6 @@ import time
 from collections.abc import Iterator
 from typing import Any
 
-from . import config
 from .resource_headroom import effective_available_mb
 
 try:
@@ -411,9 +410,7 @@ class ForgeGuardrailStack:
         self.loop_detector = ActionLoopDetector()
 
     def compute_hardware_budget(self, *, avail_ram_mb: int | None = None) -> ForgeBudget:
-        avail = effective_available_mb(
-            int(avail_ram_mb) if avail_ram_mb is not None else None
-        )
+        avail = effective_available_mb(int(avail_ram_mb) if avail_ram_mb is not None else None)
         if avail < 1200:
             return ForgeBudget(
                 max_steps=min(self.base_max_steps, 4),

@@ -114,6 +114,44 @@ def test_selection_very_high_ram():
         assert sel.active_ram_gb == 2.9
 
 
+def test_selection_boundary_just_above_8gb():
+    """8.1 GB leaves the 8 GB branch (boundary is inclusive at 8.0)."""
+    with patch.object(model_router, "detect_total_ram_gb", return_value=8.1), \
+         patch.object(model_router, "detect_free_disk_gb", return_value=50.0), \
+         patch.object(model_router, "edge0_available", return_value=True), \
+         patch.object(model_router, "ollama_available", return_value=True):
+        sel = model_router.select_best_model()
+        assert sel.model_id == "edge0-35b-compressed"
+
+
+def test_selection_boundary_just_above_16gb():
+    """16.1 GB leaves the 16 GB branch (boundary is inclusive at 16.0)."""
+    with patch.object(model_router, "detect_total_ram_gb", return_value=16.1), \
+         patch.object(model_router, "detect_free_disk_gb", return_value=50.0), \
+         patch.object(model_router, "edge0_available", return_value=True), \
+         patch.object(model_router, "ollama_available", return_value=True):
+        sel = model_router.select_best_model()
+        assert sel.model_id == "edge0-35b-standard"
+
+
+def test_detect_total_ram_unknown_defaults_to_8gb(monkeypatch):
+    """Unknown measurements must land on the lightest tier, never the largest."""
+    import builtins
+    import sys
+
+    # Force the optional psutil import to fail even if it is installed.
+    monkeypatch.setitem(sys.modules, "psutil", None)
+    real_open = builtins.open
+
+    def guarded_open(path, *a, **k):
+        if str(path) == "/proc/meminfo":
+            raise OSError("meminfo blocked")
+        return real_open(path, *a, **k)
+
+    monkeypatch.setattr(builtins, "open", guarded_open)
+    assert model_router.detect_total_ram_gb() == 8.0
+
+
 def test_selection_no_local_runtime():
     """No Edge0 or Ollama should fall back to cloud."""
     with patch.object(model_router, "detect_total_ram_gb", return_value=8.0), \
@@ -177,6 +215,20 @@ def test_get_ram_tier_headroom():
     from celina_pkg import model_selector
     assert model_selector.get_ram_tier(24576) == "HEADROOM"  # exact 24 GiB boundary
     assert model_selector.get_ram_tier(32768) == "HEADROOM"  # 32 GiB
+
+
+def test_ram_tier_uses_total_hardware_not_available_memory(monkeypatch):
+    """8/16/32 is a hardware class from MemTotal, never MemAvailable."""
+    from celina_pkg import model_selector
+
+    monkeypatch.setattr(model_selector, "detect_total_ram_gb", lambda: 16.0)
+    monkeypatch.setattr("celina_pkg.config.detect_available_ram_mb", lambda: 64)
+    assert model_selector.get_ram_tier() == "BALANCED"
+
+    # A small machine stays 8-tier even if a measurement claims huge availability.
+    monkeypatch.setattr(model_selector, "detect_total_ram_gb", lambda: 4.0)
+    monkeypatch.setattr("celina_pkg.config.detect_available_ram_mb", lambda: 100_000)
+    assert model_selector.get_ram_tier() == "CONSTRAINED"
 
 
 def test_ram_tier_label_is_not_a_resource_check():

@@ -534,3 +534,105 @@ def test_clean_fin_premature_eof_keeps_part_when_pinned(tmp_path, monkeypatch):
         "premature EOF on a pinned download must preserve .part for resume"
     )
     assert not (tmp_path / name).exists()
+
+
+# --- Altered artifacts: valid container magic, wrong contents ----------------
+
+
+def test_altered_valid_looking_artifact_is_never_published(tmp_path, monkeypatch):
+    """A file with valid GGUF magic but altered contents must not be published."""
+    name = "arch-router-1.5b-q3_k_m.gguf"
+    authentic = b"GGUF" + b"a" * 60
+    altered = b"GGUF" + b"b" * 60  # same size and magic, different content
+    monkeypatch.setattr(
+        download_models, "MANIFEST", {name: ("example/repo", name, _sha(authentic), len(authentic))}
+    )
+    monkeypatch.setattr(urllib.request, "urlopen", lambda url, **k: _full_resp(altered))
+    assert download_models.download_all(tmp_path) == 1
+    assert not (tmp_path / name).exists(), "altered artifact was published"
+    assert not (tmp_path / (name + ".part")).exists(), "altered .part was kept"
+    sums = tmp_path / "SHA256SUMS.gear0"
+    assert not sums.exists() or name not in sums.read_text(encoding="utf-8")
+
+
+def test_altered_resume_partial_is_discarded(tmp_path, monkeypatch):
+    """Resuming onto a partial then failing the digest must clean up."""
+    name = "arch-router-1.5b-q3_k_m.gguf"
+    authentic = b"GGUF" + b"a" * 60
+    partial = b"GGUF-part"  # 9 bytes, valid magic
+    (tmp_path / (name + ".part")).write_bytes(partial)
+    monkeypatch.setattr(
+        download_models, "MANIFEST", {name: ("example/repo", name, _sha(authentic), len(authentic))}
+    )
+
+    def fake_urlopen(request, timeout=None, **k):
+        remaining = b"b" * (len(authentic) - len(partial))
+        return _full_resp(
+            remaining,
+            status=206,
+            headers={"Content-Range": f"bytes {len(partial)}-{len(authentic) - 1}/{len(authentic)}"},
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    assert download_models.download_all(tmp_path) == 1
+    assert not (tmp_path / (name + ".part")).exists()
+    assert not (tmp_path / name).exists()
+
+
+def test_pinned_http_500_keeps_part_for_restart(tmp_path, monkeypatch):
+    name = "arch-router-1.5b-q3_k_m.gguf"
+    part = tmp_path / (name + ".part")
+    part.write_bytes(b"GGUF-partial")
+    monkeypatch.setattr(
+        download_models, "MANIFEST", {name: ("example/repo", name, _sha(b"full"), 100)}
+    )
+
+    def server_error(url, *a, **k):
+        raise _urlerr.HTTPError("https://example", 500, "server error", None, None)
+
+    monkeypatch.setattr(urllib.request, "urlopen", server_error)
+    assert download_models.download_all(tmp_path, allow_unpinned=True) == 1
+    assert part.exists(), "pinned entry: 5xx must keep .part for a later restart"
+
+
+def test_unpinned_http_500_removes_part(tmp_path, monkeypatch):
+    name = "arch-router-1.5b-q3_k_m.gguf"
+    part = tmp_path / (name + ".part")
+    part.write_bytes(b"GGUF-partial")
+    monkeypatch.setattr(download_models, "MANIFEST", {name: ("example/repo", name, None, 100)})
+
+    def server_error(url, *a, **k):
+        raise _urlerr.HTTPError("https://example", 500, "server error", None, None)
+
+    monkeypatch.setattr(urllib.request, "urlopen", server_error)
+    assert download_models.download_all(tmp_path, allow_unpinned=True) == 1
+    assert not part.exists(), "unpinned entry: .part cannot be trusted, so delete it"
+
+
+def test_failed_pinned_download_does_not_update_recorded_sums(tmp_path, monkeypatch):
+    name = "arch-router-1.5b-q3_k_m.gguf"
+    sums = tmp_path / "SHA256SUMS.gear0"
+    sums.write_text(f"{name} {'0' * 64}\n", encoding="utf-8")
+    authentic = b"GGUF" + b"a" * 60
+    altered = b"GGUF" + b"b" * 60
+    monkeypatch.setattr(
+        download_models, "MANIFEST", {name: ("example/repo", name, _sha(authentic), len(authentic))}
+    )
+    monkeypatch.setattr(urllib.request, "urlopen", lambda url, **k: _full_resp(altered))
+    assert download_models.download_all(tmp_path) == 1
+    assert sums.read_text(encoding="utf-8").strip().endswith("0" * 64), (
+        "a failed download must not replace the recorded hash"
+    )
+
+
+def test_unpinned_download_records_actual_hash_unverified(tmp_path, monkeypatch):
+    name = "bekko-embedding-a8m.onnx"
+    data = b"\x08\x01unpinned model"
+    monkeypatch.setattr(
+        download_models, "MANIFEST", {name: ("example/repo", name, None, len(data))}
+    )
+    monkeypatch.setattr(urllib.request, "urlopen", lambda url, **k: _full_resp(data))
+    assert download_models.download_all(tmp_path, allow_unpinned=True) == 0
+    sums = (tmp_path / "SHA256SUMS.gear0").read_text(encoding="utf-8")
+    assert _sha(data) in sums, "the observed hash is recorded for later pinning"
+    assert (tmp_path / name).read_bytes() == data

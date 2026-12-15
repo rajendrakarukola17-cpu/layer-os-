@@ -128,9 +128,7 @@ def build_adaptive_inference_profile(
     from . import os_hardening
 
     tot_ram = int(ram_gb) if ram_gb is not None else int(config.detect_system_ram_gb())
-    avail_mb = effective_available_mb(
-        int(avail_ram_mb) if avail_ram_mb is not None else None
-    )
+    avail_mb = effective_available_mb(int(avail_ram_mb) if avail_ram_mb is not None else None)
     constrained = tot_ram <= CONSTRAINED_RAM_GB_THRESHOLD or avail_mb <= 3072
 
     target_ctx = int(base_num_ctx if base_num_ctx is not None else config.OLLAMA_NUM_CTX)

@@ -421,8 +421,10 @@ class UndoJournal:
             dst = Path(entry["dst_path"]) if entry.get("dst_path") else None
             # The journal stored resolved paths. Do not follow a new symlink in
             # the target or an ancestor introduced since the mutation.
-            if not target.is_absolute() or target.resolve() != target or (
-                dst and (not dst.is_absolute() or dst.resolve() != dst)
+            if (
+                not target.is_absolute()
+                or target.resolve() != target
+                or (dst and (not dst.is_absolute() or dst.resolve() != dst))
             ):
                 return False, "Blocked: Undo path has changed or contains a symlink."
 
@@ -456,7 +458,10 @@ class UndoJournal:
                     # an already-missing/corrupt backup cannot cause a partial undo.
                     if entry.get("dst_existed_before"):
                         if not entry.get("dst_blob_file"):
-                            return False, "Error: Move destination backup missing; manual restore required."
+                            return (
+                                False,
+                                "Error: Move destination backup missing; manual restore required.",
+                            )
                         self._verify_blob(entry["dst_blob_file"], entry.get("dst_pre_sha256"))
                     if not dst.exists():
                         return (
@@ -1336,9 +1341,12 @@ def run_cli(argv: list[str] | None = None) -> int:
             print(f"Celina File Mutations ({len(items)} shown):")
             for it in items:
                 st = (
-                    "FAILED" if it.get("failed") and not it.get("committed")
-                    else "PENDING" if not it.get("committed")
-                    else "UNDONE" if it.get("undone")
+                    "FAILED"
+                    if it.get("failed") and not it.get("committed")
+                    else "PENDING"
+                    if not it.get("committed")
+                    else "UNDONE"
+                    if it.get("undone")
                     else "ACTIVE"
                 )
                 sha = (it.get("pre_sha256") or "new-file")[:12]

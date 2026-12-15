@@ -91,6 +91,43 @@ WORKER_MODELS: dict[str, dict[str, Any]] = {
     },
 }
 
+# Conservative admission floor for an owned worker spawn. This is a policy
+# reserve, NOT a model-size estimate: it is deliberately not derived from the
+# GGUF file size (weights are mmap'd and KV cache grows with context). Revisit
+# after measuring per-worker RSS; 512 MiB is roughly 2x the llama-server PSS
+# (164 MiB) recorded in the Phase 1 G08 evidence.
+WORKER_MIN_FREE_MB = 512
+
+# Concurrent spawn reservations: checking headroom and reserving it must be a
+# single atomic step, otherwise two workers can both pass the check and
+# together overcommit the same free memory. Each in-flight spawn reserves one
+# floor; the reservation is released on every path out of _llama_generate.
+_WORKER_RESERVATIONS = 0
+_WORKER_RESERVATION_LOCK = threading.Lock()
+
+
+def _reserve_worker_slot() -> None:
+    """Atomically reserve one worker floor against current cgroup-aware headroom."""
+    global _WORKER_RESERVATIONS
+    from .resource_headroom import effective_available_mb
+
+    with _WORKER_RESERVATION_LOCK:
+        free_mb = effective_available_mb()
+        needed_mb = WORKER_MIN_FREE_MB * (_WORKER_RESERVATIONS + 1)
+        if free_mb < needed_mb:
+            raise RuntimeError(
+                f"insufficient memory headroom: {free_mb} MiB available, "
+                f"{needed_mb} MiB needed for {_WORKER_RESERVATIONS + 1} concurrent "
+                "worker(s) (cgroup-aware estimate; not a model-size claim)"
+            )
+        _WORKER_RESERVATIONS += 1
+
+
+def _release_worker_slot() -> None:
+    global _WORKER_RESERVATIONS
+    with _WORKER_RESERVATION_LOCK:
+        _WORKER_RESERVATIONS = max(0, _WORKER_RESERVATIONS - 1)
+
 
 def _have_module(module: str) -> bool:
     return importlib.util.find_spec(module) is not None
@@ -311,8 +348,9 @@ def latch_file_status() -> dict:
     }
 
 
-def verify_latched_worker_stopped(model_path: Path, *, host: str = "127.0.0.1",
-                                  port: int = 8081, timeout: float = 0.5) -> dict:
+def verify_latched_worker_stopped(
+    model_path: Path, *, host: str = "127.0.0.1", port: int = 8081, timeout: float = 0.5
+) -> dict:
     """Operator check: is anything still listening on the worker port?
 
     ``stopped`` is True only on an explicit connection-refused, or —
@@ -362,8 +400,9 @@ def verify_latched_worker_stopped(model_path: Path, *, host: str = "127.0.0.1",
     }
 
 
-def recover_latched_worker(model_path: Path, *, verified_stopped: bool = False,
-                           host: str = "127.0.0.1", port: int = 8081) -> dict:
+def recover_latched_worker(
+    model_path: Path, *, verified_stopped: bool = False, host: str = "127.0.0.1", port: int = 8081
+) -> dict:
     """Clear one model's latch after operator-verified shutdown.
 
     Requires the explicit ``verified_stopped=True`` operator assertion
@@ -374,7 +413,8 @@ def recover_latched_worker(model_path: Path, *, verified_stopped: bool = False,
     if not verified_stopped:
         raise RuntimeError(
             "operator must verify the worker stopped (verified_stopped=True) "
-            "before clearing the latch")
+            "before clearing the latch"
+        )
     path = Path(model_path)
     if not _is_latched(path):
         raise RuntimeError(f"model is not latched: {path}")
@@ -382,7 +422,8 @@ def recover_latched_worker(model_path: Path, *, verified_stopped: bool = False,
     if not check["stopped"]:
         raise RuntimeError(
             f"worker port {port} still responding; refusing to clear "
-            f"latch for {path.name} (stop the worker first)")
+            f"latch for {path.name} (stop the worker first)"
+        )
     clear_cleanup_latch(path)
     return {"model": str(path), "cleared": True, "port_check": check}
 
@@ -421,6 +462,7 @@ def clear_cleanup_latch(model_path: Path | None = None) -> None:
 # recover_latched_worker().
 # ---------------------------------------------------------------------------
 
+
 def main(argv: list[str] | None = None) -> int:
     """Gear 0.5 cleanup-latch operator CLI. Returns a process exit code."""
     import argparse
@@ -441,14 +483,21 @@ def main(argv: list[str] | None = None) -> int:
     check_p.add_argument("--port", type=int, default=8081)
     recover_p = sub.add_parser("recover", help="clear one latch after verified shutdown")
     recover_p.add_argument("model", help="latched model path")
-    recover_p.add_argument("--verified-stopped", action="store_true",
-                           help="assert you stopped the worker and confirmed its identity")
+    recover_p.add_argument(
+        "--verified-stopped",
+        action="store_true",
+        help="assert you stopped the worker and confirmed its identity",
+    )
     recover_p.add_argument("--host", default="127.0.0.1")
     recover_p.add_argument("--port", type=int, default=8081)
-    reset_p = sub.add_parser("reset-corrupt",
-                             help="quarantine a corrupt latch file (kept as .corrupt-* backup)")
-    reset_p.add_argument("--verified-inspection", action="store_true",
-                         help="assert you inspected the corrupt latch file")
+    reset_p = sub.add_parser(
+        "reset-corrupt", help="quarantine a corrupt latch file (kept as .corrupt-* backup)"
+    )
+    reset_p.add_argument(
+        "--verified-inspection",
+        action="store_true",
+        help="assert you inspected the corrupt latch file",
+    )
     args = parser.parse_args(argv)
 
     if args.command == "status":
@@ -465,12 +514,16 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "recover":
         if not args.verified_stopped:
-            print("refusing: pass --verified-stopped after stopping the worker "
-                  "yourself and confirming which worker you stopped", file=sys.stderr)
+            print(
+                "refusing: pass --verified-stopped after stopping the worker "
+                "yourself and confirming which worker you stopped",
+                file=sys.stderr,
+            )
             return 2
         try:
             result = recover_latched_worker(
-                Path(args.model), verified_stopped=True, host=args.host, port=args.port)
+                Path(args.model), verified_stopped=True, host=args.host, port=args.port
+            )
         except RuntimeError as exc:
             print(f"refusing: {exc}", file=sys.stderr)
             return 1
@@ -479,8 +532,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "reset-corrupt":
         if not args.verified_inspection:
-            print("refusing: pass --verified-inspection after inspecting the "
-                  "corrupt latch file", file=sys.stderr)
+            print(
+                "refusing: pass --verified-inspection after inspecting the corrupt latch file",
+                file=sys.stderr,
+            )
             return 2
         _models, corrupt = _read_persistent_latch()
         path = _latch_file()
@@ -777,13 +832,20 @@ def _assess_memory_release_after_cleanup(
                     if not exe:
                         return None
                     ran = subprocess.run(
-                        [exe, "--query-compute-apps=pid,used_memory",
-                         "--format=csv,noheader,nounits"],
-                        capture_output=True, text=True, timeout=5, check=False,
+                        [
+                            exe,
+                            "--query-compute-apps=pid,used_memory",
+                            "--format=csv,noheader,nounits",
+                        ],
+                        capture_output=True,
+                        text=True,
+                        timeout=5,
+                        check=False,
                     )
                     return ran.stdout if ran.returncode == 0 else None
                 except Exception:  # noqa: BLE001 - missing tooling stays unverified
                     return None
+
             try:
                 tol = int(tolerance_kb)  # malformed option must never mask a reply
             except (TypeError, ValueError):
@@ -853,6 +915,7 @@ def _llama_generate(model_path: Path, prompt: str, options: dict[str, Any]) -> s
 
     reply_text = ""
     failure: Exception | None = None
+    reserved = False
     baseline_available_kb: int | None = None
     try:
         from .proc_binding import read_mem_available_kb
@@ -867,6 +930,8 @@ def _llama_generate(model_path: Path, prompt: str, options: dict[str, Any]) -> s
                 "llama-server does not provide owned startup (start_ready); "
                 f"refusing to chat to an unverified endpoint for {model_path.name}"
             )
+        _reserve_worker_slot()
+        reserved = True
         start_ready(str(model_path))
         running = getattr(server, "running", None)
         if not callable(running):
@@ -895,8 +960,7 @@ def _llama_generate(model_path: Path, prompt: str, options: dict[str, Any]) -> s
             served, ambiguity = served_strict()
             if not _same_model_id(served, model_path):
                 raise RuntimeError(
-                    f"wrong or unknown model served for {model_path.name}: "
-                    f"{served!r} ({ambiguity})"
+                    f"wrong or unknown model served for {model_path.name}: {served!r} ({ambiguity})"
                 )
         else:
             served = served_model()
@@ -933,17 +997,21 @@ def _llama_generate(model_path: Path, prompt: str, options: dict[str, Any]) -> s
         # Cleanup must be attempted on every path out of the try block,
         # including BaseExceptions (e.g. KeyboardInterrupt), which are not
         # caught above and keep propagating unless cleanup itself fails.
-        cleanup_error = _confirm_cleanup(server, model_path)
-        if cleanup_error is not None:
-            _latch_cleanup_uncertain(model_path)
-            raise CleanupUnconfirmed(cleanup_error) from failure
-        # Cleanup confirmed at the process layer; now record *measured*
-        # memory-release evidence (observe-only — exit alone is not proof).
-        _assess_memory_release_after_cleanup(
-            server,
-            baseline_available_kb,
-            tolerance_kb=options.get("memory_tolerance_kb", 0),
-        )
+        try:
+            cleanup_error = _confirm_cleanup(server, model_path)
+            if cleanup_error is not None:
+                _latch_cleanup_uncertain(model_path)
+                raise CleanupUnconfirmed(cleanup_error) from failure
+            # Cleanup confirmed at the process layer; now record *measured*
+            # memory-release evidence (observe-only — exit alone is not proof).
+            _assess_memory_release_after_cleanup(
+                server,
+                baseline_available_kb,
+                tolerance_kb=options.get("memory_tolerance_kb", 0),
+            )
+        finally:
+            if reserved:
+                _release_worker_slot()
     if failure is not None:
         raise failure
     return reply_text
