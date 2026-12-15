@@ -76,8 +76,7 @@ def _quoted_table(conn: sqlite3.Connection, table: str) -> str:
     if not isinstance(table, str) or not table or len(table) > 1024:
         raise BackupValidationError(f"unsafe table identifier: {table!r}")
     existing = {
-        str(row[0])
-        for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        str(row[0]) for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
     }
     if table not in existing:
         raise BackupValidationError(f"unknown table identifier: {table!r}")
@@ -112,7 +111,9 @@ def snapshot_database(src: Path, dest: Path) -> str:
             raise TimeoutError(f"SQLite snapshot timed out for {src.name}")
 
     try:
-        with closing(sqlite3.connect(src.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.05)) as src_conn:
+        with closing(
+            sqlite3.connect(src.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.05)
+        ) as src_conn:
             # Destination goes through the shared helper (no raw writable
             # connects); journal mode is converted back to DELETE below so
             # the snapshot stays a single rollback-journal evidence file
@@ -125,8 +126,9 @@ def snapshot_database(src: Path, dest: Path) -> str:
     return _sha256_file(dest)
 
 
-def validate_snapshot(path: Path, *, expected_sha256: str | None = None,
-                      probe_table: str = "probe") -> dict:
+def validate_snapshot(
+    path: Path, *, expected_sha256: str | None = None, probe_table: str = "probe"
+) -> dict:
     """Fail-closed validation report for one snapshot file.
 
     ``ok`` requires: regular non-symlink file, hash match (when an
@@ -181,7 +183,8 @@ def _load_key(key_path: Path) -> bytes:
         raise BackupValidationError(f"signing key file missing or unsafe: {path}")
     if os.name == "posix" and (stat.S_IMODE(path.stat().st_mode) & 0o077):
         raise BackupValidationError(
-            "signing key file must not be group/world-readable (mode & 077 == 0)")
+            "signing key file must not be group/world-readable (mode & 077 == 0)"
+        )
     key = path.read_bytes()
     if not (16 <= len(key) <= 1024):
         raise BackupValidationError("signing key must be 16..1024 bytes")
@@ -234,8 +237,9 @@ def _signature(key: bytes, payload: dict) -> str:
     return hmac.new(key, canonical, hashlib.sha256).hexdigest()
 
 
-def build_signed_manifest(snapshot_path: Path, key_path: Path, *, store_name: str,
-                          probe_table: str = "probe") -> dict:
+def build_signed_manifest(
+    snapshot_path: Path, key_path: Path, *, store_name: str, probe_table: str = "probe"
+) -> dict:
     """Sign a currently-valid snapshot's validation record.
 
     Refuses to sign snapshots that do not validate (hash is computed
@@ -266,8 +270,9 @@ def build_signed_manifest(snapshot_path: Path, key_path: Path, *, store_name: st
     return manifest
 
 
-def verify_signed_manifest(manifest: dict, key_path: Path, *,
-                           probe_table: str | None = None) -> dict:
+def verify_signed_manifest(
+    manifest: dict, key_path: Path, *, probe_table: str | None = None
+) -> dict:
     """Fail-closed verification: signature + fresh snapshot validation."""
     result: dict = {
         "ok": False,
@@ -288,7 +293,8 @@ def verify_signed_manifest(manifest: dict, key_path: Path, *,
     body = {k: v for k, v in manifest.items() if k != "signature"}
     signature = manifest.get("signature")
     result["signature_valid"] = isinstance(signature, str) and hmac.compare_digest(
-        signature, _signature(key, body))
+        signature, _signature(key, body)
+    )
     if not result["signature_valid"]:
         result["errors"].append("signature invalid")
     snapshot_path = manifest.get("snapshot_path")
@@ -296,9 +302,11 @@ def verify_signed_manifest(manifest: dict, key_path: Path, *,
         result["errors"].append("manifest missing snapshot_path")
         return result
     probe = probe_table or manifest.get("probe_table") or "probe"
-    report = validate_snapshot(Path(snapshot_path),
-                                expected_sha256=manifest.get("sha256"),
-                                probe_table=probe if isinstance(probe, str) else "probe")
+    report = validate_snapshot(
+        Path(snapshot_path),
+        expected_sha256=manifest.get("sha256"),
+        probe_table=probe if isinstance(probe, str) else "probe",
+    )
     result["hash_match"] = report["hash_match"]
     result["integrity"] = report["integrity"]
     result["probe_rows"] = report["probe_rows"]
@@ -308,8 +316,9 @@ def verify_signed_manifest(manifest: dict, key_path: Path, *,
     return result
 
 
-def restore_snapshot_to_sandbox(manifest: dict, key_path: Path, dest_dir: Path, *,
-                                probe_table: str | None = None) -> dict:
+def restore_snapshot_to_sandbox(
+    manifest: dict, key_path: Path, dest_dir: Path, *, probe_table: str | None = None
+) -> dict:
     """Restore a verified snapshot into a separate sandbox directory.
 
     Verification (signature + snapshot hash/integrity/probe) runs
@@ -321,12 +330,12 @@ def restore_snapshot_to_sandbox(manifest: dict, key_path: Path, dest_dir: Path, 
     """
     verdict = verify_signed_manifest(manifest, key_path, probe_table=probe_table)
     if not verdict["ok"]:
-        raise BackupValidationError(
-            f"manifest verification failed: {verdict['errors']}")
+        raise BackupValidationError(f"manifest verification failed: {verdict['errors']}")
     snapshot_path = Path(manifest["snapshot_path"])
     dest_name = snapshot_path.name
     if dest_name in ("", ".", "..") or not (
-            dest_name.endswith(".db") or dest_name.endswith(".sqlite3")):
+        dest_name.endswith(".db") or dest_name.endswith(".sqlite3")
+    ):
         raise BackupValidationError(f"unsafe snapshot filename in manifest: {dest_name!r}")
     dest_dir = Path(dest_dir)
     dest = dest_dir / dest_name
@@ -374,15 +383,22 @@ def _probe_values(path: Path, probe_table: str) -> set[str]:
 def _check_links(snapshots: dict[str, Path], links, probe_table: str) -> list[str]:
     errors: list[str] = []
     for frm, to in links:
-        missing = _probe_values(snapshots[frm], probe_table) - _probe_values(snapshots[to], probe_table)
+        missing = _probe_values(snapshots[frm], probe_table) - _probe_values(
+            snapshots[to], probe_table
+        )
         if missing:
-            errors.append(
-                f"cross-store reference missing: {frm}->{to}: {sorted(missing)}")
+            errors.append(f"cross-store reference missing: {frm}->{to}: {sorted(missing)}")
     return errors
 
 
-def build_snapshot_set(snapshots: dict[str, Path], key_path: Path, *,
-                       set_name: str, links=(), probe_table: str = "probe") -> dict:
+def build_snapshot_set(
+    snapshots: dict[str, Path],
+    key_path: Path,
+    *,
+    set_name: str,
+    links=(),
+    probe_table: str = "probe",
+) -> dict:
     """Build a signed multi-store snapshot set, refusing inconsistency.
 
     Each member snapshot is individually validated and signed first;
@@ -396,16 +412,20 @@ def build_snapshot_set(snapshots: dict[str, Path], key_path: Path, *,
     key = _load_key(Path(key_path))
     link_list = []
     for link in links:
-        if not (isinstance(link, (list, tuple)) and len(link) == 2
-                and all(isinstance(x, str) for x in link)):
+        if not (
+            isinstance(link, (list, tuple))
+            and len(link) == 2
+            and all(isinstance(x, str) for x in link)
+        ):
             raise BackupValidationError(f"malformed link: {link!r}")
         frm, to = link
         if frm not in snapshots or to not in snapshots:
             raise BackupValidationError(f"link references unknown store: {link!r}")
         link_list.append([frm, to])
     members = {
-        store: build_signed_manifest(Path(path), key_path, store_name=store,
-                                      probe_table=probe_table)
+        store: build_signed_manifest(
+            Path(path), key_path, store_name=store, probe_table=probe_table
+        )
         for store, path in snapshots.items()
     }
     errors = _check_links({s: Path(p) for s, p in snapshots.items()}, link_list, probe_table)
@@ -423,8 +443,7 @@ def build_snapshot_set(snapshots: dict[str, Path], key_path: Path, *,
     return payload
 
 
-def verify_snapshot_set(manifest: dict, key_path: Path, *,
-                        probe_table: str | None = None) -> dict:
+def verify_snapshot_set(manifest: dict, key_path: Path, *, probe_table: str | None = None) -> dict:
     """Fail-closed set verification: set signature + every member + links."""
     result: dict = {"ok": False, "signature_valid": False, "members": {}, "errors": []}
     if not isinstance(manifest, dict) or manifest.get("format") != _SET_FORMAT:
@@ -438,7 +457,8 @@ def verify_snapshot_set(manifest: dict, key_path: Path, *,
     body = {k: v for k, v in manifest.items() if k != "signature"}
     signature = manifest.get("signature")
     result["signature_valid"] = isinstance(signature, str) and hmac.compare_digest(
-        signature, _signature(key, body))
+        signature, _signature(key, body)
+    )
     if not result["signature_valid"]:
         result["errors"].append("set signature invalid")
     members = manifest.get("members")
@@ -459,8 +479,11 @@ def verify_snapshot_set(manifest: dict, key_path: Path, *,
             snapshots[store] = Path(member["snapshot_path"])
     links = manifest.get("links") or []
     if isinstance(links, list):
-        usable = [(f, t) for f, t in links
-                  if isinstance(f, str) and isinstance(t, str) and f in snapshots and t in snapshots]
+        usable = [
+            (f, t)
+            for f, t in links
+            if isinstance(f, str) and isinstance(t, str) and f in snapshots and t in snapshots
+        ]
         try:
             probe = probe_table or "probe"
             result["errors"].extend(_check_links(snapshots, usable, probe))
@@ -474,9 +497,17 @@ def verify_snapshot_set(manifest: dict, key_path: Path, *,
     return result
 
 
-def capture_snapshot_set(gate, controller_id: str, live_databases: dict[str, Path],
-                         snapshot_dir: Path, key_path: Path, *,
-                         set_name: str, links=(), probe_table: str = "probe") -> dict:
+def capture_snapshot_set(
+    gate,
+    controller_id: str,
+    live_databases: dict[str, Path],
+    snapshot_dir: Path,
+    key_path: Path,
+    *,
+    set_name: str,
+    links=(),
+    probe_table: str = "probe",
+) -> dict:
     """Snapshot live databases and sign the set under admission exclusion.
 
     ``gate`` is a ``SharedAdmissionGate`` rooted at the install root;
@@ -498,16 +529,19 @@ def capture_snapshot_set(gate, controller_id: str, live_databases: dict[str, Pat
             live_path = Path(live_path)
             if store != live_path.name:
                 raise BackupValidationError(
-                    f"store name must equal live database basename: {store!r} != {live_path.name!r}")
+                    f"store name must equal live database basename: {store!r} != {live_path.name!r}"
+                )
             dest = snapshot_dir / live_path.name
             snapshot_database(live_path, dest)
             snapshots[store] = dest
-        return build_snapshot_set(snapshots, key_path, set_name=set_name,
-                                  links=links, probe_table=probe_table)
+        return build_snapshot_set(
+            snapshots, key_path, set_name=set_name, links=links, probe_table=probe_table
+        )
 
 
-def restore_snapshot_set_to_sandbox(set_manifest: dict, key_path: Path, dest_dir: Path, *,
-                                    probe_table: str | None = None) -> dict:
+def restore_snapshot_set_to_sandbox(
+    set_manifest: dict, key_path: Path, dest_dir: Path, *, probe_table: str | None = None
+) -> dict:
     """Restore a verified snapshot *set* into a separate sandbox directory.
 
     The whole set is verified first (set signature, every member, and
@@ -521,14 +555,12 @@ def restore_snapshot_set_to_sandbox(set_manifest: dict, key_path: Path, dest_dir
     """
     verdict = verify_snapshot_set(set_manifest, key_path, probe_table=probe_table)
     if not verdict["ok"]:
-        raise BackupValidationError(
-            f"snapshot set verification failed: {verdict['errors']}")
+        raise BackupValidationError(f"snapshot set verification failed: {verdict['errors']}")
     members = set_manifest["members"]
     dest_dir = Path(dest_dir)
     dests: dict[str, Path] = {}
     for store in members:
-        if Path(store).name != store or not (
-                store.endswith(".db") or store.endswith(".sqlite3")):
+        if Path(store).name != store or not (store.endswith(".db") or store.endswith(".sqlite3")):
             raise BackupValidationError(f"unsafe store name in set manifest: {store!r}")
         dest = dest_dir / store
         if dest.exists() or dest.is_symlink():
@@ -558,8 +590,11 @@ def restore_snapshot_set_to_sandbox(set_manifest: dict, key_path: Path, dest_dir
         }
     links = set_manifest.get("links") or []
     if isinstance(links, list) and links:
-        usable = [(f, t) for f, t in links
-                  if isinstance(f, str) and isinstance(t, str) and f in dests and t in dests]
+        usable = [
+            (f, t)
+            for f, t in links
+            if isinstance(f, str) and isinstance(t, str) and f in dests and t in dests
+        ]
         probe = probe_table or "probe"
         errors = _check_links(dests, usable, probe)
         if errors:

@@ -145,8 +145,7 @@ def _validated_staged_units(units_source: Path) -> list[Path]:
     return staged
 
 
-def _snapshot_live_units(root: Path, txid: str, units_dir: Path,
-                         staged: list[Path]) -> list[dict]:
+def _snapshot_live_units(root: Path, txid: str, units_dir: Path, staged: list[Path]) -> list[dict]:
     """Record staged hashes and back up current live unit contents."""
     backup_dir = root / "transactions" / f"{txid}.units-backup"
     meta: list[dict] = []
@@ -157,17 +156,20 @@ def _snapshot_live_units(root: Path, txid: str, units_dir: Path,
         if existed:
             if live_path.is_symlink() or not live_path.is_file():
                 raise InstallTxError(
-                    f"live unit is not a regular non-symlink file: {staged_path.name}")
+                    f"live unit is not a regular non-symlink file: {staged_path.name}"
+                )
             backup_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
             data = live_path.read_bytes()
             backup_sha = hashlib.sha256(data).hexdigest()
             (backup_dir / staged_path.name).write_bytes(data)
-        meta.append({
-            "name": staged_path.name,
-            "staged_sha256": _sha256_file(staged_path),
-            "existed_before": existed,
-            "backup_sha256": backup_sha,
-        })
+        meta.append(
+            {
+                "name": staged_path.name,
+                "staged_sha256": _sha256_file(staged_path),
+                "existed_before": existed,
+                "backup_sha256": backup_sha,
+            }
+        )
     return meta
 
 
@@ -186,17 +188,14 @@ def _write_live_unit(units_dir: Path, name: str, data: bytes) -> None:
             pass
 
 
-def _apply_units(units_dir: Path, staged_by_name: dict[str, Path],
-                 meta: list[dict]) -> None:
+def _apply_units(units_dir: Path, staged_by_name: dict[str, Path], meta: list[dict]) -> None:
     # Re-verify every staged hash before touching any live file.
     for entry in meta:
         actual = _sha256_file(staged_by_name[entry["name"]])
         if actual != entry["staged_sha256"]:
-            raise InstallTxError(
-                f"staged unit changed since journal: {entry['name']}")
+            raise InstallTxError(f"staged unit changed since journal: {entry['name']}")
     for entry in meta:
-        _write_live_unit(units_dir, entry["name"],
-                         staged_by_name[entry["name"]].read_bytes())
+        _write_live_unit(units_dir, entry["name"], staged_by_name[entry["name"]].read_bytes())
     _sync_dir(units_dir)
 
 
@@ -228,7 +227,9 @@ def _wal_safe_backup(src: Path, dest: Path) -> None:
         if time.monotonic() > deadline:
             raise TimeoutError(f"SQLite snapshot timed out for {src.name}")
 
-    with closing(sqlite3.connect(src.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.05)) as src_conn:
+    with closing(
+        sqlite3.connect(src.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.05)
+    ) as src_conn:
         # Destination via the shared helper; convert back to DELETE so the
         # evidence snapshot is a single rollback-journal file (no sidecars).
         with closing(init_production_db(dest, timeout=0.05)) as dst_conn:
@@ -236,8 +237,7 @@ def _wal_safe_backup(src: Path, dest: Path) -> None:
             dst_conn.execute("PRAGMA journal_mode=DELETE;")
 
 
-def _snapshot_data(root: Path, txid: str, data_dir: Path,
-                   names: list[str]) -> list[dict]:
+def _snapshot_data(root: Path, txid: str, data_dir: Path, names: list[str]) -> list[dict]:
     """Snapshot listed databases into transactions/<txid>.data-snapshot/."""
     src_dir = Path(data_dir)
     if src_dir.is_symlink() or not src_dir.is_dir():
@@ -324,9 +324,13 @@ def _validate(payload: object) -> dict:
             and isinstance(entry.get("staged_sha256"), str)
             and _HEX64.fullmatch(entry["staged_sha256"])
             and isinstance(entry.get("existed_before"), bool)
-            and (entry.get("backup_sha256") is None
-                 or (isinstance(entry.get("backup_sha256"), str)
-                     and _HEX64.fullmatch(entry["backup_sha256"])))
+            and (
+                entry.get("backup_sha256") is None
+                or (
+                    isinstance(entry.get("backup_sha256"), str)
+                    and _HEX64.fullmatch(entry["backup_sha256"])
+                )
+            )
         )
         if not valid_entry:
             raise InstallTxError("transaction journal unit entry malformed")
@@ -413,9 +417,19 @@ def _gate_context(root: Path, gate, controller_id):
     return gate.maintenance_exclusion(controller_id)
 
 
-def _publish_inner(root: Path, name: str, *, txid: str, boot_id: str, crash_hook=None,
-                   activate_locked: bool, units_source=None, units_dir=None,
-                   data_dir=None, data_databases=None) -> dict:
+def _publish_inner(
+    root: Path,
+    name: str,
+    *,
+    txid: str,
+    boot_id: str,
+    crash_hook=None,
+    activate_locked: bool,
+    units_source=None,
+    units_dir=None,
+    data_dir=None,
+    data_databases=None,
+) -> dict:
     """Journal and publish one prepared generation, then commit it.
 
     Crash points (``crash_hook`` receives os-style point names):
@@ -447,20 +461,16 @@ def _publish_inner(root: Path, name: str, *, txid: str, boot_id: str, crash_hook
         raise InstallTxError(f"generation {name!r} is already current")
     if units_source is not None and units_dir is None:
         raise InstallTxError("units_dir is required with units_source")
-    staged_files = (
-        _validated_staged_units(Path(units_source)) if units_source is not None else []
-    )
+    staged_files = _validated_staged_units(Path(units_source)) if units_source is not None else []
     units_meta = (
-        _snapshot_live_units(root, txid, Path(units_dir), staged_files)
-        if staged_files else []
+        _snapshot_live_units(root, txid, Path(units_dir), staged_files) if staged_files else []
     )
     if data_databases is not None and data_dir is None:
         raise InstallTxError("data_dir is required with data_databases")
     if data_dir is not None and not data_databases:
         raise InstallTxError("data_databases is required with data_dir")
     data_meta = (
-        _snapshot_data(root, txid, Path(data_dir), list(data_databases))
-        if data_databases else []
+        _snapshot_data(root, txid, Path(data_dir), list(data_databases)) if data_databases else []
     )
     if data_meta:
         _hook(crash_hook, "after_data_snapshot")
@@ -484,8 +494,7 @@ def _publish_inner(root: Path, name: str, *, txid: str, boot_id: str, crash_hook
     _write_journal(root, record)
     _hook(crash_hook, "after_journal_publishing")
     if staged_files:
-        _apply_units(Path(units_dir),
-                     {p.name: p for p in staged_files}, units_meta)
+        _apply_units(Path(units_dir), {p.name: p for p in staged_files}, units_meta)
         record["units_applied"] = True
         _write_journal(root, record)
         _hook(crash_hook, "after_units")
@@ -508,10 +517,20 @@ def _publish_inner(root: Path, name: str, *, txid: str, boot_id: str, crash_hook
     return _write_journal(root, record)
 
 
-def publish(root: Path, name: str, *, txid: str, boot_id: str, crash_hook=None,
-            gate=None, controller_id: str | None = None,
-            units_source: Path | None = None, units_dir: Path | None = None,
-            data_dir: Path | None = None, data_databases: list[str] | None = None) -> dict:
+def publish(
+    root: Path,
+    name: str,
+    *,
+    txid: str,
+    boot_id: str,
+    crash_hook=None,
+    gate=None,
+    controller_id: str | None = None,
+    units_source: Path | None = None,
+    units_dir: Path | None = None,
+    data_dir: Path | None = None,
+    data_databases: list[str] | None = None,
+) -> dict:
     """Journal and publish one prepared generation, then commit it.
 
     Thin wrapper over ``_publish_inner``: validates root/txid, then runs
@@ -523,15 +542,28 @@ def publish(root: Path, name: str, *, txid: str, boot_id: str, crash_hook=None,
         raise InstallTxError(f"invalid transaction id: {txid!r}")
     with _gate_context(root, gate, controller_id):
         return _publish_inner(
-            root, name, txid=txid, boot_id=boot_id, crash_hook=crash_hook,
+            root,
+            name,
+            txid=txid,
+            boot_id=boot_id,
+            crash_hook=crash_hook,
             activate_locked=gate is not None,
-            units_source=units_source, units_dir=units_dir,
-            data_dir=data_dir, data_databases=data_databases)
+            units_source=units_source,
+            units_dir=units_dir,
+            data_dir=data_dir,
+            data_databases=data_databases,
+        )
 
 
-def commit_verify(root: Path, name: str, *, boot_id: str,
-                  gate=None, controller_id: str | None = None,
-                  units_dir: Path | None = None) -> dict:
+def commit_verify(
+    root: Path,
+    name: str,
+    *,
+    boot_id: str,
+    gate=None,
+    controller_id: str | None = None,
+    units_dir: Path | None = None,
+) -> dict:
     """Mark a flipped-but-unverified publish committed after validation."""
     root = release_switch._check_root(root)
     with _gate_context(root, gate, controller_id):
@@ -547,7 +579,9 @@ def commit_verify(root: Path, name: str, *, boot_id: str,
         release_switch._release(root, name)
         meta = journal.get("units") or []
         if meta:
-            live_dir = Path(units_dir) if units_dir is not None else Path(journal.get("units_dir") or "")
+            live_dir = (
+                Path(units_dir) if units_dir is not None else Path(journal.get("units_dir") or "")
+            )
             if not str(live_dir) or not _live_units_match(live_dir, meta):
                 raise InstallTxError("live units do not match staged units")
         data_meta = journal.get("data") or []
@@ -569,7 +603,8 @@ def _rollback_locked(root: Path, name: str, *, boot_id: str) -> dict:
     if journal["phase"] != "publishing":
         raise InstallTxError(
             f"rollback is only allowed before commit (phase={journal['phase']}); "
-            "after commit use forward-fix, not pointer rollback")
+            "after commit use forward-fix, not pointer rollback"
+        )
     meta = journal.get("units") or []
     live_dir = Path(journal["units_dir"]) if meta and journal.get("units_dir") else None
     if _current_name(root) != name:
@@ -601,8 +636,9 @@ def _rollback_locked(root: Path, name: str, *, boot_id: str) -> dict:
     return _write_journal(root, journal)
 
 
-def rollback(root: Path, name: str, *, boot_id: str,
-             gate=None, controller_id: str | None = None) -> dict:
+def rollback(
+    root: Path, name: str, *, boot_id: str, gate=None, controller_id: str | None = None
+) -> dict:
     """Flip the pointer back, only while the transaction is uncommitted.
 
     With a gate, runs inside ``maintenance_exclusion``; without one,
@@ -617,8 +653,7 @@ def rollback(root: Path, name: str, *, boot_id: str,
         return _rollback_locked(root, name, boot_id=boot_id)
 
 
-def recover(root: Path, name: str, *, boot_id: str,
-            units_dir: Path | None = None) -> dict:
+def recover(root: Path, name: str, *, boot_id: str, units_dir: Path | None = None) -> dict:
     """Classify a generation's transaction state. Read-only.
 
     ``units_state`` reports unit publication separately: ``absent``
@@ -631,15 +666,25 @@ def recover(root: Path, name: str, *, boot_id: str,
     current = _current_name(root)
     journal = _latest_journal(root, name)
     if journal is None:
-        return {"status": "no-transaction", "txid": None, "generation": name,
-                "phase": None, "previous": None, "current": current,
-                "units_state": "absent", "data_state": "absent"}
+        return {
+            "status": "no-transaction",
+            "txid": None,
+            "generation": name,
+            "phase": None,
+            "previous": None,
+            "current": current,
+            "units_state": "absent",
+            "data_state": "absent",
+        }
     meta = journal.get("units") or []
     if not meta:
         units_state = "absent"
     elif journal.get("units_applied"):
-        live_dir = Path(units_dir) if units_dir is not None else (
-            Path(journal["units_dir"]) if journal.get("units_dir") else None)
+        live_dir = (
+            Path(units_dir)
+            if units_dir is not None
+            else (Path(journal["units_dir"]) if journal.get("units_dir") else None)
+        )
         if live_dir is not None and not _live_units_match(live_dir, meta):
             units_state = "diverged"
         else:
@@ -649,12 +694,16 @@ def recover(root: Path, name: str, *, boot_id: str,
     else:
         units_state = "not-applied"
     data_meta = journal.get("data") or []
-    data_state = (
-        _verify_data_snapshot(root, journal["txid"], data_meta) if data_meta else "absent"
-    )
-    base = {"txid": journal["txid"], "generation": name, "phase": journal["phase"],
-            "previous": journal["previous"], "current": current,
-            "units_state": units_state, "data_state": data_state}
+    data_state = _verify_data_snapshot(root, journal["txid"], data_meta) if data_meta else "absent"
+    base = {
+        "txid": journal["txid"],
+        "generation": name,
+        "phase": journal["phase"],
+        "previous": journal["previous"],
+        "current": current,
+        "units_state": units_state,
+        "data_state": data_state,
+    }
     if journal["boot_id"] != boot_id:
         return {"status": "different-boot", **base}
     phase = journal["phase"]
@@ -662,9 +711,11 @@ def recover(root: Path, name: str, *, boot_id: str,
         status = "needs-verify" if current == name else "prepared-not-published"
     elif phase == "publishing":
         if current == name:
-            status = ("rollback-interrupted"
-                      if meta and journal.get("units_restored") and not journal.get("units_applied")
-                      else "needs-verify")
+            status = (
+                "rollback-interrupted"
+                if meta and journal.get("units_restored") and not journal.get("units_applied")
+                else "needs-verify"
+            )
         elif meta and journal.get("units_applied"):
             status = "aborted-units-applied"
         else:
@@ -732,8 +783,7 @@ def inspect_legacy_layout(root: Path) -> dict:
     }
 
 
-def plan_legacy_migration(root: Path, *, boot_id: str,
-                          execute_cutover: bool = False) -> dict:
+def plan_legacy_migration(root: Path, *, boot_id: str, execute_cutover: bool = False) -> dict:
     """Plan (never execute) migration from the legacy in-place layout.
 
     The cutover step — retiring the legacy ``app``/``venv`` directories
@@ -746,11 +796,13 @@ def plan_legacy_migration(root: Path, *, boot_id: str,
         raise InstallTxError(
             "legacy cutover step is disabled in the prototype; an explicit "
             "retirement protocol with approval is required before any "
-            "legacy directory may be moved aside")
+            "legacy directory may be moved aside"
+        )
     info = inspect_legacy_layout(root)
     if info["classification"] != "legacy-only":
         raise InstallTxError(
-            f"migration planning requires legacy-only layout, got {info['classification']}")
+            f"migration planning requires legacy-only layout, got {info['classification']}"
+        )
     return {
         "status": "planned-not-executed",
         "boot_id": boot_id,
@@ -778,7 +830,8 @@ def _check_legacy_root(root: Path) -> Path:
     root = Path(root)
     if not root.is_absolute() or root.is_symlink() or not root.is_dir():
         raise InstallTxError(
-            f"install root must be an existing absolute non-symlink directory: {root}")
+            f"install root must be an existing absolute non-symlink directory: {root}"
+        )
     return root
 
 
@@ -824,20 +877,28 @@ def _read_retire_journal(root: Path, txid: str) -> dict | None:
     body = {k: v for k, v in payload.items() if k != "checksum"}
     if not isinstance(checksum, str) or _checksum(body) != checksum:
         raise InstallTxError("retirement journal checksum mismatch (torn or tampered)")
-    if payload.get("txid") != txid or payload.get("phase") not in ("prepared", "retired", "restored"):
+    if payload.get("txid") != txid or payload.get("phase") not in (
+        "prepared",
+        "retired",
+        "restored",
+    ):
         raise InstallTxError("retirement journal fields invalid")
     for key in ("app_identity", "venv_identity"):
         value = payload.get(key)
-        if not (isinstance(value, list) and len(value) == 2
-                and all(type(v) is int and v >= 0 for v in value)):
+        if not (
+            isinstance(value, list)
+            and len(value) == 2
+            and all(type(v) is int and v >= 0 for v in value)
+        ):
             raise InstallTxError(f"retirement journal {key} malformed")
     if not isinstance(payload.get("boot_id"), str) or not payload.get("boot_id"):
         raise InstallTxError("retirement journal boot_id malformed")
     return payload
 
 
-def _retire_locked(root: Path, txid: str, boot_id: str,
-                   app_identity: list[int], venv_identity: list[int]) -> dict:
+def _retire_locked(
+    root: Path, txid: str, boot_id: str, app_identity: list[int], venv_identity: list[int]
+) -> dict:
     """Move legacy app/venv aside under .retired-legacy/<txid>/.
 
     Caller must hold the install lock (gate exclusion or the public
@@ -849,7 +910,8 @@ def _retire_locked(root: Path, txid: str, boot_id: str,
     info = inspect_legacy_layout(root)
     if info["classification"] != "legacy-only":
         raise InstallTxError(
-            f"retirement requires legacy-only layout, got {info['classification']}")
+            f"retirement requires legacy-only layout, got {info['classification']}"
+        )
     if info["app_identity"] != app_identity or info["venv_identity"] != venv_identity:
         raise InstallTxError("legacy identity mismatch: layout changed since inspection")
     dest_root = root / ".retired-legacy" / txid
@@ -909,10 +971,16 @@ def _restore_locked(root: Path, txid: str, boot_id: str) -> dict:
     return _write_retire_journal(root, record)
 
 
-def retire_legacy_layout(root: Path, txid: str, *, boot_id: str,
-                         expected_app_identity: list[int],
-                         expected_venv_identity: list[int],
-                         gate=None, controller_id: str | None = None) -> dict:
+def retire_legacy_layout(
+    root: Path,
+    txid: str,
+    *,
+    boot_id: str,
+    expected_app_identity: list[int],
+    expected_venv_identity: list[int],
+    gate=None,
+    controller_id: str | None = None,
+) -> dict:
     """Move the legacy app/venv aside under .retired-legacy/<txid>/.
 
     Identities must match the caller's inspected values exactly.
@@ -925,15 +993,16 @@ def retire_legacy_layout(root: Path, txid: str, *, boot_id: str,
         raise InstallTxError(f"invalid transaction id: {txid!r}")
     if gate is not None:
         with _gate_context(root, gate, controller_id):
-            return _retire_locked(root, txid, boot_id,
-                                  expected_app_identity, expected_venv_identity)
+            return _retire_locked(
+                root, txid, boot_id, expected_app_identity, expected_venv_identity
+            )
     with release_switch._install_lock(root):
-        return _retire_locked(root, txid, boot_id,
-                              expected_app_identity, expected_venv_identity)
+        return _retire_locked(root, txid, boot_id, expected_app_identity, expected_venv_identity)
 
 
-def restore_legacy_layout(root: Path, txid: str, *, boot_id: str,
-                          gate=None, controller_id: str | None = None) -> dict:
+def restore_legacy_layout(
+    root: Path, txid: str, *, boot_id: str, gate=None, controller_id: str | None = None
+) -> dict:
     """Move retired legacy app/venv back to their live paths."""
     root = _check_legacy_root(root)
     if not (isinstance(txid, str) and _TXID.fullmatch(txid)):
@@ -966,7 +1035,8 @@ def recover_legacy_retirement(root: Path, txid: str) -> dict:
     if record["phase"] == "restored":
         back_ok = (
             _layout_identity(root / "app") == record["app_identity"]
-            and _layout_identity(root / "venv") == record["venv_identity"])
+            and _layout_identity(root / "venv") == record["venv_identity"]
+        )
         return {"status": "restored" if back_ok else "identity-mismatch", **base}
     if record["phase"] == "prepared":
         any_retired = base["retired_app_present"] or base["retired_venv_present"]
@@ -974,7 +1044,8 @@ def recover_legacy_retirement(root: Path, txid: str) -> dict:
     # phase == retired
     both_match = (
         _layout_identity(dest_root / "app") == record["app_identity"]
-        and _layout_identity(dest_root / "venv") == record["venv_identity"])
+        and _layout_identity(dest_root / "venv") == record["venv_identity"]
+    )
     any_present = base["retired_app_present"] or base["retired_venv_present"]
     if both_match:
         status = "retired-awaiting-publish-or-restore"
@@ -985,13 +1056,21 @@ def recover_legacy_retirement(root: Path, txid: str) -> dict:
     return {"status": status, **base}
 
 
-def execute_legacy_migration(root: Path, name: str, *, txid: str, boot_id: str,
-                             gate, controller_id: str,
-                             enable_cutover: bool = False, crash_hook=None,
-                             units_source: Path | None = None,
-                             units_dir: Path | None = None,
-                             data_dir: Path | None = None,
-                             data_databases: list[str] | None = None) -> dict:
+def execute_legacy_migration(
+    root: Path,
+    name: str,
+    *,
+    txid: str,
+    boot_id: str,
+    gate,
+    controller_id: str,
+    enable_cutover: bool = False,
+    crash_hook=None,
+    units_source: Path | None = None,
+    units_dir: Path | None = None,
+    data_dir: Path | None = None,
+    data_databases: list[str] | None = None,
+) -> dict:
     """Retire the legacy layout and publish the managed generation.
 
     Requires explicit ``enable_cutover=True`` (default disabled) and an
@@ -1009,7 +1088,8 @@ def execute_legacy_migration(root: Path, name: str, *, txid: str, boot_id: str,
     if not enable_cutover:
         raise InstallTxError(
             "legacy cutover execution is disabled in the prototype; an "
-            "explicit opt-in with approved retirement protocol is required")
+            "explicit opt-in with approved retirement protocol is required"
+        )
     if gate is None or controller_id is None:
         raise InstallTxError("migration requires an admission gate + controller_id")
     root = release_switch._check_root(root)
@@ -1019,18 +1099,27 @@ def execute_legacy_migration(root: Path, name: str, *, txid: str, boot_id: str,
         info = inspect_legacy_layout(root)
         if info["classification"] != "legacy-only":
             raise InstallTxError(
-                f"migration requires legacy-only layout, got {info['classification']}")
+                f"migration requires legacy-only layout, got {info['classification']}"
+            )
         retire_record = _retire_locked(
-            root, txid, boot_id, info["app_identity"], info["venv_identity"])
+            root, txid, boot_id, info["app_identity"], info["venv_identity"]
+        )
         _hook(crash_hook, "after_retire")
         failure: Exception | None = None
         publish_record = None
         try:
             publish_record = _publish_inner(
-                root, name, txid=txid, boot_id=boot_id, crash_hook=crash_hook,
-                activate_locked=True, units_source=units_source,
-                units_dir=units_dir, data_dir=data_dir,
-                data_databases=data_databases)
+                root,
+                name,
+                txid=txid,
+                boot_id=boot_id,
+                crash_hook=crash_hook,
+                activate_locked=True,
+                units_source=units_source,
+                units_dir=units_dir,
+                data_dir=data_dir,
+                data_databases=data_databases,
+            )
         except Exception as exc:
             failure = exc
         if failure is not None:

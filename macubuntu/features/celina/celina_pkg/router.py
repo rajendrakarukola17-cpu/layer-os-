@@ -4826,8 +4826,7 @@ def _model_retry_blocked(response: Any) -> bool:
     """
     metadata = getattr(response, "metadata", None)
     return isinstance(metadata, dict) and (
-        metadata.get("can_retry_main_brain") is False
-        or metadata.get("cleanup_uncertain") is True
+        metadata.get("can_retry_main_brain") is False or metadata.get("cleanup_uncertain") is True
     )
 
 
@@ -5027,7 +5026,9 @@ def escalate(
     """
     if _model_retry_blocked(gear05_response):
         return _agent4_main_brain.Response(
-            text="", resolved_at="L4_failed", error="model_unavailable",
+            text="",
+            resolved_at="L4_failed",
+            error="model_unavailable",
             metadata={"reason": "previous_worker_retry_blocked", "can_retry_main_brain": False},
         )
     route = route_result or {}

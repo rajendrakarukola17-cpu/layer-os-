@@ -42,8 +42,14 @@ _FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
 
 
 def _metadata(info: os.stat_result) -> tuple[int, int, int, int, int, int]:
-    return (info.st_mode, info.st_dev, info.st_ino, info.st_size,
-            info.st_mtime_ns, info.st_ctime_ns)
+    return (
+        info.st_mode,
+        info.st_dev,
+        info.st_ino,
+        info.st_size,
+        info.st_mtime_ns,
+        info.st_ctime_ns,
+    )
 
 
 def _copy_regular_at(parent_fd: int, name: str, destination: Path) -> None:
@@ -56,8 +62,9 @@ def _copy_regular_at(parent_fd: int, name: str, destination: Path) -> None:
         opened = os.fstat(source_fd)
         if not stat.S_ISREG(opened.st_mode) or _metadata(opened) != _metadata(before):
             raise ValueError(f"Source file changed before copying: {name}")
-        output_fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL |
-                            os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        output_fd = os.open(
+            destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600
+        )
         try:
             remaining = opened.st_size
             while remaining:
@@ -78,8 +85,7 @@ def _copy_regular_at(parent_fd: int, name: str, destination: Path) -> None:
             os.close(output_fd)
         after_fd = os.fstat(source_fd)
         after_name = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
-        if (_metadata(after_fd) != _metadata(opened) or
-                _metadata(after_name) != _metadata(opened)):
+        if _metadata(after_fd) != _metadata(opened) or _metadata(after_name) != _metadata(opened):
             raise ValueError(f"Source file changed during copying: {name}")
     finally:
         os.close(source_fd)
@@ -87,9 +93,13 @@ def _copy_regular_at(parent_fd: int, name: str, destination: Path) -> None:
 
 def _copy_visible_names(names: list[str]) -> list[str]:
     return [
-        name for name in names
-        if not (name == "__pycache__" or fnmatch.fnmatchcase(name, "*.pyc") or
-                fnmatch.fnmatchcase(name, "*.pyo"))
+        name
+        for name in names
+        if not (
+            name == "__pycache__"
+            or fnmatch.fnmatchcase(name, "*.pyc")
+            or fnmatch.fnmatchcase(name, "*.pyo")
+        )
     ]
 
 
@@ -99,8 +109,11 @@ def _copy_directory_contents(source_fd: int, destination: Path) -> None:
         raise ValueError("Source tree entry is not a directory")
     initial_names = sorted(os.listdir(source_fd))
     for name in initial_names:
-        if (name == "__pycache__" or fnmatch.fnmatchcase(name, "*.pyc") or
-                fnmatch.fnmatchcase(name, "*.pyo")):
+        if (
+            name == "__pycache__"
+            or fnmatch.fnmatchcase(name, "*.pyc")
+            or fnmatch.fnmatchcase(name, "*.pyo")
+        ):
             continue
         info = os.stat(name, dir_fd=source_fd, follow_symlinks=False)
         target = destination / name
@@ -142,8 +155,9 @@ def _copy_source_tree(source: Path, destination: Path) -> None:
             raise ValueError("Source tree changed before copying")
         destination.mkdir(mode=0o700)
         _copy_directory_contents(source_fd, destination)
-        if (_metadata(os.fstat(source_fd)) != _metadata(opened) or
-                _metadata(os.stat(source, follow_symlinks=False)) != _metadata(opened)):
+        if _metadata(os.fstat(source_fd)) != _metadata(opened) or _metadata(
+            os.stat(source, follow_symlinks=False)
+        ) != _metadata(opened):
             raise ValueError("Source tree changed during copying")
     finally:
         os.close(source_fd)
@@ -156,8 +170,9 @@ def _copy_source_file(source: Path, destination: Path) -> None:
         if _metadata(os.stat(source.parent, follow_symlinks=False)) != _metadata(opened):
             raise ValueError("Source parent changed before copying")
         _copy_regular_at(parent_fd, source.name, destination)
-        if (_metadata(os.fstat(parent_fd)) != _metadata(opened) or
-                _metadata(os.stat(source.parent, follow_symlinks=False)) != _metadata(opened)):
+        if _metadata(os.fstat(parent_fd)) != _metadata(opened) or _metadata(
+            os.stat(source.parent, follow_symlinks=False)
+        ) != _metadata(opened):
             raise ValueError("Source parent changed during copying")
     finally:
         os.close(parent_fd)

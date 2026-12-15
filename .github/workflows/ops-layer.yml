@@ -20,9 +20,9 @@ jobs:
       run:
         working-directory: macubuntu
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
 
@@ -80,9 +80,9 @@ jobs:
       run:
         working-directory: macubuntu
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
 
@@ -157,5 +157,30 @@ jobs:
         # while nine pre-existing failures sat behind it. All nine are fixed and
         # the suite is green, so the gate is real: a broken test now fails the
         # job. Verified by deliberately breaking a test and watching it fail.
+        #
+        # Failures are re-emitted as annotations. Without this the job only says
+        # "exit code 1", and the job log is not reachable from every environment
+        # (the log blob host is commonly blocked), leaving a red run with no
+        # named cause. An annotation names the test in the API and the UI.
         run: |
-          PYTHONPATH=features/celina python3 -m pytest -q -W ignore tests/
+          set +e
+          PYTHONPATH=features/celina python3 -m pytest -q -W ignore \
+            --junitxml=/tmp/pytest-results.xml tests/
+          rc=$?
+          set -e
+          if [ "$rc" -ne 0 ] && [ -f /tmp/pytest-results.xml ]; then
+            python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          root = ET.parse("/tmp/pytest-results.xml").getroot()
+          for tc in root.iter("testcase"):
+            for tag in ("failure", "error"):
+              el = tc.find(tag)
+              if el is not None:
+                msg = (el.attrib.get("message") or (el.text or "")).splitlines()[0][:240]
+                print(
+                    f"::error::{tc.attrib.get('classname')}::"
+                    f"{tc.attrib.get('name')}: {msg}"
+                )
+          PY
+          fi
+          exit "$rc"

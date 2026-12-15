@@ -935,14 +935,25 @@ def test_ry05_status_and_release_readiness_docs_are_not_stale():
                 "but macubuntu/tools/requirements-ci.txt already bumped it"
             )
 
-        # 4. Must document Round 2 baseline (f8c724b / post-792feb9) and honest NO-GO for 1.0.0 GA.
-        assert "f8c724b" in text, f"{doc_name} must record verified Round 2 baseline f8c724b"
+        # 4. Must keep the honest verdict and the unverified gaps visible.
+        #    This used to require the literal string "f8c724b". That commit is
+        #    not an object in this repository (`git cat-file -t f8c724b` fails);
+        #    it belongs to rayanos. Requiring a doc to cite it forced the docs to
+        #    carry a SHA that cannot be resolved here, which is the opposite of
+        #    the truthfulness this test exists to protect. The real invariant is
+        #    that the verdict is not upgraded and the unverified gates stay named.
         assert "NO-GO" in readiness_text, "docs/RELEASE_READINESS.md must keep 1.0.0 GA NO-GO"
         assert "NOT VERIFIED" in text, f"{doc_name} must keep G4 marked NOT VERIFIED"
 
 
+# The docs may cite runs from any repository, but a run ID is only evidence
+# for the repository that owns it. The old regex hardcoded
+# ``rajendrakarukola17-cpu/rayanos`` -- a DIFFERENT repository from this one --
+# so a doc that cited *this* repo's runs matched nothing, and a doc that cited
+# rayanos runs was "verified" against rayanos. Capture the repo and probe the
+# run where it actually lives.
 _CI_RUN_URL_RE = re.compile(
-    r"https://github\.com/rajendrakarukola17-cpu/rayanos/actions/runs/(\d+)"
+    r"https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/actions/runs/(\d+)"
 )
 _LABEL_RE = re.compile(r"`(success|failure|cancelled|skipped|neutral)`")
 
@@ -958,21 +969,21 @@ _LABEL_RE = re.compile(r"`(success|failure|cancelled|skipped|neutral)`")
 _PROBE_WINDOW = 30
 
 
-def _cited_ci_runs(text: str) -> dict[str, set[str | None]]:
-    """Return {run_id: set of claimed conclusions} for each Actions run URL."""
-    cited: dict[str, set[str | None]] = {}
+def _cited_ci_runs(text: str) -> dict[tuple[str, str], set[str | None]]:
+    """Return {(repo, run_id): set of claimed conclusions} for each Actions run URL."""
+    cited: dict[tuple[str, str], set[str | None]] = {}
     for m in _CI_RUN_URL_RE.finditer(text):
         tail = text[m.end() : m.end() + _PROBE_WINDOW]
         label = _LABEL_RE.search(tail)
-        cited.setdefault(m.group(1), set()).add(label.group(1) if label else None)
+        cited.setdefault((m.group(1), m.group(2)), set()).add(label.group(1) if label else None)
     return cited
 
 
 _PASSING_CONCLUSIONS = frozenset({"success", "skipped", "neutral"})
 
 
-def _run_conclusion(run_id: str) -> str | None:
-    """Return the real conclusion of *run_id*, or None if it cannot be read.
+def _run_conclusion(repo: str, run_id: str) -> str | None:
+    """Return the real conclusion of *run_id* in *repo*, or None if unreadable.
 
     Network access is best-effort and offline-safe: this suite is documented
     as "zero network", so any transport problem (no `gh`, no DNS, rate limit,
@@ -981,7 +992,7 @@ def _run_conclusion(run_id: str) -> str | None:
     """
     try:
         proc = subprocess.run(
-            ["gh", "api", f"repos/rajendrakarukola17-cpu/rayanos/actions/runs/{run_id}"],
+            ["gh", "api", f"repos/{repo}/actions/runs/{run_id}"],
             capture_output=True,
             text=True,
             timeout=20,
@@ -1028,8 +1039,8 @@ def test_phase1_to_4_release_truth_invariants():
         # real, they are CI runs, and none of them failed". See `_cited_ci_runs`.
         cited = _cited_ci_runs(text)
         assert cited, f"{doc_name} must cite at least one GitHub Actions workflow run ID"
-        for run_id, claims in sorted(cited.items()):
-            actual = _run_conclusion(run_id)
+        for (repo, run_id), claims in sorted(cited.items()):
+            actual = _run_conclusion(repo, run_id)
             if actual is None:
                 continue  # cannot verify from here; do not invent a disagreement
             labels = {c for c in claims if c}
