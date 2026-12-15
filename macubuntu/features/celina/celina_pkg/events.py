@@ -172,6 +172,8 @@ def _append(event: dict[str, Any]) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0), 0o600)
     with os.fdopen(fd, "ab") as stream:
         stream.write(line)
+        stream.flush()
+        os.fsync(stream.fileno())
 
 
 def _writer() -> None:
