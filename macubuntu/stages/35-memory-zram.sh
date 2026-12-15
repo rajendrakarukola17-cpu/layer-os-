@@ -527,6 +527,58 @@ else
     echo "    ℹ️  Tracker cap skipped (ENABLE_TRACKER_CAP=false)"
 fi
 
+# Lean Ubuntu services (gated by ENABLE_LEAN_SERVICES, default true)
+# Masks/disables idle background daemons macubuntu does not depend on, freeing
+# RAM for Celina/GNOME on 8 GB hosts. Every action is existence-guarded
+# (unit files probed on disk — no systemctl calls, so dry-run stubs stay
+# silent) and fully reversible: `sudo systemctl unmask <unit>`.
+# Deliberately NOT touched: snapd (Ubuntu's Firefox is a snap), avahi-daemon
+# (AirPlay/LocalSend continuity), fwupd.service (stays D-Bus activatable for
+# manual firmware updates; only its periodic refresh timer is disabled),
+# apt-daily/unattended-upgrades, and the evolution/gvfs user services
+# (D-Bus activated by GNOME accounts/Nautilus — masking would break them).
+if is_true "$ENABLE_LEAN_SERVICES"; then
+    step "Lean services: masking idle Ubuntu background daemons..."
+    _lean_unit_present() {
+        [[ -e "/usr/lib/systemd/system/$1" || -e "/lib/systemd/system/$1" || -e "/etc/systemd/system/$1" ]]
+    }
+    # Crash reporting (privacy + idle RAM): mask apport + whoopsie when present.
+    for lean_unit in apport.service whoopsie.service; do
+        if _lean_unit_present "$lean_unit"; then
+            systemctl_mask "$lean_unit"
+        fi
+    done
+    # Firmware metadata auto-refresh timer: disable the timer only; the
+    # fwupd service remains D-Bus activatable for manual firmware updates.
+    if _lean_unit_present fwupd-refresh.timer; then
+        systemctl_disable fwupd-refresh.timer
+    fi
+    # ModemManager: only when no modem/WWAN device is present.
+    if [[ ! -e /dev/cdc-wdm0 && -z "$(compgen -G '/sys/class/net/wwan*' 2>/dev/null)" ]]; then
+        if _lean_unit_present ModemManager.service; then
+            systemctl_mask ModemManager.service
+        fi
+    fi
+    # cups-browsed (network printer discovery): only when no printer exists.
+    # cups.service itself stays socket-activated, so local/USB printing works.
+    if _lean_unit_present cups-browsed.service; then
+        if ! command -v lpstat >/dev/null 2>&1 || ! lpstat -p >/dev/null 2>&1; then
+            systemctl_mask cups-browsed.service
+        fi
+    fi
+    # Speech/brltty daemons: only when accessibility features are off.
+    if ! is_true "$ENABLE_ACCESSIBILITY"; then
+        for lean_unit in speech-dispatcher.service brltty.service; do
+            if _lean_unit_present "$lean_unit"; then
+                systemctl_mask "$lean_unit"
+            fi
+        done
+    fi
+    unset -f _lean_unit_present
+else
+    echo "    ℹ️  Lean services skipped (ENABLE_LEAN_SERVICES=false)"
+fi
+
 # Deploy smooth.conf BEFORE stage_perf_fusion_wave_ab so the wave's
 # MESA_SHADER_CACHE_MAX_SIZE / LIBVA_DRIVER_NAME merge preserves existing values.
 ensure_dir "$HOME/.config/environment.d"

@@ -127,6 +127,71 @@ The following experimental features were **tested and verified stable** (289 tes
 
 ---
 
+## OS-Level Changes Audit — Duplication vs Ubuntu 26.04 Native
+
+Every OS-level change macubuntu makes (19 stages, `system/` drop-ins) was
+checked against what Ubuntu 26.04 already provides natively on this VM
+(Yaru theme, `tiling-assistant@ubuntu.com`, `ubuntu-dock@ubuntu.com`,
+`power-profiles-daemon`, `snapd`, PipeWire/WirePlumber, `systemd-resolved`,
+AppArmor, `fprintd` — all present and active).
+
+**17 features that duplicated Ubuntu-native functionality are now OFF by
+default** (`macubuntu/core/common.sh` `init_defaults` + `profiles/{8gb,macos-only,power-user}.env`).
+Each remains available as an explicit opt-in (`ENABLE_X=true`):
+
+| Toggle (now off by default) | Ubuntu 26.04 native equivalent it duplicated |
+|---|---|
+| `ENABLE_SNAP_REMOVAL` | `snapd` is Ubuntu's native package format (Stage 34 was destructive-class) |
+| `ENABLE_TILING` | `tiling-assistant@ubuntu.com` ships and is enabled by default |
+| `ENABLE_FIREFOX_TUNING` | Ubuntu manages the Firefox snap natively |
+| `ENABLE_SAFE_SLEEP` | systemd sleep handling is native |
+| `ENABLE_FSTRIM` | Ubuntu ships `fstrim.timer` |
+| `ENABLE_DNS_CACHE` | `systemd-resolved` provides DNS caching |
+| `ENABLE_PRELOAD` | Modern page cache / NVMe makes preload redundant |
+| `ENABLE_BATTERY_CHARGE_LIMIT` | Vendor firmware charge-threshold handling |
+| `ENABLE_SCHED_EXT` | Ubuntu's own CPU scheduler (scx is opt-in BPF) |
+| `ENABLE_WAYLAND_FRACTIONAL_SCALING` | Available natively in GNOME Settings |
+| `ENABLE_MGLRU` | Kernel memory management is Ubuntu-managed |
+| `ENABLE_SHADER_CACHE` | Mesa/driver-managed natively |
+| `ENABLE_VAAPI_GPU_DECODE` | Mesa/Ubuntu-native VA-API stack |
+| `ENABLE_NET_BBR` | Ubuntu networking defaults |
+| `ENABLE_WIFI_NO_POWERSAVE` | `power-profiles-daemon`-managed |
+| `ENABLE_VM_TUNING` | Ubuntu VM/sysctl defaults |
+| `ENABLE_TRACKER_CAP` | `tracker-miner-fs` ships natively |
+
+**Lean Ubuntu services (`ENABLE_LEAN_SERVICES=true`, Stage 35):** additional
+idle-RAM daemons Ubuntu ships but a macubuntu host does not need are masked
+at install time (existence-guarded, reversible via `systemctl unmask`):
+`apport.service` + `whoopsie.service` (crash reporting),
+`ModemManager.service` (only when no modem/WWAN device is present),
+`cups-browsed.service` (only when no printer is configured; `cups` itself
+stays socket-activated), `speech-dispatcher.service` + `brltty.service`
+(only when accessibility is off), and the `fwupd-refresh.timer` is disabled
+while `fwupd.service` stays D-Bus activatable for manual firmware updates.
+Measured on the test VM (cgroup MemoryCurrent): snapd 88.8 MB (kept —
+Ubuntu's Firefox is a snap), localsearch-3 61.3 MB (already masked by the
+lightweight search backend in Stage 45), fwupd 14.2 MB, evolution trio
+~19 MB total (kept — D-Bus activated by GNOME accounts), cups+cups-browsed
+7.4 MB, colord 6.7 MB (kept — D-Bus activated only when used), ModemManager
+2.9 MB, avahi-daemon 1.0 MB (kept — required for AirPlay/LocalSend).
+Celina itself is capped by its unit `MemoryHigh/MemoryMax` (celina 128M/512M,
+celina-eventd 96M/384M) and the tier-scaled Ollama QoS drop-in + ZRAM
+(`zram-size = ram`) from Stage 35 remain the primary 8 GB responsiveness
+mechanisms. Dry-run proof: `test_stage35_lean_services_*` (2 tests). Full-suite rerun
+after the OS-level default changes: 7,199 tests, same 4 environment-artifact
+failures as above, 0 new failures; `verify_layer.sh` all gates pass.
+
+Intentional macubuntu-only changes are **kept** (not duplicates): macOS
+appearance theming (Stage 20, the product's purpose), Celina AI subsystem
+(Stage 70), continuity services (Stage 40, opt-in), security hardening
+checks (Stage 55), and the strict verification stage (99).
+
+Fixture tests that exercised the now-opt-in branches were updated to set
+the toggle explicitly (stage 32/33/34/35/46/50 dry-run suites, stage-25
+fractional-scaling echo, installer OS-parity dry-run) — no coverage lost.
+
+---
+
 ## Not Verified (G4 / hardware-dependent)
 
 | Item | Reason |

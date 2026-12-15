@@ -99,6 +99,11 @@ def _assert_no_dangerous(stub_log):
 @pytest.mark.skipif(shutil.which("bash") is None, reason="bash required")
 def test_stage50_dry_run_defaults_ppd(stage_env):
     home, stub_log, env = stage_env
+    # Battery limit / Safe Sleep are off by default (firmware + systemd-native);
+    # opt in here so their dry-run branches stay exercised.
+    env["ENABLE_BATTERY_CHARGE_LIMIT"] = "true"
+    env["ENABLE_SAFE_SLEEP"] = "true"
+    env["ENABLE_VAAPI_GPU_DECODE"] = "true"  # off by default (Mesa/Ubuntu-native)
     before = _snapshot_tree(home)
     result = _run("50-power.sh", env)
     assert result.returncode == 0, result.stdout + result.stderr
