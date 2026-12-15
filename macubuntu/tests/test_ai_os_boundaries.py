@@ -311,3 +311,23 @@ def test_v5_cross_device_roadmap_and_secure_boot_docs_present(repo_root: Path):
     compat_txt = (repo_root / "COMPATIBILITY.md").read_text(encoding="utf-8")
     assert "Stage-by-Stage UEFI Secure Boot Compatibility" in compat_txt
     assert "enroll-mok.sh" in compat_txt
+
+
+def test_deterministic_chat_routes_system_stats_without_llm():
+    """RPC-P7-02: chat must reach the read-only stats tool deterministically.
+
+    Small local models answer 'what are my system stats?' conversationally
+    ('I cannot access system stats') without invoking any tool. The router now
+    consults _deterministic_intent before the LLM tiers and executes
+    get_system_stats for stats-shaped read-only queries.
+    """
+    from celina_pkg.router import CelinaRouter
+
+    router = CelinaRouter()
+    reply, src = router.ask("what are my system stats?", tier=1)
+    assert src == "deterministic_intent"
+    assert isinstance(reply, str) and len(reply) > 0
+    # A web/unknown intent must NOT be short-circuited by this fast path
+    # (it keeps the tier/router gate), so it must not report this source.
+    r2, s2 = router.ask("book a flight to paris", tier=0)
+    assert s2 != "deterministic_intent"
