@@ -569,7 +569,11 @@ def build_kernel_sandbox_cmd(
                 if resolved_exe not in candidates:
                     candidates.append(resolved_exe)
                 for candidate in candidates:
-                    root = candidate.parent.parent if candidate.parent.name == "bin" else candidate.parent
+                    root = (
+                        candidate.parent.parent
+                        if candidate.parent.name == "bin"
+                        else candidate.parent
+                    )
                     if root.exists():
                         exe_roots.add(str(root))
                     for ancestor in candidate.parents:
