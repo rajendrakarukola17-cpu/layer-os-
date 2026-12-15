@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from celina_pkg import approval
+from celina_pkg import approval, tools
 from celina_pkg.approval_broker_client import BrokerCommandClient, default_command_socket
 from celina_pkg.approval_transport import read_message, send_message
 
@@ -143,3 +143,89 @@ def test_approval_broker_available_gating(fake_broker, monkeypatch: pytest.Monke
     # Broker mode on + socket gone: fail closed.
     monkeypatch.setenv("CELINA_APPROVAL_BROKER_CMD_SOCKET", str(sock_path) + ".gone")
     assert approval.approval_broker_available() is False
+
+
+# ---------------------------------------------------------------------------
+# Tier-2 dispatch grant flow (tools.execute_tool, G06 Phase 2)
+# ---------------------------------------------------------------------------
+
+
+class _FakeClient:
+    """Scriptable stand-in for BrokerCommandClient (class-level scripting)."""
+
+    request_resp = None
+    execute_ok = False
+    instances: list[_FakeClient] = []
+
+    def __init__(self, socket_path=None, *, timeout: float = 30.0) -> None:
+        self.timeout = timeout
+        self.calls: list[tuple] = []
+        _FakeClient.instances.append(self)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return None
+
+    def health(self):
+        return {"ok": True}
+
+    def request(self, tool, arguments):
+        self.calls.append(("request", tool, arguments))
+        return _FakeClient.request_resp
+
+    def execute(self, grant, canonical_bytes_b64):
+        self.calls.append(("execute", grant, canonical_bytes_b64))
+        return _FakeClient.execute_ok
+
+
+@pytest.fixture()
+def fake_client(monkeypatch: pytest.MonkeyPatch):
+    _FakeClient.request_resp = None
+    _FakeClient.execute_ok = False
+    _FakeClient.instances = []
+    monkeypatch.setattr(approval, "approval_broker_available", lambda: True)
+    monkeypatch.setattr("celina_pkg.approval_broker_client.BrokerCommandClient", _FakeClient)
+    return _FakeClient
+
+
+def test_tier2_dispatches_via_broker_grant(fake_client, tmp_path: Path) -> None:
+    fake_client.request_resp = {"grant": "g1", "canonical_bytes_b64": _CANONICAL}
+    fake_client.execute_ok = True
+    target = tmp_path / "should_not_be_written_locally.txt"
+    res = tools.execute_tool(
+        "write_file", {"path": str(target), "content": "x"}, approval_cb=lambda *_: True
+    )
+    assert res.startswith("Executed 'write_file' via the approval broker")
+    # Broker-side dispatch only: the assistant process must not write locally.
+    assert not target.exists()
+    calls = fake_client.instances[-1].calls
+    assert calls[0][0] == "request" and calls[0][1] == "write_file"
+    assert calls[1] == ("execute", "g1", _CANONICAL)
+
+
+def test_tier2_broker_without_registered_action_denies(fake_client, tmp_path: Path) -> None:
+    # Default shipped broker: zero registered actions -> dispatched=False.
+    fake_client.request_resp = {"grant": "g1", "canonical_bytes_b64": _CANONICAL}
+    fake_client.execute_ok = False
+    target = tmp_path / "nope.txt"
+    res = tools.execute_tool(
+        "write_file", {"path": str(target), "content": "x"}, approval_cb=lambda *_: True
+    )
+    assert res.startswith("Denied:")
+    assert "did not dispatch" in res
+    assert not target.exists()
+
+
+def test_tier2_broker_ui_denial_never_executes(fake_client, tmp_path: Path) -> None:
+    fake_client.request_resp = None  # UI denied / timed out / broker error
+    target = tmp_path / "nope2.txt"
+    res = tools.execute_tool(
+        "write_file", {"path": str(target), "content": "x"}, approval_cb=lambda *_: True
+    )
+    assert res.startswith("Denied:")
+    assert "fail-closed" in res
+    assert not target.exists()
+    calls = fake_client.instances[-1].calls
+    assert [c[0] for c in calls] == ["request"]  # execute never attempted
