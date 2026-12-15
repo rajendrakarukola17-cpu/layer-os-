@@ -31,8 +31,8 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
         124 * 1024 * 1024,
     ),
     "tinybert-l2-msmarco.int8.onnx": (
-        "cross-encoder/ms-marco-TinyBERT-L-2-v2",
-        "tinybert-l2-msmarco.int8.onnx",
+        "cross-encoder/ms-marco-TinyBERT-L2-v2",
+        "onnx/model_qint8_avx512.onnx",
         None,
         4_300_000,
     ),
@@ -65,8 +65,8 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
         650 * 1024 * 1024,
     ),
     "botpsy-0.8b-q4_k_m.gguf": (
-        "botpsy/BotPsy-0.8B-GGUF",  # UNVERIFIED
-        "botpsy-0.8b-q4_k_m.gguf",  # UNVERIFIED
+        "qvac/BotPsy-0.8B-GGUFs",  # UNVERIFIED
+        "botpsy-0.8b-q4_k_m-imat.gguf",  # UNVERIFIED — only Q4 variant published (imat)
         None,
         530 * 1024 * 1024,
     ),
@@ -89,8 +89,8 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
         254 * 1024 * 1024,
     ),
     "svara-tts-v1.gguf": (
-        "svara/svara-tts-v1-gguf",  # UNVERIFIED
-        "svara-tts-v1.gguf",  # UNVERIFIED
+        "mradermacher/svara-tts-v1-GGUF",  # UNVERIFIED
+        "svara-tts-v1.Q4_K_M.gguf",  # UNVERIFIED
         None,
         500 * 1024 * 1024,
     ),
@@ -145,8 +145,8 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     ),
     # UNVERIFIED URL
     "skywork-or1-math-7b-q4.gguf": (
-        "Skywork/Skywork-OR1-Math-7B-GGUF",
-        "skywork-or1-math-7b-q4_k_m.gguf",
+        "lmstudio-community/Skywork-OR1-Math-7B-GGUF",
+        "Skywork-OR1-Math-7B-Q4_K_M.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
         5046000000,
     ),
@@ -159,15 +159,15 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     ),
     # UNVERIFIED URL
     "tablegpt2-7b-q4.gguf": (
-        "TableGPT/TableGPT2-7B-GGUF",
-        "tablegpt2-7b-q4_k_m.gguf",
+        "QuantFactory/TableGPT2-7B-GGUF",
+        "TableGPT2-7B.Q4_K_M.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
         4724000000,
     ),
     # UNVERIFIED URL
     "nuextract-1.5-q4.gguf": (
-        "numind/NuExtract-1.5-GGUF",
-        "nuextract-1.5-Q4_K_M.gguf",
+        "QuantFactory/NuExtract-GGUF",
+        "NuExtract.Q4_K_M.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
         2470000000,
     ),
@@ -208,8 +208,8 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     ),
     # UNVERIFIED URL
     "hy-mt3-1.8b-q5_k_m.gguf": (
-        "Tencent-Hunyuan/HY-MT3-1.8B-GGUF",
-        "hy-mt3-1.8b-q5_k_m.gguf",
+        "tencent/Hy-MT3-1.8B-GGUF",
+        "Hy-MT3-1.8B-Q4_K_M.gguf",  # official repo publishes Q4_K_M/Q8_0 only (local name retains q5 label)
         None,  # TODO: pin SHA-256 after verifying on a networked host
         1503000000,
     ),
@@ -222,22 +222,22 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     ),
     # UNVERIFIED URL
     "readerlm-v2-1.5b-q5.gguf": (
-        "jinaai/ReaderLM-v2-GGUF",
-        "readerlm-v2-q5_k_m.gguf",
+        "mradermacher/ReaderLM-v2-GGUF",
+        "ReaderLM-v2.Q5_K_M.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
         1288000000,
     ),
     # UNVERIFIED URL
     "llama-guard-3-1b-q4.gguf": (
-        "meta-llama/Llama-Guard-3-1B-GGUF",
-        "Llama-Guard-3-1B-Q4_K_M.gguf",
+        "QuantFactory/Llama-Guard-3-1B-GGUF",
+        "Llama-Guard-3-1B.Q4_K_M.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
         1026000000,
     ),
     # UNVERIFIED URL
     "graft-1b-agentic-q6.gguf": (
-        "graft/Graft-1B-Agentic-GGUF",
-        "graft-1b-agentic-q6_k.gguf",
+        "SmallAICreator/GRAFT-1B-Agentic",
+        "GRAFT-1B-agentic-Q6_K.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
         1042000000,
     ),

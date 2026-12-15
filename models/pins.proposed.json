@@ -13,14 +13,15 @@
   },
   {
     "filename": "tinybert-l2-msmarco.int8.onnx",
-    "repo": "cross-encoder/ms-marco-TinyBERT-L-2-v2",
-    "hf_path": "tinybert-l2-msmarco.int8.onnx",
+    "repo": "cross-encoder/ms-marco-TinyBERT-L2-v2",
+    "hf_path": "onnx/model_qint8_avx512.onnx",
     "pinned_sha256_current": null,
-    "status": "BLOCKED",
-    "reason": "ValueError: path tinybert-l2-msmarco.int8.onnx not present in repo tree",
-    "revision": null,
-    "sha256": null,
-    "license": "NOT VERIFIED"
+    "revision": "81d1926f67cb8eee2c2be17ca9f793c7c3bd20cc",
+    "sha256": "7497b40504d425ef6482693039690106dca4f1f8d88fb5c4aedd63e73ed6ef68",
+    "size": 4518071,
+    "license": "apache-2.0",
+    "source": "https://huggingface.co/api/models/cross-encoder/ms-marco-TinyBERT-L2-v2 (sha) + https://huggingface.co/api/models/cross-encoder/ms-marco-TinyBERT-L2-v2/tree/main (lfs.oid)",
+    "status": "RESOLVED"
   },
   {
     "filename": "arch-router-1.5b-q3_k_m.gguf",
@@ -59,14 +60,15 @@
   },
   {
     "filename": "botpsy-0.8b-q4_k_m.gguf",
-    "repo": "botpsy/BotPsy-0.8B-GGUF",
-    "hf_path": "botpsy-0.8b-q4_k_m.gguf",
+    "repo": "qvac/BotPsy-0.8B-GGUFs",
+    "hf_path": "botpsy-0.8b-q4_k_m-imat.gguf",
     "pinned_sha256_current": null,
-    "status": "BLOCKED",
-    "reason": "HTTPError: HTTP Error 401: Unauthorized",
-    "revision": null,
-    "sha256": null,
-    "license": "NOT VERIFIED"
+    "revision": "17bb36aa29c58fcde8e321aaaad3f2f7372aa655",
+    "sha256": "482db2dfdbc8ab7db3d3216fd8ef071d7381dd8547aff9933bc03312839d4d83",
+    "size": 529296960,
+    "license": "apache-2.0",
+    "source": "https://huggingface.co/api/models/qvac/BotPsy-0.8B-GGUFs (sha) + https://huggingface.co/api/models/qvac/BotPsy-0.8B-GGUFs/tree/main (lfs.oid)",
+    "status": "RESOLVED"
   },
   {
     "filename": "smollm2-135m-q4_k_m.gguf",
@@ -106,14 +108,15 @@
   },
   {
     "filename": "svara-tts-v1.gguf",
-    "repo": "svara/svara-tts-v1-gguf",
-    "hf_path": "svara-tts-v1.gguf",
+    "repo": "mradermacher/svara-tts-v1-GGUF",
+    "hf_path": "svara-tts-v1.Q4_K_M.gguf",
     "pinned_sha256_current": null,
-    "status": "BLOCKED",
-    "reason": "HTTPError: HTTP Error 401: Unauthorized",
-    "revision": null,
-    "sha256": null,
-    "license": "NOT VERIFIED"
+    "revision": "97a29a804ce4e369efa7a16bb4cf9e309300aa3e",
+    "sha256": "1326a7ea31dc44ac85bcd3726405d715b72619496e23d5d031a1de6ff2a6a496",
+    "size": 2092568928,
+    "license": "apache-2.0",
+    "source": "https://huggingface.co/api/models/mradermacher/svara-tts-v1-GGUF (sha) + https://huggingface.co/api/models/mradermacher/svara-tts-v1-GGUF/tree/main (lfs.oid)",
+    "status": "RESOLVED"
   },
   {
     "filename": "qwen3.5-9b-q4_k_m.gguf",
@@ -187,14 +190,15 @@
   },
   {
     "filename": "skywork-or1-math-7b-q4.gguf",
-    "repo": "Skywork/Skywork-OR1-Math-7B-GGUF",
-    "hf_path": "skywork-or1-math-7b-q4_k_m.gguf",
+    "repo": "lmstudio-community/Skywork-OR1-Math-7B-GGUF",
+    "hf_path": "Skywork-OR1-Math-7B-Q4_K_M.gguf",
     "pinned_sha256_current": null,
-    "status": "BLOCKED",
-    "reason": "HTTPError: HTTP Error 401: Unauthorized",
-    "revision": null,
-    "sha256": null,
-    "license": "NOT VERIFIED"
+    "revision": "846628313796fd11121fc9c805e2b815863bf779",
+    "sha256": "7315851854f48a9162a0596760dc28b436286dfc81f9d8625522cb6c925f9896",
+    "size": 4683073536,
+    "license": "NOT PUBLISHED IN MODEL CARD",
+    "source": "https://huggingface.co/api/models/lmstudio-community/Skywork-OR1-Math-7B-GGUF (sha) + https://huggingface.co/api/models/lmstudio-community/Skywork-OR1-Math-7B-GGUF/tree/main (lfs.oid)",
+    "status": "RESOLVED"
   },
   {
     "filename": "llama-3.2-3b-sql-instruct-q4.gguf",
@@ -210,25 +214,27 @@
   },
   {
     "filename": "tablegpt2-7b-q4.gguf",
-    "repo": "TableGPT/TableGPT2-7B-GGUF",
-    "hf_path": "tablegpt2-7b-q4_k_m.gguf",
+    "repo": "QuantFactory/TableGPT2-7B-GGUF",
+    "hf_path": "TableGPT2-7B.Q4_K_M.gguf",
     "pinned_sha256_current": null,
-    "status": "BLOCKED",
-    "reason": "HTTPError: HTTP Error 401: Unauthorized",
-    "revision": null,
-    "sha256": null,
-    "license": "NOT VERIFIED"
+    "revision": "98dcc4f890f7804ab91e180418fdd5c19f4a16f1",
+    "sha256": "eb2056a0ae5b2a7c3764473a9d4bc341ed91fa9b63d7af1730b074738c7b5bb5",
+    "size": 4683073824,
+    "license": "apache-2.0",
+    "source": "https://huggingface.co/api/models/QuantFactory/TableGPT2-7B-GGUF (sha) + https://huggingface.co/api/models/QuantFactory/TableGPT2-7B-GGUF/tree/main (lfs.oid)",
+    "status": "RESOLVED"
   },
   {
     "filename": "nuextract-1.5-q4.gguf",
-    "repo": "numind/NuExtract-1.5-GGUF",
-    "hf_path": "nuextract-1.5-Q4_K_M.gguf",
+    "repo": "QuantFactory/NuExtract-GGUF",
+    "hf_path": "NuExtract.Q4_K_M.gguf",
     "pinned_sha256_current": null,
-    "status": "BLOCKED",
-    "reason": "HTTPError: HTTP Error 401: Unauthorized",
-    "revision": null,
-    "sha256": null,
-    "license": "NOT VERIFIED"
+    "revision": "b9b5b5fc83b333becbaba7b44109781876090bed",
+    "sha256": "52849c343580511b08e69f05a42381a2d9346ba99081d1094b1eab5e1e3838f8",
+    "size": 2393231168,
+    "license": "mit",
+    "source": "https://huggingface.co/api/models/QuantFactory/NuExtract-GGUF (sha) + https://huggingface.co/api/models/QuantFactory/NuExtract-GGUF/tree/main (lfs.oid)",
+    "status": "RESOLVED"
   },
   {
     "filename": "qwen3.5-2b-vision-q4.gguf",
@@ -290,14 +296,15 @@
   },
   {
     "filename": "hy-mt3-1.8b-q5_k_m.gguf",
-    "repo": "Tencent-Hunyuan/HY-MT3-1.8B-GGUF",
-    "hf_path": "hy-mt3-1.8b-q5_k_m.gguf",
+    "repo": "tencent/Hy-MT3-1.8B-GGUF",
+    "hf_path": "Hy-MT3-1.8B-Q4_K_M.gguf",
     "pinned_sha256_current": null,
-    "status": "BLOCKED",
-    "reason": "HTTPError: HTTP Error 401: Unauthorized",
-    "revision": null,
-    "sha256": null,
-    "license": "NOT VERIFIED"
+    "revision": "02969629feae5b30a9c084179517a5de188f8862",
+    "sha256": "bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942",
+    "size": 1348432160,
+    "license": "apache-2.0",
+    "source": "https://huggingface.co/api/models/tencent/Hy-MT3-1.8B-GGUF (sha) + https://huggingface.co/api/models/tencent/Hy-MT3-1.8B-GGUF/tree/main (lfs.oid)",
+    "status": "RESOLVED"
   },
   {
     "filename": "granite-4.2-8b-q4.gguf",
@@ -313,36 +320,39 @@
   },
   {
     "filename": "readerlm-v2-1.5b-q5.gguf",
-    "repo": "jinaai/ReaderLM-v2-GGUF",
-    "hf_path": "readerlm-v2-q5_k_m.gguf",
+    "repo": "mradermacher/ReaderLM-v2-GGUF",
+    "hf_path": "ReaderLM-v2.Q5_K_M.gguf",
     "pinned_sha256_current": null,
-    "status": "BLOCKED",
-    "reason": "HTTPError: HTTP Error 401: Unauthorized",
-    "revision": null,
-    "sha256": null,
-    "license": "NOT VERIFIED"
+    "revision": "08a86568ae97ff37fbc22688ac919be29f5bca3e",
+    "sha256": "464d571cec681b609e85b256ffd017b95a5fbe780af0f36787ecad8cd91a5708",
+    "size": 1285492832,
+    "license": "cc-by-nc-4.0",
+    "source": "https://huggingface.co/api/models/mradermacher/ReaderLM-v2-GGUF (sha) + https://huggingface.co/api/models/mradermacher/ReaderLM-v2-GGUF/tree/main (lfs.oid)",
+    "status": "RESOLVED"
   },
   {
     "filename": "llama-guard-3-1b-q4.gguf",
-    "repo": "meta-llama/Llama-Guard-3-1B-GGUF",
-    "hf_path": "Llama-Guard-3-1B-Q4_K_M.gguf",
+    "repo": "QuantFactory/Llama-Guard-3-1B-GGUF",
+    "hf_path": "Llama-Guard-3-1B.Q4_K_M.gguf",
     "pinned_sha256_current": null,
-    "status": "BLOCKED",
-    "reason": "HTTPError: HTTP Error 401: Unauthorized",
-    "revision": null,
-    "sha256": null,
-    "license": "NOT VERIFIED"
+    "revision": "7e32a26b3d189c7dd17a733704f78910ab1709de",
+    "sha256": "cbc0dba2676b77ff3a69b0ed359f1b99710d7083dffcab8018187cb7090bd777",
+    "size": 955443712,
+    "license": "llama3.2",
+    "source": "https://huggingface.co/api/models/QuantFactory/Llama-Guard-3-1B-GGUF (sha) + https://huggingface.co/api/models/QuantFactory/Llama-Guard-3-1B-GGUF/tree/main (lfs.oid)",
+    "status": "RESOLVED"
   },
   {
     "filename": "graft-1b-agentic-q6.gguf",
-    "repo": "graft/Graft-1B-Agentic-GGUF",
-    "hf_path": "graft-1b-agentic-q6_k.gguf",
+    "repo": "SmallAICreator/GRAFT-1B-Agentic",
+    "hf_path": "GRAFT-1B-agentic-Q6_K.gguf",
     "pinned_sha256_current": null,
-    "status": "BLOCKED",
-    "reason": "HTTPError: HTTP Error 401: Unauthorized",
-    "revision": null,
-    "sha256": null,
-    "license": "NOT VERIFIED"
+    "revision": "6572e8985a9eb3f3bc396497817be8ca6b4aebb3",
+    "sha256": "455fad2c4b5fff2108e0b93420d17333d55f858c22e5d2ea63b4d4b21f5cd36b",
+    "size": 971445088,
+    "license": "apache-2.0",
+    "source": "https://huggingface.co/api/models/SmallAICreator/GRAFT-1B-Agentic (sha) + https://huggingface.co/api/models/SmallAICreator/GRAFT-1B-Agentic/tree/main (lfs.oid)",
+    "status": "RESOLVED"
   },
   {
     "filename": "granite-4.2-3b-q4.gguf",
