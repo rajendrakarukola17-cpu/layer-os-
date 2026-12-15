@@ -49,6 +49,7 @@ Ordered by inbound imports (how much of the package depends on them).
 | `celina_pkg.resource_headroom` | 4 |
 | `celina_pkg.world_model` | 3 |
 | `celina_pkg.approval_audit` | 2 |
+| `celina_pkg.approval_broker_client` | 2 |
 | `celina_pkg.harness` | 2 |
 | `celina_pkg.l0_cache` | 2 |
 | `celina_pkg.llama_server` | 2 |
@@ -60,7 +61,6 @@ Ordered by inbound imports (how much of the package depends on them).
 | `celina_pkg.admission_enrollment` | 1 |
 | `celina_pkg.admission_gate` | 1 |
 | `celina_pkg.admission_gate_xproc` | 1 |
-| `celina_pkg.approval_broker_client` | 1 |
 | `celina_pkg.causal_debate` | 1 |
 | `celina_pkg.config` | 1 |
 | `celina_pkg.connectors` | 1 |

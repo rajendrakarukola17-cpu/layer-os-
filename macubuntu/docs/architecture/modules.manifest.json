@@ -71,7 +71,7 @@
     },
     "celina_pkg.approval_broker_client": {
       "class": "core",
-      "inbound": 1
+      "inbound": 2
     },
     "celina_pkg.approval_broker_daemon": {
       "class": "optional",
