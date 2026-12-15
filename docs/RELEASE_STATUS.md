@@ -1,8 +1,8 @@
 # Release Status — `0.x` Ops+Installer track
 
-**Candidate SHA:** `856d640` (main; verify current with `git rev-parse HEAD`)
+**Candidate SHA:** the current `origin/main` (resolve it with `git rev-parse HEAD`; this tracker was last updated at `3b5e230`). Evidence cells name the exact commit they were measured on where it matters.
 **Track:** `0.1.0-rc1` — ops + installer + Celina read-only; Tier-2 actuation fail-closed.
-**Overall verdict:** `NOT RELEASE-VERIFIED — NO-GO` until the gates below that can close do close on one SHA and the owner signs off (see `docs/RC1_RELEASE_CHECKLIST.md`).
+**Overall verdict:** `NOT RELEASE-VERIFIED — NO-GO` until the gates below that can close do close on one SHA and the owner signs off (see `docs/RC1_RELEASE_CHECKLIST.md`). **This tracker is a local-VM working record; `PRODUCTION_READINESS.md` is the canonical Phase 1 gate tracker and still reads NO-GO. Do not treat a status here as a gate PASS unless the exact `origin/main` SHA's required hosted workflows are also green.**
 
 Each gate records its current status, the evidence, and exactly what would still need to move it to `PASS`/`BLOCKED`. Local VM evidence is labeled as such; nothing below upgrades a fixture/VM run into hardware or reviewer proof.
 
