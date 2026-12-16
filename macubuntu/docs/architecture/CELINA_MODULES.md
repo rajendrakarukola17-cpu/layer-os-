@@ -37,7 +37,7 @@ Ordered by inbound imports (how much of the package depends on them).
 
 | Module | Inbound |
 | --- | --- |
-| `celina_pkg` | 110 |
+| `celina_pkg` | 111 |
 | `celina_pkg.sqlite_utils` | 15 |
 | `celina_pkg.approval_broker` | 10 |
 | `celina_pkg.approval` | 9 |
@@ -55,6 +55,7 @@ Ordered by inbound imports (how much of the package depends on them).
 | `celina_pkg.llama_server` | 2 |
 | `celina_pkg.memory` | 2 |
 | `celina_pkg.proc_binding` | 2 |
+| `celina_pkg.request_telemetry` | 2 |
 | `celina_pkg.router` | 2 |
 | `celina_pkg.router_receipts` | 2 |
 | `celina_pkg.writer_gate` | 2 |
@@ -76,7 +77,6 @@ Ordered by inbound imports (how much of the package depends on them).
 | `celina_pkg.narrative` | 1 |
 | `celina_pkg.net_policy` | 1 |
 | `celina_pkg.prompt_transpiler` | 1 |
-| `celina_pkg.request_telemetry` | 1 |
 | `celina_pkg.router_gear0` | 1 |
 | `celina_pkg.router_providers` | 1 |
 | `celina_pkg.self_model` | 1 |
@@ -231,6 +231,7 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.approval_coordinator` (inbound 1)
 - `celina_pkg.automation` (inbound 1)
 - `celina_pkg.command_runner` (inbound 1)
+- `celina_pkg.doctor` (inbound 1)
 - `celina_pkg.download_models` (inbound 1)
 - `celina_pkg.ebpf_sensor` (inbound 1)
 - `celina_pkg.events` (inbound 1)
@@ -276,7 +277,6 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.db_cutover` (inbound 0)
 - `celina_pkg.db_migration` (inbound 0)
 - `celina_pkg.dispatch` (inbound 0)
-- `celina_pkg.doctor` (inbound 0)
 - `celina_pkg.documents` (inbound 0)
 - `celina_pkg.edge0_inference` (inbound 0)
 - `celina_pkg.edge_glow` (inbound 0)

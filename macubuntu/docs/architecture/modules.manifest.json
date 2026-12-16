@@ -31,7 +31,7 @@
   "modules": {
     "celina_pkg": {
       "class": "core",
-      "inbound": 110
+      "inbound": 111
     },
     "celina_pkg.__main__": {
       "class": "optional",
@@ -271,7 +271,7 @@
     },
     "celina_pkg.doctor": {
       "class": "optional",
-      "inbound": 0
+      "inbound": 1
     },
     "celina_pkg.documents": {
       "class": "optional",
@@ -775,7 +775,7 @@
     },
     "celina_pkg.request_telemetry": {
       "class": "core",
-      "inbound": 1
+      "inbound": 2
     },
     "celina_pkg.resource_headroom": {
       "class": "core",

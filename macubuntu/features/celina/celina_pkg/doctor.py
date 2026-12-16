@@ -195,9 +195,86 @@ def print_report(report: dict[str, Any]) -> None:
     print("============================================================")
 
 
+def _observability() -> dict[str, Any]:
+    """Cheap runtime view: every value names its source or is unavailable."""
+    import os
+
+    from . import resource_headroom
+    from .request_telemetry import get_request_telemetry
+
+    view: dict[str, Any] = {}
+    try:
+        mem = {}
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            key, _, rest = line.partition(":")
+            mem[key] = int(rest.split()[0]) // 1024
+        view["ram_total_mb"] = mem.get("MemTotal")
+        view["ram_available_mb"] = mem.get("MemAvailable")
+    except (OSError, ValueError):
+        view["ram_total_mb"] = view["ram_available_mb"] = None
+    view["cgroup_headroom_mb"] = resource_headroom.cgroup_headroom_mb()
+    view["effective_available_mb"] = resource_headroom.effective_available_mb()
+    view["cpu_count"] = os.cpu_count()
+    try:
+        view["loadavg"] = os.getloadavg()
+    except OSError:
+        view["loadavg"] = None
+
+    logger = get_request_telemetry()
+    records: list[dict[str, Any]] = []
+    try:
+        lines = logger.log_path.read_text(encoding="utf-8").splitlines()[-200:]
+        import json as _json
+
+        records = [_json.loads(line) for line in lines if line.strip()]
+    except (OSError, ValueError):
+        records = logger.recent(limit=50)
+    view["recent_requests"] = len(records)
+    view["last"] = records[-1] if records else None
+    view["failed_recent"] = sum(1 for r in records if r.get("status") != "ok")
+    ok = [r for r in records if r.get("status") == "ok" and r.get("latency_ms")]
+    view["avg_latency_ms"] = round(sum(r["latency_ms"] for r in ok) / len(ok), 1) if ok else None
+
+    state = _load_state() or {}
+    view["providers"] = sorted((state.get("endpoints") or {}).keys())
+    view["vram_mb"] = (state.get("hardware") or {}).get("vram_mb")
+    view["pending_approvals"] = state.get("pending_approvals")
+    return view
+
+
+def print_runtime_view(view: dict[str, Any]) -> None:
+    last = view.get("last") or {}
+    tokens_out = last.get("tokens_out")
+    latency = last.get("latency_ms")
+    tps = (
+        round(tokens_out / (latency / 1000.0), 1)
+        if tokens_out and latency and latency > 0
+        else None
+    )
+    print("============================================================")
+    print("  🩺 Celina Runtime View (sources: /proc, cgroup, request telemetry, state.json)")
+    print("============================================================")
+    print(f"  Gear / model:      {last.get('gear', 'unavailable')} / {last.get('model', 'unavailable')}")
+    print("  Model loading:     unavailable (no source)")
+    print(f"  RAM:               {view.get('ram_total_mb', '?')} MiB total, {view.get('ram_available_mb', '?')} MiB available")
+    print(f"  Cgroup headroom:   {view.get('cgroup_headroom_mb')} MiB (effective estimate {view.get('effective_available_mb')} MiB)")
+    print(f"  VRAM:              {view.get('vram_mb') if view.get('vram_mb') is not None else 'unavailable'}")
+    print(f"  CPU:               {view.get('cpu_count')} cores, loadavg {view.get('loadavg')}")
+    print(f"  Last request:      latency {latency if latency is not None else 'unavailable'} ms, "
+          f"tokens in/out {last.get('tokens_in', '?')}/{tokens_out if tokens_out is not None else '?'}, status {last.get('status', 'unavailable')}")
+    print(f"  Tokens/sec:        {tps if tps is not None else 'unavailable'}   TTFT: unavailable (not recorded)")
+    print(f"  Recent failures:   {view.get('failed_recent')} of {view.get('recent_requests')} requests")
+    print(f"  Avg latency (ok):  {view.get('avg_latency_ms') if view.get('avg_latency_ms') is not None else 'unavailable'} ms")
+    print(f"  Providers:         {', '.join(view.get('providers') or []) or 'none configured'}")
+    print(f"  Pending approvals: {view.get('pending_approvals') if view.get('pending_approvals') is not None else 'unavailable'}")
+    print("  Agent queue / retrieval latency: unavailable (no source)")
+    print("============================================================")
+
+
 def main() -> int:
     report = run_doctor()
     print_report(report)
+    print_runtime_view(_observability())
     if report["status"] == "critical":
         return 2
     if report["status"] == "degraded":
