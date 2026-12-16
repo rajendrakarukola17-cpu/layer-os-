@@ -7,7 +7,7 @@
 
 ## Why this file exists
 
-`celina_pkg` is 302 modules. Nothing said which of them the
+`celina_pkg` is 312 modules. Nothing said which of them the
 daemon actually needs. Without that, an experimental subsystem can become a
 hard dependency of startup and no test notices.
 
@@ -17,7 +17,7 @@ hard dependency of startup and no test notices.
 | --- | --- | --- |
 | core | 47 | reachable from a daemon entry point without
  passing through an experimental module |
-| optional | 137 | only reachable from a feature entry point;
+| optional | 147 | only reachable from a feature entry point;
  safe to be absent |
 | experimental | 118 | default-off subsystem |
 
@@ -41,18 +41,18 @@ Ordered by inbound imports (how much of the package depends on them).
 | `celina_pkg.sqlite_utils` | 15 |
 | `celina_pkg.approval_broker` | 10 |
 | `celina_pkg.approval` | 9 |
+| `celina_pkg.resource_headroom` | 9 |
 | `celina_pkg.approval_transport` | 7 |
 | `celina_pkg.connectors.base` | 7 |
-| `celina_pkg.resource_headroom` | 6 |
 | `celina_pkg.gear05` | 5 |
 | `celina_pkg.model_integrity` | 5 |
 | `celina_pkg.model_selector` | 4 |
+| `celina_pkg.llama_server` | 3 |
 | `celina_pkg.world_model` | 3 |
 | `celina_pkg.approval_audit` | 2 |
 | `celina_pkg.approval_broker_client` | 2 |
 | `celina_pkg.harness` | 2 |
 | `celina_pkg.l0_cache` | 2 |
-| `celina_pkg.llama_server` | 2 |
 | `celina_pkg.memory` | 2 |
 | `celina_pkg.proc_binding` | 2 |
 | `celina_pkg.request_telemetry` | 2 |
@@ -221,6 +221,7 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.security` (inbound 5)
 - `celina_pkg.tools.safety` (inbound 4)
 - `celina_pkg.evidence` (inbound 3)
+- `celina_pkg.resource_manager` (inbound 3)
 - `celina_pkg.tools.apps` (inbound 3)
 - `celina_pkg.tools.clipboard` (inbound 3)
 - `celina_pkg.tools.media` (inbound 3)
@@ -237,6 +238,14 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.events` (inbound 1)
 - `celina_pkg.privacy` (inbound 1)
 - `celina_pkg.provider_profiles` (inbound 1)
+- `celina_pkg.resource_manager.cpu_scheduler` (inbound 1)
+- `celina_pkg.resource_manager.model_residency` (inbound 1)
+- `celina_pkg.resource_manager.pressure_monitor` (inbound 1)
+- `celina_pkg.resource_manager.ram_manager` (inbound 1)
+- `celina_pkg.resource_manager.resource_monitor` (inbound 1)
+- `celina_pkg.resource_manager.resource_policy` (inbound 1)
+- `celina_pkg.resource_manager.task_admission` (inbound 1)
+- `celina_pkg.resource_manager.vram_manager` (inbound 1)
 - `celina_pkg.specialist_registry` (inbound 1)
 - `celina_pkg.tail` (inbound 1)
 - `celina_pkg.telemetry` (inbound 1)
@@ -293,6 +302,7 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.graph_store` (inbound 0)
 - `celina_pkg.guardrails` (inbound 0)
 - `celina_pkg.inference_adaptive` (inbound 0)
+- `celina_pkg.inference_engine` (inbound 0)
 - `celina_pkg.install_coordinator` (inbound 0)
 - `celina_pkg.ios_ancs` (inbound 0)
 - `celina_pkg.island_ui` (inbound 0)

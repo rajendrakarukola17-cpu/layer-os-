@@ -4,9 +4,9 @@
   "package": "celina_pkg",
   "root": "features/celina/celina_pkg",
   "counts": {
-    "total": 302,
+    "total": 312,
     "core": 47,
-    "optional": 137,
+    "optional": 147,
     "experimental": 118
   },
   "core_roots": [
@@ -473,6 +473,10 @@
       "class": "optional",
       "inbound": 0
     },
+    "celina_pkg.inference_engine": {
+      "class": "optional",
+      "inbound": 0
+    },
     "celina_pkg.install_coordinator": {
       "class": "optional",
       "inbound": 0
@@ -519,7 +523,7 @@
     },
     "celina_pkg.llama_server": {
       "class": "core",
-      "inbound": 2
+      "inbound": 3
     },
     "celina_pkg.llm": {
       "class": "core",
@@ -779,7 +783,43 @@
     },
     "celina_pkg.resource_headroom": {
       "class": "core",
-      "inbound": 6
+      "inbound": 9
+    },
+    "celina_pkg.resource_manager": {
+      "class": "optional",
+      "inbound": 3
+    },
+    "celina_pkg.resource_manager.cpu_scheduler": {
+      "class": "optional",
+      "inbound": 1
+    },
+    "celina_pkg.resource_manager.model_residency": {
+      "class": "optional",
+      "inbound": 1
+    },
+    "celina_pkg.resource_manager.pressure_monitor": {
+      "class": "optional",
+      "inbound": 1
+    },
+    "celina_pkg.resource_manager.ram_manager": {
+      "class": "optional",
+      "inbound": 1
+    },
+    "celina_pkg.resource_manager.resource_monitor": {
+      "class": "optional",
+      "inbound": 1
+    },
+    "celina_pkg.resource_manager.resource_policy": {
+      "class": "optional",
+      "inbound": 1
+    },
+    "celina_pkg.resource_manager.task_admission": {
+      "class": "optional",
+      "inbound": 1
+    },
+    "celina_pkg.resource_manager.vram_manager": {
+      "class": "optional",
+      "inbound": 1
     },
     "celina_pkg.router": {
       "class": "core",
