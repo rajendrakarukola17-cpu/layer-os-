@@ -4,9 +4,9 @@
   "package": "celina_pkg",
   "root": "features/celina/celina_pkg",
   "counts": {
-    "total": 301,
+    "total": 302,
     "core": 47,
-    "optional": 136,
+    "optional": 137,
     "experimental": 118
   },
   "core_roots": [
@@ -322,6 +322,10 @@
       "inbound": 3
     },
     "celina_pkg.evolution_daemon": {
+      "class": "optional",
+      "inbound": 0
+    },
+    "celina_pkg.faiss_backend": {
       "class": "optional",
       "inbound": 0
     },
@@ -775,7 +779,7 @@
     },
     "celina_pkg.resource_headroom": {
       "class": "core",
-      "inbound": 5
+      "inbound": 6
     },
     "celina_pkg.router": {
       "class": "core",

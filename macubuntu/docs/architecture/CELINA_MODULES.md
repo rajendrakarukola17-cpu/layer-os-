@@ -7,7 +7,7 @@
 
 ## Why this file exists
 
-`celina_pkg` is 301 modules. Nothing said which of them the
+`celina_pkg` is 302 modules. Nothing said which of them the
 daemon actually needs. Without that, an experimental subsystem can become a
 hard dependency of startup and no test notices.
 
@@ -17,7 +17,7 @@ hard dependency of startup and no test notices.
 | --- | --- | --- |
 | core | 47 | reachable from a daemon entry point without
  passing through an experimental module |
-| optional | 136 | only reachable from a feature entry point;
+| optional | 137 | only reachable from a feature entry point;
  safe to be absent |
 | experimental | 118 | default-off subsystem |
 
@@ -43,9 +43,9 @@ Ordered by inbound imports (how much of the package depends on them).
 | `celina_pkg.approval` | 9 |
 | `celina_pkg.approval_transport` | 7 |
 | `celina_pkg.connectors.base` | 7 |
+| `celina_pkg.resource_headroom` | 6 |
 | `celina_pkg.gear05` | 5 |
 | `celina_pkg.model_integrity` | 5 |
-| `celina_pkg.resource_headroom` | 5 |
 | `celina_pkg.model_selector` | 4 |
 | `celina_pkg.world_model` | 3 |
 | `celina_pkg.approval_audit` | 2 |
@@ -286,6 +286,7 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.everyday_agents` (inbound 0)
 - `celina_pkg.everyday_trainer` (inbound 0)
 - `celina_pkg.evolution_daemon` (inbound 0)
+- `celina_pkg.faiss_backend` (inbound 0)
 - `celina_pkg.frontier_escalation` (inbound 0)
 - `celina_pkg.gear0` (inbound 0)
 - `celina_pkg.governance` (inbound 0)
