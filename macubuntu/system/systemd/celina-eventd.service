@@ -9,6 +9,7 @@ ExecStart=%h/.local/bin/celina-eventd --daemon
 Restart=on-failure
 RestartSec=5
 OOMScoreAdjust=-300
+Slice=celina-ai.slice
 MemoryHigh=96M
 MemoryMax=384M
 CPUQuota=15%

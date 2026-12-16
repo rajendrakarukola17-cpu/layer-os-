@@ -140,12 +140,20 @@ class TestTerminalStateGuarantee:
         assert job.finished_at is not None
         assert "worker exploded" in job.error
 
+    @pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
     def test_base_exception_still_leaves_a_terminal_state(self, monkeypatch):
         """The regression: `except Exception` missed BaseException entirely.
 
         A worker killed by SystemExit/KeyboardInterrupt used to leave the job
         `running` with no `finished_at`, so `wait_threads` reported a dead job as
         alive.
+
+        The SystemExit deliberately escapes the worker thread (the supervisor
+        cannot name BaseException without an `except BaseException`, which the
+        project forbids), so `threading` prints it and pytest reports an
+        unhandled-thread-exception warning. That warning is the expected
+        consequence of the behaviour under test, not a defect; it is filtered
+        here so the suite's warnings stay signal.
         """
 
         def die(kind, goal):

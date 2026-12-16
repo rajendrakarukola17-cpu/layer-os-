@@ -297,6 +297,13 @@ def _deterministic_intent(goal: str) -> tuple[str, dict[str, str]] | None:
     )
     if memory:
         return "search_memory", {"query": memory.group(1).strip()}
+    # RPC-P7-02: system-stats queries must reach the read-only stats tool
+    # deterministically — small local models answer these conversationally
+    # ("I cannot access system stats") without invoking any tool.
+    if re.search(r"\bsystem\s+stats?\b", lower) or (
+        re.search(r"\bstats?\b", lower) and re.search(r"\b(?:system|my)\b", lower)
+    ):
+        return "get_system_stats", {}
     if (
         re.match(r"(?:what|how|check|show|look up|get|tell me|weather|forecast)\b", lower)
         and re.search(r"\b(?:weather|forecast)\b", lower)
@@ -3948,6 +3955,39 @@ class CelinaRouter:
                 },
             )
 
+        # ---- Deterministic local intents (RPC-P7-02) ----
+        # _deterministic_intent was only consulted by route_for_autonomy, so
+        # chat queries ("what are my system stats?") fell through to the LLM
+        # tiers and small non-tool models answered conversationally without
+        # invoking tools. Execute unambiguous read-only local intents here,
+        # before any LLM tier. Web-gated domains (weather/web_search) are
+        # intentionally excluded: they keep the tier-router + web_comms gate.
+        _det = _deterministic_intent(clean)
+        if _det is not None:
+            _det_tool, _det_args = _det
+            if _det_tool in {"respond_directly", "clarify"}:
+                return self._finalize_reply(
+                    str(_det_args.get("message", "")),
+                    "deterministic_intent",
+                    self.last_trace,
+                    callbacks,
+                )
+            if _det_tool in {"list_files", "search_memory", "get_system_stats"}:
+                _det_reply = tools.execute_tool(
+                    _det_tool,
+                    dict(_det_args),
+                    approval_cb=approval_cb,
+                    status_cb=status_cb,
+                    consent_cb=consent_cb,
+                    task_glow_cb=task_glow_cb,
+                )
+                return self._finalize_reply(
+                    str(_det_reply),
+                    "deterministic_intent",
+                    self.last_trace,
+                    callbacks,
+                )
+
         # ------------------------------------------------------------------
         # Tier-based LLM fallback (only reached when Tier 0 has no match)
         # Tier 0 = Gear 0 reflex only (0 tokens, 0 MB AI RAM)
@@ -4826,8 +4866,7 @@ def _model_retry_blocked(response: Any) -> bool:
     """
     metadata = getattr(response, "metadata", None)
     return isinstance(metadata, dict) and (
-        metadata.get("can_retry_main_brain") is False
-        or metadata.get("cleanup_uncertain") is True
+        metadata.get("can_retry_main_brain") is False or metadata.get("cleanup_uncertain") is True
     )
 
 
@@ -5027,7 +5066,9 @@ def escalate(
     """
     if _model_retry_blocked(gear05_response):
         return _agent4_main_brain.Response(
-            text="", resolved_at="L4_failed", error="model_unavailable",
+            text="",
+            resolved_at="L4_failed",
+            error="model_unavailable",
             metadata={"reason": "previous_worker_retry_blocked", "can_retry_main_brain": False},
         )
     route = route_result or {}

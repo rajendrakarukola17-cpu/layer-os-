@@ -144,9 +144,7 @@ class AdmissionController:
     def claim_controller(self, controller_id: str) -> None:
         with self._lock:
             if self._controller_id is not None and self._controller_id != controller_id:
-                raise WrongController(
-                    f"controller already claimed by {self._controller_id!r}"
-                )
+                raise WrongController(f"controller already claimed by {self._controller_id!r}")
             self._controller_id = controller_id
             self._persist()
 

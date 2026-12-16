@@ -100,6 +100,57 @@ def test_secure_boot_detection_stage00_warning_and_enroll_mok_dry_run(repo_root:
     assert list(fake_home.iterdir()) == []
 
 
+def test_secure_boot_report_line_states_the_real_state(repo_root: Path, tmp_path: Path):
+    """The hardware report must not print a state it did not measure.
+
+    detect_secure_boot_enabled signals through its exit code and prints nothing.
+    The report used to capture its *output* into a variable and then compare that
+    empty string against "1"/"enabled"/"true", so the "disabled/unknown" branch
+    always won and the line rendered as blank-or-"unknown" on every host -- even
+    a Secure Boot enabled one. CI surfaced it as `SecureBoot: unknown`.
+
+    Asserted on the rendered line, not on the helper: the helper was always
+    correct, and a test of the helper alone would have passed throughout.
+    """
+    efi_on = tmp_path / "efi_on"
+    efi_off = tmp_path / "efi_off"
+    efi_on.mkdir()
+    efi_off.mkdir()
+    (efi_on / "SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c").write_bytes(
+        b"\x06\x00\x00\x00\x01"
+    )
+    (efi_off / "SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c").write_bytes(
+        b"\x06\x00\x00\x00\x00"
+    )
+
+    def report(efivars: Path) -> str:
+        # Call the real report, with the host gates overridden exactly as the
+        # rest of this file does, so this asserts the shipped branch.
+        result = _run_bash(
+            f'source "{repo_root / "core" / "common.sh"}"; preflight_hard_gates',
+            env_extra={
+                "MACUBUNTU_EFIVARS_DIR": str(efivars),
+                **_HOST_GATE_OVERRIDE,
+            },
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        return result.stdout + result.stderr
+
+    on_report = report(efi_on)
+    off_report = report(efi_off)
+    assert "SecureBoot:" in on_report, on_report
+    assert "SecureBoot:   ENABLED" in on_report, on_report
+    assert "SecureBoot:   ENABLED" not in off_report, off_report
+    # The off case must still name a state rather than being blank, which is
+    # what the bug produced. "unknown" is legitimate here when mokutil is absent
+    # (it is absent on this sandbox): the fix is that an *enabled* host now
+    # reports ENABLED instead of falling through to this branch.
+    off_line = off_report.split("SecureBoot:")[1].splitlines()[0].strip()
+    assert off_line, "the SecureBoot report line rendered empty again"
+    assert off_line.startswith(("disabled", "unknown")), off_line
+
+
+
 def test_lumos_semantic_blueprint_stable_ids_caching_and_ocr_skip(monkeypatch):
     # 1. Deterministic stable IDs, password redaction, affordances & compact rendering
     raw_nodes = [
@@ -260,3 +311,23 @@ def test_v5_cross_device_roadmap_and_secure_boot_docs_present(repo_root: Path):
     compat_txt = (repo_root / "COMPATIBILITY.md").read_text(encoding="utf-8")
     assert "Stage-by-Stage UEFI Secure Boot Compatibility" in compat_txt
     assert "enroll-mok.sh" in compat_txt
+
+
+def test_deterministic_chat_routes_system_stats_without_llm():
+    """RPC-P7-02: chat must reach the read-only stats tool deterministically.
+
+    Small local models answer 'what are my system stats?' conversationally
+    ('I cannot access system stats') without invoking any tool. The router now
+    consults _deterministic_intent before the LLM tiers and executes
+    get_system_stats for stats-shaped read-only queries.
+    """
+    from celina_pkg.router import CelinaRouter
+
+    router = CelinaRouter()
+    reply, src = router.ask("what are my system stats?", tier=1)
+    assert src == "deterministic_intent"
+    assert isinstance(reply, str) and len(reply) > 0
+    # A web/unknown intent must NOT be short-circuited by this fast path
+    # (it keeps the tier/router gate), so it must not report this source.
+    r2, s2 = router.ask("book a flight to paris", tier=0)
+    assert s2 != "deterministic_intent"

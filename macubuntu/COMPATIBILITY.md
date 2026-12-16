@@ -22,7 +22,7 @@
 
 Evidence and limits:
 - RAM totals are MiB from `/proc/meminfo`; 12 GiB = 12288 MiB and 24 GiB = 24576 MiB.
-- Admission uses live `MemAvailable` (and PSI), bounded by cgroup v2/v1 limits through `resource_headroom.effective_available_mb()` in `guardrails`, `inference_adaptive` and `context_compressor`. The `gear05` model-spawn path does **not yet** gate on memory, so a tier label alone never authorizes a load.
+- Admission uses live `MemAvailable` (and PSI), bounded by cgroup v2/v1 limits through `resource_headroom.effective_available_mb()` in `guardrails`, `inference_adaptive`, `context_compressor` and the `gear05` owned-worker spawn path. `gear05` now reserves a fixed `WORKER_MIN_FREE_MB = 512` policy floor (an in-process reservation counter guarded by a lock) against the cgroup-aware estimate before starting an owned worker, and fails closed when headroom is below `floor * (reservations + 1)`. This is a conservative admission policy, **not** a per-model peak estimate, not a system-wide cross-process reservation, and not proof that a model fits or that GPU memory is reclaimed; the estimate returns host headroom when no cgroup limit is discovered (deployment-dependent, validate mount/namespace cases). A tier label alone never authorizes a load.
 - **Sub-8 GB:** the Phase 1 disposable guest ran 115 fixture tests at 3 GiB, but there is no real-model load, installation, recovery or soak evidence. Support is **not** claimed and the minimum is unchanged.
 - **WSL2 on a 15.1 GB host currently exposes 7.3 GiB**, below the installer minimum even though the physical host is 16-class.
 

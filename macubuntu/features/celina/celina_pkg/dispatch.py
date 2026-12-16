@@ -520,8 +520,10 @@ def dispatch(
             # an endpoint assertion, not binding proof (see evidence doc s5.6).
             if isinstance(reply, dict):
                 served_in_reply = reply.get("model")
-                if isinstance(served_in_reply, str) and served_in_reply and not gear05._same_model_id(
-                    served_in_reply, model_file
+                if (
+                    isinstance(served_in_reply, str)
+                    and served_in_reply
+                    and not gear05._same_model_id(served_in_reply, model_file)
                 ):
                     raise RuntimeError(
                         f"wrong model in specialist chat response for {model_file.name}: "

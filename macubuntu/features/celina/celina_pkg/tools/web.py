@@ -7,14 +7,29 @@ and time zone lookup. All names are re-exported from
 
 import datetime
 from html.parser import HTMLParser
+from typing import Any
 from urllib.parse import parse_qs, quote, unquote, urlparse
 from zoneinfo import ZoneInfo
-
-import defusedxml.ElementTree as ET  # defusedxml: prevents XXE and other XML attacks on untrusted input (audit B314)
 
 from celina_pkg import net_policy
 from celina_pkg.tools.metadata import tool
 from celina_pkg import cache
+
+
+def _parse_xml(text: str) -> Any:
+    """Parse untrusted XML with defusedxml, imported at call time.
+
+    ``defusedxml`` is a core Celina dependency, but stage 00's pre-flight
+    parity gate imports this package with the host interpreter *before*
+    stage 70 installs the pinned requirements. Importing at module scope
+    made a clean host abort the whole install with a bare
+    ``ModuleNotFoundError``; deferring the import lets that read-only gate
+    run. Parsing still requires defusedxml and fails loudly without it —
+    there is deliberately no fallback to the stdlib parser.
+    """
+    import defusedxml.ElementTree as ET
+
+    return ET.fromstring(text)
 
 
 class _DDGParser(HTMLParser):
@@ -321,7 +336,7 @@ def get_news_headlines(topic: str = "world", resolver: net_policy.ResolverFn | N
         )
         if resp.status_code >= 400:
             return f"News lookup failed: HTTP {resp.status_code}"
-        root = ET.fromstring(resp.text)
+        root = _parse_xml(resp.text)
         items = root.findall(".//item")[:5]
         if not items:
             return f"No news headlines found for '{clean_topic}'."

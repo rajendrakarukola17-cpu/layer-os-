@@ -1,0 +1,82 @@
+{
+  "drill": "V12 / G4-6 — D-Bus cross-UID rejection + Tier-2 fail-closed denial",
+  "collected_at_utc": "2026-12-16T08:16:35Z",
+  "environment": {
+    "host_os": "Ubuntu 26.04 LTS",
+    "kernel": "7.0.0-48-generic",
+    "systemd": "systemd 259 (259.5-0ubuntu3.4)",
+    "virtualization": "VirtualBox guest, CPU-only",
+    "uid": 1000,
+    "user": "vboxuser",
+    "celina_service": "active (celina.service, user unit)",
+    "approval_broker_service": "inactive (celina-approval-broker.service, default-off)",
+    "session_bus": {
+      "path": "/run/user/1000/bus",
+      "socket_mode": "666",
+      "socket_owner": "vboxuser:vboxuser",
+      "runtime_dir": "/run/user/1000",
+      "runtime_dir_mode": "700"
+    }
+  },
+  "steps": [
+    {
+      "name": "same-UID GetStatus",
+      "command": "busctl --user call org.macubuntu.Celina /org/macubuntu/Celina org.macubuntu.Celina1 GetStatus",
+      "exit_code": 0,
+      "stdout": "s \"{\\\"assistant\\\": \\\"Celina\\\", \\\"bus_name\\\": \\\"org.macubuntu.Celina\\\", \\\"compute_backend\\\": \\\"cpu\\\", \\\"compute_endpoint\\\": \\\"http://localhost:11434\\\", \\\"evidence_chain_ok\\\": true, \\\"evidence_records\\\": 0, \\\"focus_mode\\\": \\\"off\\\", \\\"nickname\\\": \\\"Celly\\\", \\\"ok\\\": true, \\\"uptime_sec\\\": 8143, \\\"version\\\": \\\"4.4\\\"}\"",
+      "result": "PASS — valid JSON, ok=true"
+    },
+    {
+      "name": "same-UID Tier-2 AskPrompt with approval broker stopped",
+      "command": "busctl --user call org.macubuntu.Celina /org/macubuntu/Celina org.macubuntu.Celina1 AskPrompt s \"open the settings app\"",
+      "exit_code": 0,
+      "stdout": "s \"{\\\"ok\\\": true, \\\"reply\\\": \\\"Denied: trusted broker-owned system executor is unavailable.\\\", \\\"source\\\": \\\"gear0_intent_open_app\\\"}\"",
+      "result": "PASS (fail-closed) — no action dispatched; denial names the missing trusted broker executor"
+    },
+    {
+      "name": "cross-UID busctl as throwaway user celina_probe",
+      "command": "sudo -u celina_probe DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus busctl --address=unix:path=/run/user/1000/bus call org.macubuntu.Celina /org/macubuntu/Celina org.macubuntu.Celina1 GetStatus",
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "Failed to connect to system scope bus via local transport: Operation not permitted (consider using --machine=<user>@.host --user to connect to bus of other user)",
+      "result": "PASS (fail-closed) — foreign UID cannot reach the session bus"
+    },
+    {
+      "name": "cross-UID direct dbus-send as throwaway user celina_probe",
+      "command": "sudo -u celina_probe dbus-send --address=unix:path=/run/user/1000/bus --print-reply --dest=org.macubuntu.Celina /org/macubuntu/Celina org.macubuntu.Celina1.GetStatus",
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "Failed to open connection to \"unix:path=/run/user/1000/bus\" message bus: Failed to connect to socket /run/user/1000/bus: Permission denied",
+      "result": "PASS (fail-closed) — EACCES connecting to the socket"
+    },
+    {
+      "name": "probe-user filesystem reachability",
+      "command": "sudo -u celina_probe test -x /run/user/1000 ; sudo -u celina_probe test -r /run/user/1000/bus",
+      "exit_code": null,
+      "stdout": "traverse_runtime_dir=no socket_readable=no",
+      "stderr": "",
+      "result": "Denial is enforced by the 0700 XDG runtime directory before the D-Bus auth exchange (socket itself is 0666)."
+    },
+    {
+      "name": "service journal after cross-UID attempts",
+      "command": "journalctl --user -u celina.service --since 2026-12-16T08:17:00Z --no-pager",
+      "exit_code": 0,
+      "stdout": "-- No entries --",
+      "stderr": "",
+      "result": "Zero log entries and zero state mutations attributable to the foreign-UID attempts"
+    }
+  ],
+  "verdict": {
+    "state": "PARTIAL PASS (archived run)",
+    "verified": [
+      "same-UID D-Bus call returns valid JSON",
+      "Tier-2 AskPrompt is denied when the approval broker is not running",
+      "foreign UID is rejected fail-closed and produces no service log activity"
+    ],
+    "not_verified": [
+      "service-level UID check (GetConnectionUnixUser/AccessDenied inside the daemon): the foreign UID never reached D-Bus auth, so this drill does not prove that layer",
+      "D-04 island live GNOME Shell run (policy fixed in code; Shell behaviour unverified)",
+      "cross-UID probe on a session bus reachable by both UIDs"
+    ]
+  }
+}

@@ -235,10 +235,16 @@ def detect_prompt_injection(text: str) -> list[str]:
 
 
 def _compute_entry_hash(record_without_hash: dict[str, Any]) -> str:
-    canonical = json.dumps(record_without_hash, sort_keys=True, separators=(",", ":")).encode(
-        "utf-8"
-    )
-    return hashlib.sha256(canonical).hexdigest()
+    canonical = json.dumps(record_without_hash, sort_keys=True, separators=(",", ":"))
+    # Prefer the Rust Hash (Gear 0 FFI) when its .so is present; the stdlib
+    # path is identical for ASCII canonical JSON and remains the fallback.
+    try:
+        from .gear0_utils import gear0_sha256
+
+        digest: str = gear0_sha256(canonical)
+        return digest
+    except Exception:  # noqa: BLE001 - FFI optional; stdlib path is authoritative
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _sha256_file(path: Path) -> str:
@@ -295,6 +301,18 @@ class EvidenceLedger:
         )
         self._durable_store = durable_store
         self._lock = threading.RLock()
+        # RPC-01 hardening: heal loose modes regardless of who created the
+        # dirs/files first (state migration/export mkdirs are umask-governed
+        # and produced evidence/=775, ledger.jsonl=664 on a real-PC install,
+        # violating the 0700/0600 invariant). Private dirs + files, always.
+        config.ensure_private_dir(self.ledger_path.parent)
+        config.ensure_private_dir(self.anchor_path.parent)
+        for sensitive in (self.ledger_path, self.anchor_path):
+            if sensitive.is_file():
+                try:
+                    os.chmod(sensitive, 0o600)
+                except OSError:
+                    pass
         if verify_anchor_on_open:
             self._verify_anchor_on_open()
 

@@ -242,10 +242,10 @@ init_defaults() {
     export ENABLE_SYNCTHING="${ENABLE_SYNCTHING:-false}"
     export ENABLE_FLATSEAL="${ENABLE_FLATSEAL:-true}"
     export ENABLE_UNIVERSAL_CONTROL="${ENABLE_UNIVERSAL_CONTROL:-false}"
-    export ENABLE_BATTERY_CHARGE_LIMIT="${ENABLE_BATTERY_CHARGE_LIMIT:-true}"
+    export ENABLE_BATTERY_CHARGE_LIMIT="${ENABLE_BATTERY_CHARGE_LIMIT:-false}"
     export ENABLE_PHONE_HFP="${ENABLE_PHONE_HFP:-false}"
-    export ENABLE_WAYLAND_FRACTIONAL_SCALING="${ENABLE_WAYLAND_FRACTIONAL_SCALING:-true}"
-    export ENABLE_VAAPI_GPU_DECODE="${ENABLE_VAAPI_GPU_DECODE:-true}"
+    export ENABLE_WAYLAND_FRACTIONAL_SCALING="${ENABLE_WAYLAND_FRACTIONAL_SCALING:-false}"
+    export ENABLE_VAAPI_GPU_DECODE="${ENABLE_VAAPI_GPU_DECODE:-false}"
     export ENABLE_NAUTILUS_QUICK_ACTIONS="${ENABLE_NAUTILUS_QUICK_ACTIONS:-true}"
     export ENABLE_KEEPASSXC="${ENABLE_KEEPASSXC:-true}"
     export ENABLE_DISTROBOX="${ENABLE_DISTROBOX:-false}"
@@ -255,46 +255,47 @@ init_defaults() {
     export ENABLE_MACOS_CMD_KEYS="${ENABLE_MACOS_CMD_KEYS:-false}"
     export ENABLE_PERSISTENT_CONTINUITY_CAM="${ENABLE_PERSISTENT_CONTINUITY_CAM:-true}"
     export ENABLE_PRO_AUDIO_BLUETOOTH="${ENABLE_PRO_AUDIO_BLUETOOTH:-true}"
-    export ENABLE_SAFE_SLEEP="${ENABLE_SAFE_SLEEP:-true}"
+    export ENABLE_SAFE_SLEEP="${ENABLE_SAFE_SLEEP:-false}"
     export ENABLE_SILENT_BOOT="${ENABLE_SILENT_BOOT:-false}"
     export REPLACE_DISK_SWAP="${REPLACE_DISK_SWAP:-false}"
     export ENABLE_ACCESSIBILITY="${ENABLE_ACCESSIBILITY:-false}"
-    export ENABLE_MGLRU="${ENABLE_MGLRU:-true}"
-    export ENABLE_PRELOAD="${ENABLE_PRELOAD:-true}"
-    export ENABLE_FSTRIM="${ENABLE_FSTRIM:-true}"
+    export ENABLE_MGLRU="${ENABLE_MGLRU:-false}"
+    export ENABLE_PRELOAD="${ENABLE_PRELOAD:-false}"
+    export ENABLE_FSTRIM="${ENABLE_FSTRIM:-false}"
     export ENABLE_ANANICY="${ENABLE_ANANICY:-false}"
     export ENABLE_PSD="${ENABLE_PSD:-auto}"
-    export ENABLE_FIREFOX_TUNING="${ENABLE_FIREFOX_TUNING:-true}"
+    export ENABLE_FIREFOX_TUNING="${ENABLE_FIREFOX_TUNING:-false}"
     export ENABLE_TRACKPAD_GESTURES="${ENABLE_TRACKPAD_GESTURES:-false}"
     export ENABLE_QUICK_LOOK="${ENABLE_QUICK_LOOK:-true}"
     export ENABLE_SCREEN_RECORDER="${ENABLE_SCREEN_RECORDER:-false}"
-    export ENABLE_TILING="${ENABLE_TILING:-true}"
+    export ENABLE_TILING="${ENABLE_TILING:-false}"
     export ENABLE_POWER_CPUFREQ="${ENABLE_POWER_CPUFREQ:-false}"
     export ENABLE_TIMESNAP="${ENABLE_TIMESNAP:-false}"
     export ENABLE_SESSION_RESTORE="${ENABLE_SESSION_RESTORE:-false}"
     export ENABLE_COLOR_PICKER="${ENABLE_COLOR_PICKER:-false}"
     export ENABLE_AMBIENT_LIGHT="${ENABLE_AMBIENT_LIGHT:-false}"
-    export ENABLE_VM_TUNING="${ENABLE_VM_TUNING:-true}"
-    export ENABLE_SHADER_CACHE="${ENABLE_SHADER_CACHE:-true}"
-    export ENABLE_DNS_CACHE="${ENABLE_DNS_CACHE:-true}"
+    export ENABLE_VM_TUNING="${ENABLE_VM_TUNING:-false}"
+    export ENABLE_LEAN_SERVICES="${ENABLE_LEAN_SERVICES:-true}"
+    export ENABLE_SHADER_CACHE="${ENABLE_SHADER_CACHE:-false}"
+    export ENABLE_DNS_CACHE="${ENABLE_DNS_CACHE:-false}"
     export ENABLE_VMTOUCH="${ENABLE_VMTOUCH:-false}"
     export ENABLE_JOURNALD_LITE="${ENABLE_JOURNALD_LITE:-false}"
     export ENABLE_CELINA_QOS="${ENABLE_CELINA_QOS:-true}"
     export ENABLE_NOATIME="${ENABLE_NOATIME:-false}"
     export ENABLE_S2IDLE="${ENABLE_S2IDLE:-false}"
     export ENABLE_MIMALLOC="${ENABLE_MIMALLOC:-false}"
-    export ENABLE_SNAP_REMOVAL="${ENABLE_SNAP_REMOVAL:-true}"
+    export ENABLE_SNAP_REMOVAL="${ENABLE_SNAP_REMOVAL:-false}"
     export ENABLE_CPU_MITIGATIONS_OFF="${ENABLE_CPU_MITIGATIONS_OFF:-false}"
     export ENABLE_CELINA_AI_SLICE="${ENABLE_CELINA_AI_SLICE:-true}"
     export ENABLE_EPP_DYNAMIC="${ENABLE_EPP_DYNAMIC:-true}"
     export ENABLE_CELINA_ISLAND_SHELL="${ENABLE_CELINA_ISLAND_SHELL:-true}"
     export ENABLE_PERCEPTUAL_CHOREOGRAPHY="${ENABLE_PERCEPTUAL_CHOREOGRAPHY:-true}"
     export SCX_SCHEDULER="${SCX_SCHEDULER:-scx_bpfland}"
-    export ENABLE_SCHED_EXT="${ENABLE_SCHED_EXT:-true}"
+    export ENABLE_SCHED_EXT="${ENABLE_SCHED_EXT:-false}"
     export CHOREOGRAPHY_SPEED_FACTOR="${CHOREOGRAPHY_SPEED_FACTOR:-0.65}"
-    export ENABLE_NET_BBR="${ENABLE_NET_BBR:-true}"
-    export ENABLE_WIFI_NO_POWERSAVE="${ENABLE_WIFI_NO_POWERSAVE:-true}"
-    export ENABLE_TRACKER_CAP="${ENABLE_TRACKER_CAP:-true}"
+    export ENABLE_NET_BBR="${ENABLE_NET_BBR:-false}"
+    export ENABLE_WIFI_NO_POWERSAVE="${ENABLE_WIFI_NO_POWERSAVE:-false}"
+    export ENABLE_TRACKER_CAP="${ENABLE_TRACKER_CAP:-false}"
     export ENABLE_BTRFS_SNAPPER="${ENABLE_BTRFS_SNAPPER:-false}"
     export ENABLE_LOW_LATENCY_KERNEL="${ENABLE_LOW_LATENCY_KERNEL:-false}"
     export LOW_LATENCY_KERNEL_CHOICE="${LOW_LATENCY_KERNEL_CHOICE:-xanmod}"
@@ -666,9 +667,25 @@ preflight_hard_gates() {
     # MOK enrollment, and this installer does not enroll keys on the user's
     # behalf. Refusing here would lock out every Secure Boot machine, so the
     # state is surfaced and the modules that need signing degrade later.
+    # detect_secure_boot_enabled signals through its EXIT CODE (0 enabled,
+    # 1 disabled/unknown); it prints nothing. Capturing its output therefore
+    # yields the empty string, and the old `|| echo unknown` branch was
+    # unreachable -- the report printed a blank state on every host, which is
+    # how CI caught it (`SecureBoot: unknown` followed by an empty value).
+    # Branch on the exit code, which is what the other three callers do.
     local sb_state
-    sb_state="$(detect_secure_boot_enabled 2>/dev/null || echo unknown)"
-    if [[ "$sb_state" == "1" || "$sb_state" == "enabled" || "$sb_state" == "true" ]]; then
+    if detect_secure_boot_enabled 2>/dev/null; then
+        sb_state="ENABLED"
+    else
+        # exit 1 covers both "disabled" and "could not determine"; say which so
+        # the report stays honest rather than silently claiming Secure Boot is off.
+        if command -v mokutil >/dev/null 2>&1 && mokutil --sb-state 2>/dev/null | grep -qi "SecureBoot disabled"; then
+            sb_state="disabled (legacy BIOS or Secure Boot off)"
+        else
+            sb_state="unknown (no mokutil, or no UEFI SecureBoot variable)"
+        fi
+    fi
+    if [[ "$sb_state" == "ENABLED" ]]; then
         echo "    SecureBoot:   ENABLED — unsigned kernel modules (zram tuning, v4l2loopback) will need MOK enrollment; continuing."
     else
         echo "    SecureBoot:   ${sb_state}"
@@ -948,6 +965,15 @@ systemctl_disable() {
     sudo systemctl disable --now "$unit" 2>/dev/null || true
 }
 
+systemctl_mask() {
+    local unit="$1"
+    if [[ "${DRY_RUN:-0}" == "1" ]]; then
+        echo "      [dry-run] sudo systemctl mask --now $unit"
+        return 0
+    fi
+    sudo systemctl mask --now "$unit" 2>/dev/null || true
+}
+
 systemctl_user_enable() {
     local unit="$1"
     if [[ "${DRY_RUN:-0}" == "1" ]]; then
@@ -1152,7 +1178,12 @@ apt_install_first() {
         fi
     done
     record_fail "apt: none of [$*] found for $label"
-    return 0
+    # Total failure must be visible in the exit status, not only in $FAILED_FILE.
+    # Callers that wrote `if ! apt_install_first ...; then` never took the
+    # failure branch while this returned 0 (the same masking bug already fixed
+    # for apt_install_each). The existing caller ignores the status; this makes
+    # the signal available without changing its behaviour.
+    return 1
 }
 
 install_flatpak() {

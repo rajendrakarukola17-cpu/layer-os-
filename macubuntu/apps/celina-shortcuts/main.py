@@ -27,7 +27,6 @@ import re
 import sys
 import tempfile
 import threading
-import uuid
 from pathlib import Path
 from typing import Any
 
@@ -525,7 +524,10 @@ class CelinaShortcutsWindow(Adw.ApplicationWindow if GTK_AVAILABLE else object):
         paned.set_wide_handle(True)
         paned.set_position(300)
         main_box.append(paned)
-        paned.set_expand(True)
+        # Gtk.Widget has no set_expand(); the paned must expand on both axes
+        # to fill the window (set_expand() raised AttributeError at startup).
+        paned.set_hexpand(True)
+        paned.set_vexpand(True)
 
         sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         sidebar.add_css_class("sidebar")
@@ -549,9 +551,10 @@ class CelinaShortcutsWindow(Adw.ApplicationWindow if GTK_AVAILABLE else object):
         self.gallery_btn = Gtk.ToggleButton(label="Gallery")
         self.gallery_btn.set_active(True)
         self.auto_btn = Gtk.ToggleButton(label="Automations")
-        # Linked toggle group: Gallery vs Automations
-        group = self.gallery_btn.get_group()
-        self.auto_btn.set_group(group)
+        # Linked toggle group: Gallery vs Automations.
+        # GTK4 has no ToggleButton.get_group() (the property is construct-only);
+        # make the Gallery button the leader and group Automations under it.
+        self.auto_btn.set_group(self.gallery_btn)
         toggle_box.append(self.gallery_btn)
         toggle_box.append(self.auto_btn)
         sidebar.append(toggle_box)
@@ -851,7 +854,7 @@ class CelinaShortcutsWindow(Adw.ApplicationWindow if GTK_AVAILABLE else object):
             self._toast("Please give the shortcut a name.", level="warning")
             return
         try:
-            path = self.doc.save()
+            self.doc.save()
             self._refresh_sidebar()
             self._toast("Saved " + self.doc.spec["name"])
         except Exception as exc:

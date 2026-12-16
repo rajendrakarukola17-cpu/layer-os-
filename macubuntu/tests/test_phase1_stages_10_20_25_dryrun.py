@@ -144,6 +144,7 @@ def test_stage20_dry_run_hidpi_opted_in(stage_env):
 def test_stage25_dry_run_defaults_easyeffects_on(stage_env):
     home, stub_log, env = stage_env
     env["ENABLE_EASYEFFECTS"] = "true"
+    env["ENABLE_WAYLAND_FRACTIONAL_SCALING"] = "true"  # off by default (Ubuntu Settings-native)
     before = _snapshot_tree(home)
     result = _run("25-desktop-dock.sh", env)
     assert result.returncode == 0, result.stdout + result.stderr

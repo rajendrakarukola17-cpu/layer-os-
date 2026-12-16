@@ -35,6 +35,10 @@ availability, and NOT VERIFIED are recorded separately.
 | Tier B Apple protocol research | EXPERIMENTAL (research) | `macubuntu/tools/experimental-deep-stack.sh` (self-labeled opt-in) | **Opt-in only; must stay out of normal install** | Isolation **machine-checked** 2026-12-09: no reference from installers/stages/registry/units/launcher, packaging deletes it, CI references are `--dry-run` only, script self-guards pinned | `test_phase1_tierb_isolation.py` (6 tests) + existing dry-run suite | Keep isolated, no Apple capability claims; never wire into install paths |
 | n8n MCP unit | OPTIONAL / EXPERIMENTAL | `system/systemd/celina-mcp-n8n.service` (default-off per earlier review) | Off (to re-verify on candidate) | Uses unversioned `npx -y n8n` — supply-chain risk flagged | Source trace (earlier review) | Pin/version the command or keep disabled; independent review |
 | Models (all shipped/enabled artifacts) | CORE dependency / BLOCKED | `models/pins.proposed.json` (32 BLOCKED, null SHA-256, unverified licenses); `populate_models.sh` | Nothing may be downloaded/enabled from the proposed manifest | Fail-closed expectation; presence of a file ≠ verified healthy model | Manifest inspection only | Trusted source + digest + license per artifact (G07), then real load/inference evidence |
+| External Web Comms (`web_comms.enabled`) | STABLE / off-by-default | `config.py` `WEB_COMMS_CFG` (`enabled: False`, `allowed_hosts: []`); env override `CELINA_WEB_COMMS_ENABLED`; tools in `celina-capabilities.json` (fetch_url_text, fetch_webpage, get_weather, get_news_headlines, get_current_time_zone, web_search, compose_message); `net_policy.py` HTTPS-only, SSRF/metadata/private-IP blocking | **Off** (`enabled: False`, `allowed_hosts: []`) | Fixture-tested: disabled blocks HTTP even if online; enabled+offline raises OfflineError; non-web_comms tools never blocked | 10 test files passed (test_offline_guard, test_pass2b_hardening, test_mcp_redteam_hardening, test_mcp_perception_actuation, mcp loader/registry/dbus/task_graph/media) | G4 live HTTPS egress test + allowed_hosts population review before any default change |
+| MCP Servers (`mcp-servers.json`) | STABLE / off-by-default | `features/celina/config/mcp-servers.json` (20 servers, all `enabled: false`, SHA-256 integrity pins, bwrap/docker sandboxes); `mcp_loader.py` policy validation | **Off** (all 20 servers `enabled: false`) | Fixture-tested: validate_server_policy enforces web_comms gating for n8n; loopback-only sandboxes; SHA-256 integrity checks | 10 test files passed (mcp_loader, mcp_registry_provenance, mcp_dbus_scx_validation, mcp_task_graph, mcp_media_ondemand, mcp_media_validation, mcp_redteam_hardening, mcp_perception_actuation) | Real server binary + sandbox escape test before any default change; n8n requires web_comms=true + net allowlist |
+| Tier-2 Actuation (file writes, shell/sandbox, messaging, webhooks, GUI clicks) | STABLE / off-by-default (fail-closed) | `approval.py` (`_trusted_issuer_available()` → False); `approval_broker_daemon.py` (default-off, no `[Install]` section, `--expected-uid` required, socket mode 0600); `router.py` tier2 map; `celina-capabilities.json` tier2 tools | **Off** (no trusted issuer, no broker client wired, zero registered actions) | Fixture-tested 37/37: broker down = denied not error; fail-closed when issuer unavailable; legacy in-process seams opt-in test-only | 14 test files passed (gate47 approval/broker, broker mandatory tier2, socket activation, unit install) | Trusted issuer integration + broker client wiring + G4 socket activation E2E (G4-7) before any default change |
+| Autonomy / Proactive Daemon / Main Brain Escalation | STABLE / off-by-default (observe_only) | `config.py` `AUTONOMY_CFG` (`observe_only: True`); env `CELINA_ESCALATION=none`; `CELINA_EMBODIED` unset; `main_brain.py`, `dispatch.py`, `meta_orchestrator.py` | **Off** (observe_only=True, escalation=none) | Fixture-tested: lifecycle guarantees, fail-closed on worker crash, checkpoint recovery | 10 test files passed (autonomy engine/lifecycle/MCP fail-closed/sandbox, gate47 autonomy dispatch/world gate) | Round 2 P1s from `PHASE1_RUNTIME_COORDINATION_BACKLOG.md` + G4 hardware verification before any default change |
 
 ## Installer stages (Tier A baseline) — v2 audit (2026-12-09)
 
@@ -58,9 +62,9 @@ NOT VERIFIED (no clean-install evidence on a candidate).
 | `20-appearance.sh` | macOS appearance (theme/fonts/blur) | `DISABLE_PER_FRAME_BLUR`, `ENABLE_HIDPI_FONTS`, `ENABLE_SAFARI_FIREFOX`, … | Continue-on-error default. **Dry-run verified**: pinned-repo clones, theme installs, island copy, HiDPI branch all echo-only with zero stubs firing and HOME unchanged (incl. opt-in HiDPI run) |
 | `25-desktop-dock.sh` | Desktop extensions, floating dock | `ENABLE_CLIPBOARD_HISTORY`, `ENABLE_DYNAMIC_ISLAND_EXT`, `ENABLE_DESKTOP_ICONS`, … | Continue-on-error default. **Dry-run verified**: extension installs, all `gset` settings, shortcuts, EasyEffects branch echo-only, zero stubs fire, HOME unchanged. Includes a fix: fractional-scaling branch previously ran a real `gsettings get` under dry-run via command substitution — now echo-only |
 | `30-input-typography.sh` | Input physics & typography | `ENABLE_EXPERIMENTAL_UINPUT` (experimental gate), `ENABLE_WAYLAND_TEXT_INJECTION` | Continue-on-error default. **Dry-run verified** (`test_phase1_stages_30_33_35_dryrun.py`): gsettings/fonts echo-only; HiDPI merge and uinput/ydotool deploys echo-only when opted in; both gates refuse by default |
-| `32-low-latency-kernel.sh` | Low-latency kernel (XanMod/Liquorix) | `ENABLE_LOW_LATENCY_KERNEL` (default **false**, choice `xanmod`), `ENABLE_SCHED_EXT` (default **true**) | Continue-on-error default; kernel/bootloader-class change takes effect only after reboot (stage records a manual reboot step). **Fixture-verified** (`test_phase1_stage32_kernel_dryrun.py`): default posture skips kernel + warns-only on missing sched_ext sysfs; opted-in xanmod dry-run echoes keyring/apt/kernel + scx config writes with zero stubs firing; **liquorix fails closed without dry-run** (no pinned key SHA-256 — exit 1 before any download) and warns-blocked under dry-run; unknown choice exits 1. Secure Boot MOK re-enrollment warning traced. Real kernel install/reboot/VM evidence still NOT VERIFIED — never exercised here |
+| `32-low-latency-kernel.sh` | Low-latency kernel (XanMod/Liquorix) | `ENABLE_LOW_LATENCY_KERNEL` (default **false**, choice `xanmod`), `ENABLE_SCHED_EXT` (default **false** — Ubuntu ships its own scheduler) | Continue-on-error default; kernel/bootloader-class change takes effect only after reboot (stage records a manual reboot step). **Fixture-verified** (`test_phase1_stage32_kernel_dryrun.py`): default posture skips kernel + warns-only on missing sched_ext sysfs; opted-in xanmod dry-run echoes keyring/apt/kernel + scx config writes with zero stubs firing; **liquorix fails closed without dry-run** (no pinned key SHA-256 — exit 1 before any download) and warns-blocked under dry-run; unknown choice exits 1. Secure Boot MOK re-enrollment warning traced. Real kernel install/reboot/VM evidence still NOT VERIFIED — never exercised here |
 | `33-preload.sh` | Predictive app preloading | `ENABLE_PRELOAD`, `SKIP_PRELOAD` (incl. known NVMe-transport skip) | Continue-on-error default. **Dry-run verified**: SATA-probe fixture echoes apt+systemctl enable plan with zero stubs firing; opt-out without dry-run skips cleanly. NVMe skip branch is host-probe dependent (probes are read-only) |
-| `34-snap-removal.sh` | Replace snaps with native packages | `ENABLE_SNAP_REMOVAL` (default **true**) | Continue-on-error default; destructive-class stage. **Dry-run verified**: fixture dry-run under default-on toggle fires no mutating stub, HOME byte-identical; opt-out without dry-run also fires no dangerous stub (`test_phase1_destructive_stages_dryrun.py`) |
+| `34-snap-removal.sh` | Replace snaps with native packages | `ENABLE_SNAP_REMOVAL` (default **false** — snapd is Ubuntu's native package format) | Continue-on-error default; destructive-class stage. **Dry-run verified**: fixture dry-run with toggle explicitly opted in fires no mutating stub, HOME byte-identical; opt-out without dry-run also fires no dangerous stub (`test_phase1_destructive_stages_dryrun.py`) |
 | `35-memory-zram.sh` | ZRAM swap & VM sysctl tuning | Many (zram, MGLRU, sched-ext, BBR, noatime, fstrim, …) | Continue-on-error default. **Dry-run verified**: zram config, profile sizing, udev rules, authoritative sysctl copy, VM-tuning render, QoS/slice writes, fstrim/systemd-oomd enables, user drop-ins all echo-only with zero stubs firing and HOME unchanged. Noatime/S2IDLE remain default-off (untested real effects, VM-only) |
 | `40-continuity-audio.sh` | Continuity & audio hub | `ENABLE_AIRPLAY_VIDEO`/`ENABLE_ANDROID_MIRROR` (default-off per registry), syncthing, universal-control, … | Continue-on-error default. **Dry-run verified** (`test_phase1_stages_40_45_46_dryrun.py`): flatpak/apt installs, autostart, shairport/GSConnect, remote-desktop package set, v4l2loopback copies, mDNS/WirePlumber, UFW LAN rules all echo-only (defaults + all-continuity-toggles-on); zero stubs fire, HOME unchanged. openssl cert-gen/modprobe/ufw-apply paths proven unreachable under dry-run |
 | `45-apps-backups-search.sh` | Launcher/Finder tools, backups | `ENABLE_BTRFS_SNAPPER`, `ENABLE_KEEPASSXC`, `ENABLE_DISTROBOX`, … | Continue-on-error default. **Dry-run verified**: launcher/quicklook/backup flatpaks+debs, KeePassXC, Nautilus actions, UNO autostart write, timeshift check, pinned remap clone, search-backend branches all echo-only; Snapper on non-btrfs root is warn-only inactive; zero stubs fire, HOME unchanged |
@@ -100,7 +104,7 @@ ENABLE_AIRPLAY_VIDEO=false
 ENABLE_AMBIENT_LIGHT=false
 ENABLE_ANANICY=false
 ENABLE_ANDROID_MIRROR=false
-ENABLE_BATTERY_CHARGE_LIMIT=true
+ENABLE_BATTERY_CHARGE_LIMIT=false
 ENABLE_BIOMETRICS=false
 ENABLE_BITEMPORAL_KG=false
 ENABLE_BLAST_RADIUS=false
@@ -115,63 +119,64 @@ ENABLE_COLOR_PICKER=false
 ENABLE_CPU_MITIGATIONS_OFF=false
 ENABLE_DESKTOP_ICONS=true
 ENABLE_DISTROBOX=false
-ENABLE_DNS_CACHE=true
+ENABLE_DNS_CACHE=false
 ENABLE_DNS_FILTER=false
 ENABLE_DYNAMIC_APPEARANCE=false
 ENABLE_DYNAMIC_ISLAND_EXT=false
 ENABLE_EASYEFFECTS=false
 ENABLE_EPP_DYNAMIC=true
 ENABLE_EXPERIMENTAL_UINPUT=false
-ENABLE_FIREFOX_TUNING=true
+ENABLE_FIREFOX_TUNING=false
 ENABLE_FLATSEAL=true
-ENABLE_FSTRIM=true
+ENABLE_FSTRIM=false
 ENABLE_HIDPI_FONTS=false
 ENABLE_JOURNALD_LITE=false
 ENABLE_KEEPASSXC=true
+ENABLE_LEAN_SERVICES=true
 ENABLE_LOW_LATENCY_KERNEL=false
 ENABLE_MACOS_CMD_KEYS=false
 ENABLE_MCP_GUARD=false
-ENABLE_MGLRU=true
+ENABLE_MGLRU=false
 ENABLE_MICRO_AFFECT=false
 ENABLE_MIMALLOC=false
 ENABLE_NATIVE_WAYLAND_BLUR=false
 ENABLE_NAUTILUS_QUICK_ACTIONS=true
-ENABLE_NET_BBR=true
+ENABLE_NET_BBR=false
 ENABLE_NOATIME=false
 ENABLE_PARENTAL_CONTROLS=false
 ENABLE_PERCEPTUAL_CHOREOGRAPHY=true
 ENABLE_PERSISTENT_CONTINUITY_CAM=true
 ENABLE_PHONE_HFP=false
 ENABLE_POWER_CPUFREQ=false
-ENABLE_PRELOAD=true
+ENABLE_PRELOAD=false
 ENABLE_PRO_AUDIO_BLUETOOTH=true
 ENABLE_PSD=auto
 ENABLE_QUICK_LOOK=true
 ENABLE_S0IX_SLEEP=false
 ENABLE_S2IDLE=false
 ENABLE_SAFARI_FIREFOX=true
-ENABLE_SAFE_SLEEP=true
-ENABLE_SCHED_EXT=true
+ENABLE_SAFE_SLEEP=false
+ENABLE_SCHED_EXT=false
 ENABLE_SCREEN_RECORDER=false
 ENABLE_SELF_HEAL=false
 ENABLE_SESSION_RESTORE=false
-ENABLE_SHADER_CACHE=true
+ENABLE_SHADER_CACHE=false
 ENABLE_SILENT_BOOT=false
-ENABLE_SNAP_REMOVAL=true
+ENABLE_SNAP_REMOVAL=false
 ENABLE_SYNCTHING=false
-ENABLE_TILING=true
+ENABLE_TILING=false
 ENABLE_TIMESNAP=false
-ENABLE_TRACKER_CAP=true
+ENABLE_TRACKER_CAP=false
 ENABLE_TRACKPAD_GESTURES=false
 ENABLE_UNIVERSAL_CONTROL=false
-ENABLE_VAAPI_GPU_DECODE=true
+ENABLE_VAAPI_GPU_DECODE=false
 ENABLE_VAULT_AUDIT=false
 ENABLE_VMTOUCH=false
-ENABLE_VM_TUNING=true
+ENABLE_VM_TUNING=false
 ENABLE_VOICE_PIPELINE_UPGRADE=false
-ENABLE_WAYLAND_FRACTIONAL_SCALING=true
+ENABLE_WAYLAND_FRACTIONAL_SCALING=false
 ENABLE_WAYLAND_TEXT_INJECTION=false
-ENABLE_WIFI_NO_POWERSAVE=true
+ENABLE_WIFI_NO_POWERSAVE=false
 PROFILE=default-8gb
 CONTINUE_ON_ERROR=true
 DRY_RUN=0

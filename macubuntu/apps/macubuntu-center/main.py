@@ -463,6 +463,11 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
             ),
         }
         for pid, (title, sub) in scaffolds.items():
+            if self.stack.get_child_by_name(pid) is not None:
+                # A real page was already added for this id above; the
+                # scaffold is a placeholder and must not replace it (GTK
+                # warns "duplicate child name in GtkStack" otherwise).
+                continue
             card = Adw.PreferencesGroup(
                 title="Controls",
                 description=(
@@ -669,10 +674,10 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         box.append(dock_grp)
 
         # Audio/NPU note
-        audio_grp = Adw.PreferencesGroup(title="Audio & NPU")
+        audio_grp = Adw.PreferencesGroup(title="Audio &amp; NPU")
         audio_grp.set_description(
             "PipeWire AEC mic input and NPU audio offloading. "
-            "Configured on the Voice & Live Playground screen."
+            "Configured on the Voice &amp; Live Playground screen."
         )
         audio_row = Adw.ActionRow(
             title="Audio Backend",
@@ -774,8 +779,8 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         batt_pill.add_css_class("pill")
         batt_pill.add_css_class("pill-blue")
         batt_row.add_suffix(batt_pill)
-        power_grp.add(batt_row)
-        box.append(power_grp)
+        batt_grp.add(batt_row)
+        box.append(batt_grp)
 
         return self._wrap_page(
             "Continuity & Power",
@@ -1314,7 +1319,7 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         # Quick Actions
         actions = Adw.PreferencesGroup(title="Quick Actions")
         verify_row = Adw.ActionRow(
-            title="Run Stage 99 Integrity & Parity Gate",
+            title="Run Stage 99 Integrity &amp; Parity Gate",
             subtitle=(
                 "Validates hardware.json, cgroup caps, WAL DB, sockets, "
                 "and SHA-256 manifest."
@@ -1328,7 +1333,7 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
 
         exp = Adw.ExpanderRow(
             title="Inspect Technical Architecture",
-            subtitle="Live paths & contracts (Progressive Disclosure)",
+            subtitle="Live paths &amp; contracts (Progressive Disclosure)",
         )
         exp.add_row(
             Adw.ActionRow(
@@ -1535,7 +1540,7 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
 
         cap_grp = Adw.PreferencesGroup(
-            title="System & Hardware Access",
+            title="System &amp; Hardware Access",
             description=(
                 "Controls Landlock, D-Bus, and Wayland portal permissions "
                 "for Celina."
@@ -1545,7 +1550,7 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         labels = [
             (
                 "visual_intelligence",
-                "Screen Capture & Visual Intelligence",
+                "Screen Capture &amp; Visual Intelligence",
                 "Allows Super+Shift+V xdg-desktop-portal capture to tmpfs.",
             ),
             (
@@ -1555,7 +1560,7 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
             ),
             (
                 "gui_accessibility",
-                "Accessibility & GUI Automation",
+                "Accessibility &amp; GUI Automation",
                 "Allows AT-SPI2 inspection and controlled Computer Use.",
             ),
             (
@@ -1581,7 +1586,7 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         box.append(cap_grp)
 
         folder_grp = Adw.PreferencesGroup(
-            title="Allowed Workspaces & Protected Vault Paths"
+            title="Allowed Workspaces &amp; Protected Vault Paths"
         )
         for f in self.policy["folders"]:
             folder_grp.add(
@@ -1754,7 +1759,7 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         box.append(tz_grp)
 
         # Locale & keyboard
-        loc_grp = Adw.PreferencesGroup(title="Locale & Keyboard")
+        loc_grp = Adw.PreferencesGroup(title="Locale &amp; Keyboard")
         loc_grp.set_description("Set system language, region, and keyboard layout.")
 
         locales = ["en_US.UTF-8", "en_GB.UTF-8", "fr_FR.UTF-8", "de_DE.UTF-8", "ja_JP.UTF-8"]
@@ -1974,7 +1979,7 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         box.append(api_grp)
 
         # Access & Permissions
-        acc_grp = Adw.PreferencesGroup(title="Access & Permissions")
+        acc_grp = Adw.PreferencesGroup(title="Access &amp; Permissions")
         acc_grp.set_description("System access policies for Celina services.")
 
         self._install_acc_landlock_row = Adw.SwitchRow(
@@ -2282,7 +2287,7 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         steps_grp = Adw.PreferencesGroup(title="Installation Steps")
         self._install_step_rows: dict[str, Adw.ActionRow] = {}
         step_defs = [
-            ("download", "Download Packages & Stages"),
+            ("download", "Download Packages &amp; Stages"),
             ("verify", "Verify Signatures"),
             ("install_base", "Install Base System"),
             ("install_stages", "Run macubuntu Stages"),
@@ -2527,7 +2532,6 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
 
         self._install_wipe_confirm_row = Adw.EntryRow(
             title="Confirmation",
-            subtitle="Type 'WIPE' to confirm you understand this action is destructive.",
         )
         self._install_wipe_confirm_row.connect("notify::text", self._on_install_wipe_confirm_changed)
         conf_grp.add(self._install_wipe_confirm_row)

@@ -7,7 +7,7 @@
 
 ## Why this file exists
 
-`celina_pkg` is 300 modules. Nothing said which of them the
+`celina_pkg` is 301 modules. Nothing said which of them the
 daemon actually needs. Without that, an experimental subsystem can become a
 hard dependency of startup and no test notices.
 
@@ -15,9 +15,9 @@ hard dependency of startup and no test notices.
 
 | Class | Count | Meaning |
 | --- | --- | --- |
-| core | 43 | reachable from a daemon entry point without
+| core | 47 | reachable from a daemon entry point without
  passing through an experimental module |
-| optional | 139 | only reachable from a feature entry point;
+| optional | 136 | only reachable from a feature entry point;
  safe to be absent |
 | experimental | 118 | default-off subsystem |
 
@@ -39,13 +39,17 @@ Ordered by inbound imports (how much of the package depends on them).
 | --- | --- |
 | `celina_pkg` | 109 |
 | `celina_pkg.sqlite_utils` | 15 |
+| `celina_pkg.approval_broker` | 10 |
 | `celina_pkg.approval` | 9 |
+| `celina_pkg.approval_transport` | 7 |
 | `celina_pkg.connectors.base` | 7 |
 | `celina_pkg.gear05` | 5 |
 | `celina_pkg.model_integrity` | 5 |
 | `celina_pkg.model_selector` | 4 |
 | `celina_pkg.resource_headroom` | 4 |
 | `celina_pkg.world_model` | 3 |
+| `celina_pkg.approval_audit` | 2 |
+| `celina_pkg.approval_broker_client` | 2 |
 | `celina_pkg.harness` | 2 |
 | `celina_pkg.l0_cache` | 2 |
 | `celina_pkg.llama_server` | 2 |
@@ -210,11 +214,9 @@ Ordered by inbound imports (how much of the package depends on them).
 
 <details><summary>expand</summary>
 
-- `celina_pkg.approval_broker` (inbound 9)
 - `celina_pkg.tools.metadata` (inbound 9)
 - `celina_pkg.tools.process` (inbound 9)
 - `celina_pkg.schema_migrations` (inbound 8)
-- `celina_pkg.approval_transport` (inbound 6)
 - `celina_pkg.runtime.tier_policy` (inbound 5)
 - `celina_pkg.security` (inbound 5)
 - `celina_pkg.tools.safety` (inbound 4)
@@ -222,7 +224,6 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.tools.apps` (inbound 3)
 - `celina_pkg.tools.clipboard` (inbound 3)
 - `celina_pkg.tools.media` (inbound 3)
-- `celina_pkg.approval_audit` (inbound 2)
 - `celina_pkg.landlock_policy` (inbound 2)
 - `celina_pkg.main_brain` (inbound 2)
 - `celina_pkg.shortcuts.engine` (inbound 2)

@@ -16,7 +16,7 @@ section "[60] Extras (tiling, screenshot, recorder, color picker)"
 # It is NOT installed here to avoid duplicate installs.
 
 # --- Ubuntu tiling-assistant dedup ---
-# ENABLE_TILING (default true) already handles tiling via stage 25
+# ENABLE_TILING (off by default — Ubuntu's tiling-assistant@ubuntu.com covers tiling)
 # (tiling-assistant@leleat-on-github). Stage 60 dedups against it so the
 # Ubuntu tiling-assistant package is never installed twice.
 if is_true "$ENABLE_TILING"; then

@@ -25,22 +25,22 @@ from pathlib import Path
 # filename -> (hf_repo, hf_path, pinned_sha256_or_None, approx_bytes)
 MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     "bekko-embedding-a8m.onnx": (
-        "code-kaito/Bekko-Embedding-v1-a8m",
-        "bekko-embedding-a8m.onnx",
-        None,
-        124 * 1024 * 1024,
+        "hotchpotch/bekko-embedding-v1-a8m",
+        "onnx/model.onnx",
+        "96d8cc6199e96357b21b2fb12f6d7ffd2d4abc7b182fe94b5468fbd6dc819af7",
+        130099079,
     ),
     "tinybert-l2-msmarco.int8.onnx": (
-        "cross-encoder/ms-marco-TinyBERT-L-2-v2",
-        "tinybert-l2-msmarco.int8.onnx",
-        None,
-        4_300_000,
+        "cross-encoder/ms-marco-TinyBERT-L2-v2",
+        "onnx/model_qint8_avx512.onnx",
+        "7497b40504d425ef6482693039690106dca4f1f8d88fb5c4aedd63e73ed6ef68",
+        4518071,
     ),
     "arch-router-1.5b-q3_k_m.gguf": (
-        "LemonadeTile/Arch-Router-1.5B-GGUF",
-        "arch-router-1.5b-q3_k_m.gguf",
+        "katanemo/Arch-Router-1.5B.gguf",
+        "Arch-Router-1.5B-Q3_K_M.gguf",
         None,
-        824 * 1024 * 1024,
+        824178112,
     ),
     "gliner2-edge-multi.int8.onnx": (
         "urchade/gliner2_multi-v1",
@@ -60,39 +60,39 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     # (see `pin_verified_hashes` below).
     "qwen3.5-0.8b-q5_k_m.gguf": (
         "unsloth/Qwen3.5-0.8B-GGUF",  # UNVERIFIED
-        "qwen3.5-0.8b-q5_k_m.gguf",  # UNVERIFIED
-        None,
-        650 * 1024 * 1024,
+        "Qwen3.5-0.8B-Q5_K_M.gguf",  # UNVERIFIED — confirmed case from HF tree
+        "c3ef5827b322c4be08a3a26ce424460d8b37daf593356c2cc1f4e40a7ab0581b",
+        590057728,
     ),
     "botpsy-0.8b-q4_k_m.gguf": (
-        "botpsy/BotPsy-0.8B-GGUF",  # UNVERIFIED
-        "botpsy-0.8b-q4_k_m.gguf",  # UNVERIFIED
-        None,
-        530 * 1024 * 1024,
+        "qvac/BotPsy-0.8B-GGUFs",  # UNVERIFIED
+        "botpsy-0.8b-q4_k_m-imat.gguf",  # UNVERIFIED — only Q4 variant published (imat)
+        "482db2dfdbc8ab7db3d3216fd8ef071d7381dd8547aff9933bc03312839d4d83",
+        529296960,
     ),
     "smollm2-135m-q4_k_m.gguf": (
         "bartowski/SmolLM2-135M-Instruct-GGUF",
         "SmolLM2-135M-Instruct-Q4_K_M.gguf",
-        None,
-        101 * 1024 * 1024,
+        "2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d",
+        105454432,
     ),
     "lfm2.5-1.2b-thinking-q4_k_m.gguf": (
         "LiquidAI/LFM2.5-1.2B-Thinking-GGUF",  # UNVERIFIED
         "LFM2.5-1.2B-Thinking-Q4_K_M.gguf",  # UNVERIFIED
         None,
-        1024 * 1024 * 1024,
+        730899072,
     ),
     "sensevoice-small-q8_0.gguf": (
-        "lovemefan/SenseVoice-gguf",  # UNVERIFIED
-        "sensevoice-small-q8_0.gguf",  # UNVERIFIED
-        None,
-        254 * 1024 * 1024,
+        "lovemefan/sense-voice-gguf",  # UNVERIFIED
+        "sense-voice-small-q8_0.gguf",  # UNVERIFIED
+        "f92beb119d07e42a96e3fbe6fbbb172910026f26b724c2b10fd75654c23d6912",
+        291985952,
     ),
     "svara-tts-v1.gguf": (
-        "svara/svara-tts-v1-gguf",  # UNVERIFIED
-        "svara-tts-v1.gguf",  # UNVERIFIED
-        None,
-        500 * 1024 * 1024,
+        "mradermacher/svara-tts-v1-GGUF",  # UNVERIFIED
+        "svara-tts-v1.Q4_K_M.gguf",  # UNVERIFIED
+        "1326a7ea31dc44ac85bcd3726405d715b72619496e23d5d031a1de6ff2a6a496",
+        2092568928,
     ),
     # === AGENT 4: MAIN BRAIN + SPECIALIST MODELS ===
     # Every repo/path below is derived from the upstream naming convention
@@ -103,17 +103,17 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     # Verify each on a networked host before trusting it.
     # UNVERIFIED URL
     "qwen3.5-9b-q4_k_m.gguf": (
-        "Qwen/Qwen3.5-9B-GGUF",
-        "qwen3.5-9b-q4_k_m.gguf",
-        None,  # TODO: pin SHA-256 after verifying on a networked host
-        5486000000,
+        "unsloth/Qwen3.5-9B-GGUF",
+        "Qwen3.5-9B-Q4_K_M.gguf",
+        "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+        5680522464,
     ),
     # UNVERIFIED URL
     "qwen3.5-9b-q6_k.gguf": (
-        "Qwen/Qwen3.5-9B-GGUF",
-        "qwen3.5-9b-q6_k.gguf",
-        None,  # TODO: pin SHA-256 after verifying on a networked host
-        7848000000,
+        "unsloth/Qwen3.5-9B-GGUF",
+        "Qwen3.5-9B-Q6_K.gguf",
+        "91898433cf5ce0a8f45516a4cc3e9343b6e01d052d01f684309098c66a326c59",
+        7458301152,
     ),
     # UNVERIFIED URL
     "qwen3.5-32b-q4_k_m.gguf": (
@@ -131,66 +131,66 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     ),
     # UNVERIFIED URL
     "phi-4-mini-3.8b-q4.gguf": (
-        "microsoft/Phi-4-mini-instruct-GGUF",
+        "unsloth/Phi-4-mini-instruct-GGUF",
         "Phi-4-mini-instruct-Q4_K_M.gguf",
-        None,  # TODO: pin SHA-256 after verifying on a networked host
-        2684000000,
+        "88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a",
+        2491874272,
     ),
     # UNVERIFIED URL
     "qwen2.5-coder-3b-q4.gguf": (
         "Qwen/Qwen2.5-Coder-3B-Instruct-GGUF",
         "qwen2.5-coder-3b-instruct-q4_k_m.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
-        1930000000,
+        2104932800,
     ),
     # UNVERIFIED URL
     "skywork-or1-math-7b-q4.gguf": (
-        "Skywork/Skywork-OR1-Math-7B-GGUF",
-        "skywork-or1-math-7b-q4_k_m.gguf",
+        "lmstudio-community/Skywork-OR1-Math-7B-GGUF",
+        "Skywork-OR1-Math-7B-Q4_K_M.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
-        5046000000,
+        4683073536,
     ),
     # UNVERIFIED URL
     "llama-3.2-3b-sql-instruct-q4.gguf": (
         "brittlewis12/Llama-3.2-3B-Instruct-GGUF",
-        "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+        "llama-3.2-3b-instruct.Q4_K_M.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
         2019000000,
     ),
     # UNVERIFIED URL
     "tablegpt2-7b-q4.gguf": (
-        "TableGPT/TableGPT2-7B-GGUF",
-        "tablegpt2-7b-q4_k_m.gguf",
-        None,  # TODO: pin SHA-256 after verifying on a networked host
-        4724000000,
+        "QuantFactory/TableGPT2-7B-GGUF",
+        "TableGPT2-7B.Q4_K_M.gguf",
+        "eb2056a0ae5b2a7c3764473a9d4bc341ed91fa9b63d7af1730b074738c7b5bb5",
+        4683073824,
     ),
     # UNVERIFIED URL
     "nuextract-1.5-q4.gguf": (
-        "numind/NuExtract-1.5-GGUF",
-        "nuextract-1.5-Q4_K_M.gguf",
-        None,  # TODO: pin SHA-256 after verifying on a networked host
-        2470000000,
+        "QuantFactory/NuExtract-GGUF",
+        "NuExtract.Q4_K_M.gguf",
+        "52849c343580511b08e69f05a42381a2d9346ba99081d1094b1eab5e1e3838f8",
+        2393231168,
     ),
     # UNVERIFIED URL
     "qwen3.5-2b-vision-q4.gguf": (
-        "Qwen/Qwen3.5-VL-2B-GGUF",
-        "qwen3.5-vl-2b-q4_k_m.gguf",
-        None,  # TODO: pin SHA-256 after verifying on a networked host
-        2040000000,
+        "unsloth/Qwen3.5-2B-GGUF",
+        "Qwen3.5-2B-Q4_K_M.gguf",
+        "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
+        1280835840,
     ),
     # UNVERIFIED URL
     "paddleocr-vl-0.9b-q4.gguf": (
-        "PaddlePaddle/PaddleOCR-VL-GGUF",
-        "paddleocr-vl-0.9b-q4_k_m.gguf",
-        None,  # TODO: pin SHA-256 after verifying on a networked host
-        1074000000,
+        "PaddlePaddle/PaddleOCR-VL-1.8-GGUF",
+        "PaddleOCR-VL-1.8-GGUF.gguf",
+        "01583c92c074f87c87b6b79f40097848fdc79c752eb312dd77dfed4af61414ac",
+        935768736,
     ),
     # UNVERIFIED URL
     "lfm2.5-vl-3b-q4.gguf": (
         "LiquidAI/LFM2.5-VL-3B-GGUF",
         "LFM2.5-VL-3B-Q4_K_M.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
-        2147000000,
+        1674455072,
     ),
     # UNVERIFIED URL
     "yolov11-nano.onnx": (
@@ -208,45 +208,45 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     ),
     # UNVERIFIED URL
     "hy-mt3-1.8b-q5_k_m.gguf": (
-        "Tencent-Hunyuan/HY-MT3-1.8B-GGUF",
-        "hy-mt3-1.8b-q5_k_m.gguf",
-        None,  # TODO: pin SHA-256 after verifying on a networked host
-        1503000000,
+        "tencent/Hy-MT3-1.8B-GGUF",
+        "Hy-MT3-1.8B-Q4_K_M.gguf",  # official repo publishes Q4_K_M/Q8_0 only (local name retains q5 label)
+        "bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942",
+        1348432160,
     ),
     # UNVERIFIED URL
     "granite-4.2-8b-q4.gguf": (
         "ibm-granite/granite-4.2-8b-GGUF",
-        "granite-4.2-8b-q4_k_m.gguf",
-        None,  # TODO: pin SHA-256 after verifying on a networked host
-        5369000000,
+        "granite-4.2-8b-Q4_K_M.gguf",
+        "16a9369d0805f80b7377d25d87f937a90c05dc04ad79173a52001e42c9aab311",
+        5347917952,
     ),
     # UNVERIFIED URL
     "readerlm-v2-1.5b-q5.gguf": (
-        "jinaai/ReaderLM-v2-GGUF",
-        "readerlm-v2-q5_k_m.gguf",
+        "mradermacher/ReaderLM-v2-GGUF",
+        "ReaderLM-v2.Q5_K_M.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
         1288000000,
     ),
     # UNVERIFIED URL
     "llama-guard-3-1b-q4.gguf": (
-        "meta-llama/Llama-Guard-3-1B-GGUF",
-        "Llama-Guard-3-1B-Q4_K_M.gguf",
+        "QuantFactory/Llama-Guard-3-1B-GGUF",
+        "Llama-Guard-3-1B.Q4_K_M.gguf",
         None,  # TODO: pin SHA-256 after verifying on a networked host
-        1026000000,
+        955443712,
     ),
     # UNVERIFIED URL
     "graft-1b-agentic-q6.gguf": (
-        "graft/Graft-1B-Agentic-GGUF",
-        "graft-1b-agentic-q6_k.gguf",
-        None,  # TODO: pin SHA-256 after verifying on a networked host
-        1042000000,
+        "SmallAICreator/GRAFT-1B-Agentic",
+        "GRAFT-1B-agentic-Q6_K.gguf",
+        "455fad2c4b5fff2108e0b93420d17333d55f858c22e5d2ea63b4d4b21f5cd36b",
+        971445088,
     ),
     # UNVERIFIED URL
     "granite-4.2-3b-q4.gguf": (
         "ibm-granite/granite-4.2-3b-GGUF",
-        "granite-4.2-3b-q4_k_m.gguf",
-        None,  # TODO: pin SHA-256 after verifying on a networked host
-        2405000000,
+        "granite-4.2-3b-Q4_K_M.gguf",
+        "e0406663965846ae22a403456eb826ccce5f450840491f71952f18a7cb78e7d5",
+        2244011552,
     ),
     # UNVERIFIED URL
     "knowledge-moe-32b-q4.gguf": (

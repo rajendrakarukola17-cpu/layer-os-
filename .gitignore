@@ -41,6 +41,12 @@ Thumbs.db
 .idea/
 .vscode/
 
+# --- test/tool caches -------------------------------------------------------
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
 # --- ops layer runtime state (markers/logs are machine-specific) ----------
 ops/state/
 ops/logs/

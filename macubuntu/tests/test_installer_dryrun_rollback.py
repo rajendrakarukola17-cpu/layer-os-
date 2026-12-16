@@ -316,7 +316,9 @@ class TestOSLevelMacOSParityStack:
         fake_home.mkdir()
         r = _run_bash(
             f'bash "{repo_root}/install.sh" --dry-run --profile default-8gb --silent-boot --only 30,40,45,50,99',
-            env_extra={"HOME": str(fake_home)},
+            # Safe Sleep is off by default (Ubuntu/systemd-native sleep); opt in
+            # here so the OS-parity safesleep drop-in echo stays exercised.
+            env_extra={"HOME": str(fake_home), "ENABLE_SAFE_SLEEP": "true"},
         )
         assert r.returncode == 0, r.stderr
         assert "99-macubuntu-v4l2loopback.conf" in r.stdout

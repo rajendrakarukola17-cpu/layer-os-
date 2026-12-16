@@ -210,10 +210,17 @@ PY
 }
 
 run_soak_gate() {
-    echo "=== Gate 2/3: ${SOAK_MINUTES}-Minute celina-eventd Soak (PID/NRestarts, RSS Slope, MemoryPeak, Warnings) ==="
+    # --minutes is wall-clock duration, --interval is the sampling period.
+    # The loop must run minutes*60/interval samples; using --minutes as a
+    # sample count silently shortened a 60-minute soak to 30 minutes when
+    # the interval was 30s.
+    local soak_samples=$(( SOAK_MINUTES * 60 / SOAK_INTERVAL_SEC ))
+    (( soak_samples < 1 )) && soak_samples=1
+    local soak_span_minutes=$(( (soak_samples * SOAK_INTERVAL_SEC + 59) / 60 ))
+    echo "=== Gate 2/3: ${SOAK_MINUTES}-Minute celina-eventd Soak (${soak_samples} samples x ${SOAK_INTERVAL_SEC}s; PID/NRestarts, RSS Slope, MemoryPeak, Warnings) ==="
     if [[ "$DRY_RUN" -eq 1 ]]; then
         echo "  [dry-run] Capture INITIAL_PID and INITIAL_RESTARTS (NRestarts) of celina-eventd.service"
-        echo "  [dry-run] Sample VmRSS, /proc/PID/fd, MainPID, and busctl --user status org.macubuntu.Celina (${SOAK_MINUTES}x${SOAK_INTERVAL_SEC}s)"
+        echo "  [dry-run] Sample VmRSS, /proc/PID/fd, MainPID, and busctl --user status org.macubuntu.Celina (${soak_samples}x${SOAK_INTERVAL_SEC}s)"
         echo "  [dry-run] Assert MainPID unchanged every tick, FINAL_RESTARTS == INITIAL_RESTARTS"
         echo "  [dry-run] Compute linear-regression RSS slope (fail if > ${MAX_SLOPE_MB_PER_HR} MB/hour) & inspect MemoryPeak"
         echo "  [dry-run] Inspect journalctl --user -u celina-eventd.service -p warning (warnings + errors)"
@@ -236,7 +243,7 @@ run_soak_gate() {
     max_rss="$base_rss"
     max_fds="$base_fds"
 
-    for ((i = 1; i <= SOAK_MINUTES; i++)); do
+    for ((i = 1; i <= soak_samples; i++)); do
         cur_pid="$(systemctl --user show -p MainPID --value celina-eventd.service 2>/dev/null || echo 0)"
         if [[ "$cur_pid" != "$initial_pid" ]]; then
             log_fail "celina-eventd.service crashed/restarted at sample ${i} (PID ${initial_pid} -> ${cur_pid})"
@@ -250,8 +257,8 @@ run_soak_gate() {
         if ! busctl --user status org.macubuntu.Celina >/dev/null 2>&1; then
             drops=$((drops + 1))
         fi
-        printf "  [%02d/%02d] pid=%s rss=%sKB fds=%s dbus_drops=%s\n" "$i" "$SOAK_MINUTES" "$initial_pid" "$rss" "$fds" "$drops"
-        if (( i < SOAK_MINUTES )); then
+        printf "  [%04d/%04d] pid=%s rss=%sKB fds=%s dbus_drops=%s\n" "$i" "$soak_samples" "$initial_pid" "$rss" "$fds" "$drops"
+        if (( i < soak_samples )); then
             sleep "$SOAK_INTERVAL_SEC"
         fi
     done
@@ -308,12 +315,12 @@ PY
     if (( drops > 0 )); then
         log_fail "Detected ${drops} D-Bus drops on org.macubuntu.Celina"
     else
-        log_pass "Zero D-Bus drops across ${SOAK_MINUTES} samples"
+        log_pass "Zero D-Bus drops across ${soak_samples} samples"
     fi
 
     log_info "cgroup MemoryPeak: $(systemctl --user show celina-eventd.service -p MemoryPeak --value 2>/dev/null || echo unavailable)"
     local warn_cnt
-    warn_cnt="$(journalctl --user -u celina-eventd.service --since "${SOAK_MINUTES} minutes ago" -p warning --no-pager 2>/dev/null | grep -vc '^-- ' || true)"
+    warn_cnt="$(journalctl --user -u celina-eventd.service --since "${soak_span_minutes} minutes ago" -p warning --no-pager 2>/dev/null | grep -vc '^-- ' || true)"
     if (( warn_cnt > 0 )); then
         log_fail "celina-eventd emitted ${warn_cnt} warning/error journal line(s) during soak"
     else
@@ -348,7 +355,8 @@ run_concurrent_db_gate() {
         return 0
     fi
 
-    local run_tag="hw-soak-concurrent-$(date +%s)-$$"
+    local run_tag
+    run_tag="hw-soak-concurrent-$(date +%s)-$$"
     if PYTHONPATH="$app_dir" "$py_bin" - "$run_tag" "$MAX_WAL_BYTES" <<'PY'
 import os, sqlite3, sys, threading, time
 from pathlib import Path

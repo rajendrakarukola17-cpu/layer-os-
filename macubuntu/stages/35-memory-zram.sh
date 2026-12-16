@@ -24,6 +24,27 @@ _zram_size_mb() {
     echo "$size"
 }
 
+# Restarting the zram setup unit while /dev/zram0 is an active swap device
+# fails: zram-generator cannot (re)write comp_algorithm/disksize on a device
+# in use (EBUSY), and the unit is left failed. Only reconfigure when the swap
+# is empty (or absent); a loaded device keeps serving and the new config
+# applies at the next boot.
+_zram_restart_unit() {
+    local used
+    used="$(awk '/^\/dev\/zram0[[:space:]]/{print $4}' /proc/swaps 2>/dev/null || true)"
+    if [[ -n "$used" && "$used" != "0" ]]; then
+        echo "      ℹ️  zram0 swap in use (${used}); keeping the running device (new size applies after reboot)"
+        return 0
+    fi
+    if [[ -n "$used" ]]; then
+        run sudo swapoff /dev/zram0 2>/dev/null || true
+        # swapoff alone leaves the device marked as swap; reset clears it so
+        # zram-generator can write comp_algorithm/disksize without EBUSY.
+        run sudo sh -c 'echo 1 > /sys/block/zram0/reset' 2>/dev/null || true
+    fi
+    run sudo systemctl restart systemd-zram-setup@zram0.service 2>/dev/null || true
+}
+
 if apt_has systemd-zram-generator; then
     step "Configuring native systemd-zram-generator (zstd, tier-scaled RAM)..."
     if [[ "$DRY_RUN" != "1" ]] && dpkg -s zram-tools >/dev/null 2>&1; then
@@ -32,30 +53,55 @@ if apt_has systemd-zram-generator; then
     apt_install systemd-zram-generator || record_fail "systemd-zram-generator"
     zram_sz="$(_zram_size_mb)"
     if [[ "$DRY_RUN" == "1" ]]; then
-        echo "      [dry-run] would write /etc/systemd/zram-generator.conf zram-size=${zram_sz}M tier=$(detect_hw_tier)"
+        echo "      [dry-run] would write /etc/systemd/zram-generator.conf zram-size=${zram_sz} tier=$(detect_hw_tier)"
     else
         {
             echo "[zram0]"
-            echo "zram-size = ${zram_sz}M"
+            # No unit suffix: zram-generator reads bare numbers as MiB and
+            # "M" as SI mega, which turned 8188M into an 8 PB device (ENOMEM).
+            echo "zram-size = ${zram_sz}"
             echo "compression-algorithm = zstd"
             echo "swap-priority = 100"
             echo "fs-type = swap"
         } | write_root_file /etc/systemd/zram-generator.conf 644
     fi
     run sudo systemctl daemon-reload || true
-    run sudo systemctl restart systemd-zram-setup@zram0.service 2>/dev/null || true
+    if [[ "$DRY_RUN" == "1" ]]; then
+        echo "      [dry-run] would modprobe zram, restart systemd-zram-setup@zram0.service, verify /dev/zram0, and fall back to zram-tools if missing"
+    else
+        run sudo modprobe zram 2>/dev/null || true
+        _zram_restart_unit
+        # Real-PC finding (RPC-P7-52): generator conf + restart can silently
+        # produce no device (zramctl empty, /swap.img used instead). Verify
+        # activation and fall back to zram-tools rather than reporting success.
+        if [[ ! -e /dev/zram0 ]]; then
+            record_warn "zram-generator produced no /dev/zram0 — falling back to zram-tools"
+            apt_install zram-tools || record_fail "zram-tools (zram-generator fallback)"
+            {
+                echo "# Tier-scaled ZRAM size ($(detect_hw_tier))"
+                echo "ZRAM_SIZE=${zram_sz}M"
+                echo "COMPRESSION_ALGORITHM=zstd"
+                echo "SWAP_PRIORITY=100"
+            } | write_root_file /etc/default/zramswap 644
+            systemctl_enable zramswap || record_fail "systemctl enable zramswap (fallback)"
+            run sudo systemctl restart zramswap 2>/dev/null || true
+            [[ -e /dev/zram0 ]] || record_warn "ZRAM still inactive after zram-tools fallback — see journalctl -u systemd-zram-setup@zram0.service -u zramswap"
+        fi
+    fi
 else
     step "systemd-zram-generator unavailable; configuring zram-tools fallback..."
     apt_install zram-tools || record_fail "zram-tools"
     zram_sz="$(_zram_size_mb)"
     if [[ "$DRY_RUN" == "1" ]]; then
-        echo "      [dry-run] would write /etc/default/zramswap zram-size=${zram_sz}M"
+        echo "      [dry-run] would write /etc/default/zramswap ALGO=zstd SIZE=${zram_sz} PRIORITY=100"
     else
         {
             echo "# Tier-scaled ZRAM size ($(detect_hw_tier))"
-            echo "ZRAM_SIZE=${zram_sz}M"
-            echo "COMPRESSION_ALGORITHM=zstd"
-            echo "SWAP_PRIORITY=100"
+            # zramswap reads ALGO / SIZE (MiB) / PRIORITY; PERCENT would
+            # override SIZE, so it is deliberately not written.
+            echo "ALGO=zstd"
+            echo "SIZE=${zram_sz}"
+            echo "PRIORITY=100"
         } | write_root_file /etc/default/zramswap 644
     fi
     systemctl_enable zramswap || record_fail "systemctl enable zramswap"
@@ -113,13 +159,13 @@ else
         *)             ZRAM_SIZE_MB="$(( HW_RAM_MB / 2 ))" ;;
     esac
     if [[ -f /etc/systemd/zram-generator.conf ]]; then
-        ZRAM_CONF_MOD="$(sed "s/^zram-size = .*M/zram-size = ${ZRAM_SIZE_MB}M/" /etc/systemd/zram-generator.conf)"
+        ZRAM_CONF_MOD="$(sed "s/^zram-size = .*/zram-size = ${ZRAM_SIZE_MB}/" /etc/systemd/zram-generator.conf)"
         printf '%s\n' "$ZRAM_CONF_MOD" | write_root_file /etc/systemd/zram-generator.conf 644
         run sudo systemctl daemon-reload 2>/dev/null || true
-        run sudo systemctl restart systemd-zram-setup@zram0.service 2>/dev/null || true
+        _zram_restart_unit
     fi
     if [[ -f /etc/default/zramswap ]]; then
-        ZRAMSWAP_MOD="$(sed "s/^ZRAM_SIZE=.*M/ZRAM_SIZE=${ZRAM_SIZE_MB}M/" /etc/default/zramswap)"
+        ZRAMSWAP_MOD="$(sed -e "s/^ALGO=.*/ALGO=zstd/" -e "s/^SIZE=.*/SIZE=${ZRAM_SIZE_MB}/" -e "s/^PERCENT=.*/# PERCENT disabled: SIZE is tier-scaled/" /etc/default/zramswap)"
         printf '%s\n' "$ZRAMSWAP_MOD" | write_root_file /etc/default/zramswap 644
         run sudo systemctl restart zramswap 2>/dev/null || true
     fi
@@ -446,11 +492,31 @@ stage_perf_fusion_wave_ab() {
 if is_true "$ENABLE_CELINA_AI_SLICE"; then
     step "Deploying celina-ai.slice (CGroup isolation for Celina AI workloads)..."
     copy_root_file "$REPO_DIR/system/systemd/celina-ai.slice" /etc/systemd/system/celina-ai.slice 644
+    # User-manager slice: celina.service/celina-eventd.service reference it via
+    # Slice=celina-ai.slice in their unit templates (system slice above does not
+    # apply to --user units, which live in the user@UID hierarchy). Rendered
+    # with the same profile-scaled ceilings as the system slice; install.sh
+    # copies the static file only when this rendered copy is absent.
+    {
+        echo "[Unit]"
+        echo "Description=Dedicated cgroup slice for Celina AI workloads (Ollama/llama.cpp + Celina daemon)"
+        echo "Documentation=file:///usr/share/macubuntu/ARCHITECTURE.md"
+        echo ""
+        echo "[Slice]"
+        echo "CPUWeight=${CELINA_CPU_WEIGHT:-50}"
+        echo "IOWeight=${CELINA_IO_WEIGHT:-50}"
+        echo "CPUQuota=200%"
+        echo "MemoryHigh=${CELINA_SLICE_HIGH:-4G}"
+        echo "MemoryMax=${CELINA_SLICE_MAX:-6G}"
+        echo "MemorySwapMax=2G"
+        echo "ManagedOOMMemoryPressure=kill"
+    } | write_user_file "$HOME/.config/systemd/user/celina-ai.slice" 644
     if [[ "$DRY_RUN" != "1" ]]; then
         sudo systemctl daemon-reload 2>/dev/null || true
+        run_as_user systemctl --user daemon-reload 2>/dev/null || true
     fi
-    echo "      ✅ celina-ai.slice installed (CPUWeight=50, IOWeight=50, CPUQuota=200%, MemoryHigh=4G)"
-    record_manual "Assign Celina services to celina-ai.slice: systemctl set-property <service> Slice=celina-ai.slice"
+    echo "      ✅ celina-ai.slice installed (system + user; CPUWeight=50, IOWeight=50, CPUQuota=200%, MemoryHigh=4G)"
+    echo "      ℹ️  Celina user services join it automatically via Slice=celina-ai.slice in their unit templates"
 else
     echo "    ℹ️  celina-ai.slice skipped (ENABLE_CELINA_AI_SLICE=false)"
 fi
@@ -525,6 +591,58 @@ if is_true "$ENABLE_TRACKER_CAP"; then
     run_as_user systemctl --user daemon-reload 2>/dev/null || true
 else
     echo "    ℹ️  Tracker cap skipped (ENABLE_TRACKER_CAP=false)"
+fi
+
+# Lean Ubuntu services (gated by ENABLE_LEAN_SERVICES, default true)
+# Masks/disables idle background daemons macubuntu does not depend on, freeing
+# RAM for Celina/GNOME on 8 GB hosts. Every action is existence-guarded
+# (unit files probed on disk — no systemctl calls, so dry-run stubs stay
+# silent) and fully reversible: `sudo systemctl unmask <unit>`.
+# Deliberately NOT touched: snapd (Ubuntu's Firefox is a snap), avahi-daemon
+# (AirPlay/LocalSend continuity), fwupd.service (stays D-Bus activatable for
+# manual firmware updates; only its periodic refresh timer is disabled),
+# apt-daily/unattended-upgrades, and the evolution/gvfs user services
+# (D-Bus activated by GNOME accounts/Nautilus — masking would break them).
+if is_true "$ENABLE_LEAN_SERVICES"; then
+    step "Lean services: masking idle Ubuntu background daemons..."
+    _lean_unit_present() {
+        [[ -e "/usr/lib/systemd/system/$1" || -e "/lib/systemd/system/$1" || -e "/etc/systemd/system/$1" ]]
+    }
+    # Crash reporting (privacy + idle RAM): mask apport + whoopsie when present.
+    for lean_unit in apport.service whoopsie.service; do
+        if _lean_unit_present "$lean_unit"; then
+            systemctl_mask "$lean_unit"
+        fi
+    done
+    # Firmware metadata auto-refresh timer: disable the timer only; the
+    # fwupd service remains D-Bus activatable for manual firmware updates.
+    if _lean_unit_present fwupd-refresh.timer; then
+        systemctl_disable fwupd-refresh.timer
+    fi
+    # ModemManager: only when no modem/WWAN device is present.
+    if [[ ! -e /dev/cdc-wdm0 && -z "$(compgen -G '/sys/class/net/wwan*' 2>/dev/null)" ]]; then
+        if _lean_unit_present ModemManager.service; then
+            systemctl_mask ModemManager.service
+        fi
+    fi
+    # cups-browsed (network printer discovery): only when no printer exists.
+    # cups.service itself stays socket-activated, so local/USB printing works.
+    if _lean_unit_present cups-browsed.service; then
+        if ! command -v lpstat >/dev/null 2>&1 || ! lpstat -p >/dev/null 2>&1; then
+            systemctl_mask cups-browsed.service
+        fi
+    fi
+    # Speech/brltty daemons: only when accessibility features are off.
+    if ! is_true "$ENABLE_ACCESSIBILITY"; then
+        for lean_unit in speech-dispatcher.service brltty.service; do
+            if _lean_unit_present "$lean_unit"; then
+                systemctl_mask "$lean_unit"
+            fi
+        done
+    fi
+    unset -f _lean_unit_present
+else
+    echo "    ℹ️  Lean services skipped (ENABLE_LEAN_SERVICES=false)"
 fi
 
 # Deploy smooth.conf BEFORE stage_perf_fusion_wave_ab so the wave's

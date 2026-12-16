@@ -64,7 +64,12 @@ esac
 # Hardware profiles are named by RAM tier (8gb/16gb/32gb), not by the legacy
 # lite/balanced/workstation tier — loading by HW_TIER silently never matched
 # (guest stage-24: slice written 3G/4G/40 vs profile 3500M/4200M/35).
+# HW_RAM_TIER is only set by stages that load hardware.json themselves;
+# fall back to reading it here so the slice gets the profile ceilings.
 SLICE_PROFILE="${HW_RAM_TIER:-}"
+if [[ -z "$SLICE_PROFILE" && -f /etc/macubuntu/hardware.json ]] && command -v jq >/dev/null 2>&1; then
+    SLICE_PROFILE="$(jq -r '.ram_tier // empty' /etc/macubuntu/hardware.json 2>/dev/null || true)"
+fi
 if [[ -z "$SLICE_PROFILE" || ! -f "$REPO_DIR/profiles/${SLICE_PROFILE}.env" ]]; then
     SLICE_PROFILE="$HW_TIER"
 fi
@@ -256,7 +261,11 @@ elif [[ -n "$FINAL_OLLAMA_MODEL" && "$FINAL_OLLAMA_MODEL" != "auto" ]]; then
         # Record a digest only after a successful pull. A reported digest is not
         # independent provenance or proof that the model runs on this machine.
         DIGESTS_FILE="$HOME/.config/celina/model-digests.sha256"
-        DIGEST="$(ollama show "${FINAL_OLLAMA_MODEL}" 2>/dev/null | grep -i 'digest:' | awk '{print $2}' || true)"
+        # `ollama show` has no "digest:" line in current releases; the
+        # weights blob in --modelfile is the stable identity, and it is the
+        # same value stage 99 re-derives when verifying.
+        DIGEST="$(ollama show "${FINAL_OLLAMA_MODEL}" --modelfile 2>/dev/null \
+            | grep -oE 'sha256-[0-9a-f]{64}' | head -n1 || true)"
         if [[ -n "$DIGEST" ]]; then
             ensure_private_dir "$HOME/.config/celina"
             echo "${DIGEST}  ${FINAL_OLLAMA_MODEL}" | write_user_file "$DIGESTS_FILE" 600

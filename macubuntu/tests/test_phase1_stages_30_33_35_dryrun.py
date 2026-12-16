@@ -138,6 +138,7 @@ def test_stage33_dry_run_sata_probe(stage_env):
         '#!/bin/sh\ncase "$*" in\n*rotational*) echo 0 ;;\n*) exec /usr/bin/cat "$@" ;;\nesac\n')
     for probe in ("findmnt", "lsblk", "cat"):
         (fake_bin / probe).chmod(0o755)
+    env["ENABLE_PRELOAD"] = "true"  # off by default (Ubuntu-native page cache); opt in here
     before = _snapshot_tree(home)
     result = _run("33-preload.sh", env)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -167,6 +168,10 @@ def test_stage33_opt_out_without_dry_run_skips(stage_env):
 @pytest.mark.skipif(shutil.which("bash") is None, reason="bash required")
 def test_stage35_dry_run_defaults(stage_env):
     home, stub_log, env, _bin = stage_env
+    # VM tuning / fstrim are off by default (Ubuntu-native); opt in here so
+    # the enabled dry-run branches stay exercised.
+    env["ENABLE_VM_TUNING"] = "true"
+    env["ENABLE_FSTRIM"] = "true"
     before = _snapshot_tree(home)
     result = _run("35-memory-zram.sh", env)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -182,4 +187,29 @@ def test_stage35_dry_run_defaults(stage_env):
     assert "[dry-run] sudo systemctl enable --now systemd-oomd" in result.stdout
     assert "90-macubuntu-smooth.conf" in result.stdout
     assert "[dry-run] would write /etc/systemd/user/org.gnome.Shell@wayland.service.d/99-oomd-protect.conf" in result.stdout
+    _assert_clean(home, stub_log, before)
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash required")
+def test_stage35_lean_services_dry_run_masks_nothing_real(stage_env):
+    home, stub_log, env, _bin = stage_env
+    # ENABLE_LEAN_SERVICES defaults true: with DRY_RUN=1 the mask/disable
+    # actions must echo only (systemctl_mask/systemctl_disable helpers),
+    # unit-presence probes are disk tests (no stubbed systemctl fires).
+    before = _snapshot_tree(home)
+    result = _run("35-memory-zram.sh", env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Lean services: masking idle Ubuntu background daemons" in result.stdout
+    _assert_clean(home, stub_log, before)
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash required")
+def test_stage35_lean_services_opt_out_skips(stage_env):
+    home, stub_log, env, _bin = stage_env
+    env["ENABLE_LEAN_SERVICES"] = "false"
+    before = _snapshot_tree(home)
+    result = _run("35-memory-zram.sh", env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Lean services skipped (ENABLE_LEAN_SERVICES=false)" in result.stdout
+    assert "systemctl mask --now" not in result.stdout
     _assert_clean(home, stub_log, before)

@@ -27,8 +27,6 @@ from typing import Any
 from urllib.parse import parse_qs, quote, unquote, urlparse
 from zoneinfo import ZoneInfo
 
-import defusedxml.ElementTree as ET  # defusedxml: prevents XXE and other XML attacks on untrusted input (audit B314)
-
 from .. import (
     api_actuators,
     app_intents,
@@ -305,8 +303,6 @@ __all__ = [
     "CURATED_INSTALLABLE_APPS",
     "datetime",
     "documents",
-    "ElementTree",
-    "ET",
     "evidence",
     "execute_tool",
     "gear0_5_1_mirage",

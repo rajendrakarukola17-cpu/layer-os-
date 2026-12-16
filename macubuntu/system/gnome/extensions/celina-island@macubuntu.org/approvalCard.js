@@ -92,6 +92,17 @@ export class CelinaApprovalController {
             null,
             null
         );
+        // Own the well-known name so callers can address the export at
+        // org.macubuntu.CelinaIsland (session policy scopes it; the
+        // sender-UID check above remains the authoritative gate).
+        this._busNameId = Gio.Bus.own_name(
+            Gio.BusType.SESSION,
+            'org.macubuntu.CelinaIsland',
+            Gio.BusNameOwnerFlags.NONE,
+            null,
+            null,
+            null
+        );
     }
 
     _expectedUid() {
@@ -263,6 +274,10 @@ export class CelinaApprovalController {
 
     destroy() {
         this._dismissCurrent();
+        if (this._busNameId) {
+            Gio.Bus.unown_name(this._busNameId);
+            this._busNameId = 0;
+        }
         if (this._objectId) {
             this._connection.unregister_object(this._objectId);
             this._objectId = 0;

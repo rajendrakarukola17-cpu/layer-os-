@@ -1,0 +1,43 @@
+{
+  "latch_file": "/tmp/v9latch-yn7hqd5o/gear05_latch.json",
+  "model": "/tmp/opencode/models-test/smollm2-135m-q4_k_m.gguf",
+  "note": "process-restart persistence (fresh interpreter per step); guest reboot NOT performed",
+  "A_latch_induce": {
+    "step": "A_latch_induce",
+    "exit": 0,
+    "stdout": "cleanup_uncertain_models = ['/tmp/opencode/models-test/smollm2-135m-q4_k_m.gguf']\nis_latched = True",
+    "stderr": ""
+  },
+  "B_persistence_after_restart": {
+    "step": "B_persistence_after_restart",
+    "exit": 0,
+    "stdout": "persistent_models = ['/tmp/opencode/models-test/smollm2-135m-q4_k_m.gguf']\nis_latched_after_restart = True",
+    "stderr": ""
+  },
+  "C_status_cli": {
+    "step": "C_status_cli",
+    "exit": 1,
+    "stdout": "{\n  \"corrupt\": false,\n  \"file\": \"/tmp/v9latch-yn7hqd5o/gear05_latch.json\",\n  \"latched_models\": [\n    \"/tmp/opencode/models-test/smollm2-135m-q4_k_m.gguf\"\n  ],\n  \"memory_models\": [],\n  \"persistent_models\": [\n    \"/tmp/opencode/models-test/smollm2-135m-q4_k_m.gguf\"\n  ]\n}",
+    "stderr": ""
+  },
+  "D_check_cli": {
+    "step": "D_check_cli",
+    "exit": 0,
+    "stdout": "{\n  \"host\": \"127.0.0.1\",\n  \"model\": \"/tmp/opencode/models-test/smollm2-135m-q4_k_m.gguf\",\n  \"port\": 8091,\n  \"port_free\": true,\n  \"stopped\": true\n}",
+    "stderr": ""
+  },
+  "E_recover_cli": {
+    "step": "E_recover_cli",
+    "exit": 0,
+    "stdout": "{\n  \"cleared\": true,\n  \"model\": \"/tmp/opencode/models-test/smollm2-135m-q4_k_m.gguf\",\n  \"port_check\": {\n    \"host\": \"127.0.0.1\",\n    \"model\": \"/tmp/opencode/models-test/smollm2-135m-q4_k_m.gguf\",\n    \"port\": 8091,\n    \"port_free\": true,\n    \"stopped\": true\n  }\n}",
+    "stderr": ""
+  },
+  "F_status_after_recover": {
+    "step": "F_status_after_recover",
+    "exit": 0,
+    "stdout": "{\n  \"corrupt\": false,\n  \"file\": \"/tmp/v9latch-yn7hqd5o/gear05_latch.json\",\n  \"latched_models\": [],\n  \"memory_models\": [],\n  \"persistent_models\": []\n}",
+    "stderr": ""
+  }
+}
+
+==== V9 latch (process-restart) result: PASS ====

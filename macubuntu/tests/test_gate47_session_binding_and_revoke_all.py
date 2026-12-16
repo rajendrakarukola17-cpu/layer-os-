@@ -380,8 +380,20 @@ def test_gap_disconnect_during_execute_recheck_still_dispatches():
 def _connect(path: str) -> socket.socket:
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     sock.settimeout(10.0)
-    sock.connect(path)
-    return sock
+    # Under full-suite CPU saturation the daemon's listen backlog can
+    # transiently fill and connect() raises EAGAIN/BlockingIOError. This
+    # helper only asserts that a connection *can* be made, so a short bounded
+    # retry is appropriate (not a masking of real failure — it still raises
+    # after the deadline).
+    deadline = time.monotonic() + 5.0
+    while True:
+        try:
+            sock.connect(path)
+            return sock
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.01)
 
 
 def _wait(path: str, timeout: float = 10.0) -> None:

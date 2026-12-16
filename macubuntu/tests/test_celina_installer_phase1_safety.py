@@ -162,7 +162,10 @@ def test_successful_fixture_install_preserves_edited_model_registry(simulated_in
     assert result.returncode == 0, result.stdout + result.stderr
     assert registry.read_text() == "operator edited\n"
     assert (home / ".local/bin/celina").read_text() != "old wrapper\n"
-    assert Path(env["STUB_LOG"]).read_text().strip() == "invoked"
+    # Exactly two systemctl invocations on the success path:
+    # daemon-reload, then enable celina.service + celina-eventd.service
+    # (reboot persistence; celina-daemon deliberately not enabled).
+    assert Path(env["STUB_LOG"]).read_text().strip() == "invoked\ninvoked"
     retained = list((home / ".local/share/celina").glob(".app-publication.*"))
     assert len(retained) == 1
     assert (retained[0] / "models/models.yaml").read_text() == "operator edited\n"

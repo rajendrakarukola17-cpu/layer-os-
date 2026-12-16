@@ -31,7 +31,6 @@ from celina_pkg import (
     documents,
     embeddings,
     evidence,
-    gear0_5_1_mirage,
     guardrails,
     net_policy,
     os_events,
@@ -2090,9 +2089,7 @@ def computer_type(
     approval_cb: ApprovalCallback | None = None,
 ) -> str:
     """Delegated to ``celina_pkg.tools.vision.computer_type`` (single authority)."""
-    return _vision_computer_type(
-        text, selector=selector, submit=submit, approval_cb=approval_cb
-    )
+    return _vision_computer_type(text, selector=selector, submit=submit, approval_cb=approval_cb)
 
 
 def _mirage_vision_triage(
@@ -2103,9 +2100,7 @@ def _mirage_vision_triage(
     ram_tier: str = "16gb",
 ) -> tuple[Any | None, Any | None]:
     """Delegated to ``celina_pkg.tools.vision._mirage_vision_triage`` (single authority)."""
-    return _vision_mirage_vision_triage(
-        image_path, prompt=prompt, lang=lang, ram_tier=ram_tier
-    )
+    return _vision_mirage_vision_triage(image_path, prompt=prompt, lang=lang, ram_tier=ram_tier)
 
 
 def vision_ocr(
@@ -2133,9 +2128,7 @@ def ghostdesk_click(
     approval_cb: ApprovalCallback | None = None,
 ) -> str:
     """Delegated to ``celina_pkg.tools.vision.ghostdesk_click`` (single authority)."""
-    return _vision_ghostdesk_click(
-        selector, x=x, y=y, approval_cb=approval_cb
-    )
+    return _vision_ghostdesk_click(selector, x=x, y=y, approval_cb=approval_cb)
 
 
 _APPROVAL_TOOL_MAP: dict[str, Callable[..., Any]] = {
@@ -2179,6 +2172,11 @@ _APPROVAL_TOOL_MAP: dict[str, Callable[..., Any]] = {
     "create_calendar_event": calendar_bridge.create_calendar_event,
     "ponytail_evaluate": ponytail_skill.PonytailSkill.evaluate_code_need,
     "skilspector_scan": skilspector_tool.SkillSpectorTool.scan_skill,
+    # RPC-P7-07 alignment: these sit in TIER2_APPROVAL_TOOLS
+    # (neural-schema security.tier2_approval_tools) and must resolve to
+    # their handlers here, or the approval map and the Tier-2 registry drift.
+    "run_skill": skills.run_skill,
+    "autonomous_gui_task": computer_use.autonomous_gui_task,
 }
 
 
@@ -2741,9 +2739,41 @@ def execute_tool(
         return (
             f"Denied: Tier-2 tool '{name}' requires the approval broker, which is down or disabled."
         )
+    if is_t2:
+        # Broker grant flow (G06 Phase 2): the broker daemon holds the issuer
+        # key and dispatches registered actions broker-side; this process
+        # never executes Tier-2 locally. The shipped broker registers ZERO
+        # actions by default, so execute reports dispatched=False and we
+        # deny — fail-closed until an owner reviews+registers per-host
+        # actions (see approval_broker_daemon unit header). The request
+        # blocks until the trusted UI decides (daemon decision timeout is
+        # 60s in the shipped unit; client timeout must exceed it).
+        _cap_ok, _cap_err = capabilities.check_tool_execution_boundary(name, is_tier2=True)
+        if not _cap_ok:
+            return _cap_err  # type: ignore[no-any-return]
+        try:
+            from ..approval_broker_client import BrokerCommandClient
+
+            with BrokerCommandClient(timeout=65.0) as _client:
+                _grant_resp = _client.request(name, args)
+                if _grant_resp is None:
+                    return (
+                        f"Denied: approval broker request for '{name}' was denied, "
+                        "timed out, or the trusted UI is unavailable (fail-closed)."
+                    )
+                if _client.execute(_grant_resp["grant"], _grant_resp["canonical_bytes_b64"]):
+                    return (
+                        f"Executed '{name}' via the approval broker "
+                        "(dispatched by a broker-side action adapter)."
+                    )
+                return (
+                    f"Denied: approval broker did not dispatch '{name}' "
+                    "(no registered action, or grant spent/expired)."
+                )
+        except Exception:
+            return f"Denied: approval broker request for '{name}' failed (fail-closed)."
     if (
-        is_t2
-        or name not in config.TIER1_AUTO_TOOLS
+        name not in config.TIER1_AUTO_TOOLS
         or name in _APPROVAL_TOOL_MAP
         or name in {"run_skill", "autonomous_gui_task"}
         or risk != approval.RiskLevel.READ_ONLY

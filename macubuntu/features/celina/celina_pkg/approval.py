@@ -51,11 +51,23 @@ def approval_broker_available() -> bool:
     """Whether the trusted approval broker is up and usable for Tier-2 tools.
 
     Tier-2 execution is broker-mandatory: when the broker is down or disabled
-    this returns False and Tier-2 calls deny. No broker client is wired into
-    this process yet, so this stays False; a verified broker integration is
-    the only thing that may flip it (tests monkeypatch this seam).
+    this returns False and Tier-2 calls deny. Availability means broker mode
+    was explicitly enabled by the launcher (``CELINA_APPROVAL_BROKER_MODE``,
+    see ``broker_mode_enabled``) AND the broker daemon answers a health probe
+    on its command socket (``approval_broker_client``). A healthy reply
+    grants no authority by itself: dispatch still requires a broker grant
+    through the reviewed grant flow, and this process never mints tokens in
+    broker mode. Tests monkeypatch this seam.
     """
-    return False
+    if not broker_mode_enabled():
+        return False
+    try:
+        from .approval_broker_client import BrokerCommandClient
+
+        with BrokerCommandClient(timeout=2.0) as client:
+            return client.health() is not None
+    except Exception:  # noqa: BLE001 - fail closed on any probe failure
+        return False
 
 
 def broker_mode_enabled() -> bool:

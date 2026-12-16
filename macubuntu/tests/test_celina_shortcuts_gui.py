@@ -7,7 +7,6 @@ document save/load, keyword drafting) without requiring GTK4/Libadwaita.
 
 import importlib.util
 import sys
-import tempfile
 from pathlib import Path
 
 import pytest
@@ -296,3 +295,26 @@ def test_app_flags_include_handles_open():
     source = _MODULE_PATH.read_text()
     assert "HANDLES_OPEN" in source
     assert "do_open" in source
+
+@pytest.mark.structural
+def test_no_nonexistent_gtk_widget_apis():
+    """GTK4 APIs the window constructor once called but that do not exist.
+
+    ``Gtk.Widget`` exposes ``set_hexpand``/``set_vexpand``, not ``set_expand``,
+    and ``Gtk.ToggleButton`` has no ``get_group`` (the property is
+    construct-only). Both crashed ``CelinaShortcutsWindow.__init__`` with
+    ``AttributeError`` the first time the app was actually launched, which the
+    headless tests above could not see. Parsed with ``ast`` so comments and
+    docstrings cannot mask or fake a hit.
+    """
+    import ast
+
+    tree = ast.parse(_MODULE_PATH.read_text(encoding="utf-8"))
+    offenders = [
+        (node.lineno, node.func.attr)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr in {"set_expand", "get_group"}
+    ]
+    assert not offenders, f"GTK widgets have no such methods: {offenders}"

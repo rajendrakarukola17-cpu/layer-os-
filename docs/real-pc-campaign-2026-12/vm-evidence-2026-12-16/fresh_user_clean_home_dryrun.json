@@ -1,0 +1,50 @@
+{
+  "drill": "Fresh-user clean-HOME dry-run (Gate 4/4 dry-run portion; V1 cross-user variant)",
+  "collected_at_utc": "2026-12-16T10:23:00Z",
+  "environment": {
+    "host_os": "Ubuntu 26.04 LTS",
+    "kernel": "7.0.0-48-generic",
+    "virtualization": "VirtualBox guest, 8 GB RAM, CPU-only",
+    "fresh_user": "testuser (uid 1001, created for the drill, no sudo membership)",
+    "repo": "clean `git archive HEAD` export of the working checkout at /tmp/opencode/fresh-repo (17 MB, no .git), owned by testuser",
+    "home": "/home/testuser (skeleton .bashrc/.profile/.bash_logout only before the run)"
+  },
+  "commands": [
+    {
+      "name": "full dry-run, default-8gb profile, as the fresh user",
+      "command": "HOME=/home/testuser ./install.sh --dry-run --profile default-8gb",
+      "exit_code": 0,
+      "observed": "19/19 stages passed: 00-preflight.sh 10-base-deps.sh 20-appearance.sh 25-desktop-dock.sh 30-input-typography.sh 32-low-latency-kernel.sh 33-preload.sh 34-snap-removal.sh 35-memory-zram.sh 40-continuity-audio.sh 45-apps-backups-search.sh 46-browser-tuning.sh 49-cpu-mitigations-off.sh 50-power.sh 55-security-biometrics.sh 60-extras.sh 61-recovery-polish.sh 70-feature-celina.sh 99-verify.sh",
+      "result": "PASS"
+    },
+    {
+      "name": "full dry-run, macos-only profile, as the fresh user",
+      "command": "HOME=/home/testuser ./install.sh --dry-run --profile macos-only",
+      "exit_code": 0,
+      "observed": "completed without writing to HOME",
+      "result": "PASS"
+    }
+  ],
+  "home_after_run": {
+    "installer_created_entries": [],
+    "pre_existing_entries": [
+      ".bashrc",
+      ".profile",
+      ".bash_logout (useradd skeleton)",
+      ".cache (empty directory created by the Ubuntu login profile via `bash -lc`, before/independent of install.sh; reproduced with `bash -lc true` and absent with `bash -c true`)"
+    ]
+  },
+  "verdict": {
+    "state": "PASS (dry-run portion)",
+    "verified": [
+      "the full 19-stage dry-run exits 0 as a brand-new non-root user with a clean HOME",
+      "the installer leaves the fresh user's HOME byte-identical (no files, no directories)",
+      "both the Celina-enabled and Celina-disabled profiles behave this way"
+    ],
+    "not_verified": [
+      "live (non-dry-run) install as the fresh user: system stages need sudo, and the fresh user has none; the live run was executed as the normal user with --upgrade instead",
+      "./tools/doctor.sh as a fresh user against a live install",
+      "the fresh-user check on a truly clean VM image (this VM already carries a manual Celina install)"
+    ]
+  }
+}

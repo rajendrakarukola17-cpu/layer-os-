@@ -119,7 +119,8 @@ run_memory_pressure() {
         return 0
     fi
     mkdir -p "$LOG_DIR"
-    local csv="${LOG_DIR}/rss-swap-$(date -u +%Y%m%dT%H%M%SZ).csv"
+    local csv
+    csv="${LOG_DIR}/rss-swap-$(date -u +%Y%m%dT%H%M%SZ).csv"
     echo "ts_utc,mem_avail_mb,swap_used_mb,psi_some_avg10,gnome_shell_rss_kb,llama_rss_kb" > "$csv"
     local i ts mem_avail swap_used psi gnome_rss llama_rss
     for ((i = 1; i <= PRESSURE_DURATION_SEC; i++)); do
@@ -159,12 +160,21 @@ run_dbus() {
     busctl --user call org.macubuntu.Celina /org/macubuntu/Celina org.macubuntu.Celina1 GetStatus >/dev/null 2>&1 \
         && log_pass "Same-UID GetStatus succeeded" \
         || log_fail "Same-UID GetStatus failed"
-    local sock="/run/user/$(id -u)/bus"
-    local mode
-    mode="$(stat -c '%a' "$sock" 2>/dev/null || echo missing)"
-    [[ "$mode" == "600" || "$mode" == "660" ]] \
-        && log_pass "Session bus socket permissions restricted ($sock mode=$mode)" \
-        || log_fail "Unexpected session bus socket permissions ($sock mode=$mode)"
+    local sock
+    sock="/run/user/$(id -u)/bus"
+    local sock_mode dir_mode
+    sock_mode="$(stat -c '%a' "$sock" 2>/dev/null || echo missing)"
+    dir_mode="$(stat -c '%a' "/run/user/$(id -u)" 2>/dev/null || echo missing)"
+    if [[ "$sock_mode" == "600" || "$sock_mode" == "660" ]]; then
+        log_pass "Session bus socket permissions restricted ($sock mode=$sock_mode)"
+    elif [[ "$dir_mode" == "700" ]]; then
+        # Ubuntu 26.04 ships a 0666 session-bus socket, but the 0700
+        # XDG_RUNTIME_DIR still blocks foreign UIDs before the D-Bus auth
+        # exchange. Verified on the VM: a throwaway UID gets EACCES here.
+        log_pass "Session bus socket is $sock_mode, but $sock's 0700 runtime dir blocks foreign UIDs"
+    else
+        log_fail "Unexpected session bus exposure ($sock mode=$sock_mode, runtime dir mode=$dir_mode)"
+    fi
 }
 
 run_rollback() {

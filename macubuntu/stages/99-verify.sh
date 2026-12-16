@@ -59,13 +59,34 @@ check_cmd() {
         return 0
     fi
     if command -v "$cmd" >/dev/null 2>&1; then
-        # Functional probe for critical commands — split multi-word probe into argv
+        # Functional probe for critical commands — split multi-word probe into argv.
+        # Under DRY_RUN=1 the probe is executed in an isolated throwaway HOME:
+        # probing an installed tool (e.g. `celina --help`) can initialize that
+        # tool's own config/data dirs, and a dry run must leave the real HOME
+        # untouched. The probe result (works / does not work) is unchanged.
         if [[ -n "$probe" ]]; then
             local -a probe_argv=()
             read -r -a probe_argv <<< "$probe"
-            if [[ ${#probe_argv[@]} -gt 0 ]] && ! "${probe_argv[@]}" >/dev/null 2>&1; then
-                report_status "FAILED" "$label" "(command exists but probe failed: $probe)" "$required"
-                return 0
+            if [[ ${#probe_argv[@]} -gt 0 ]]; then
+                local probe_rc=0
+                local _probe_home=""
+                if [[ "${DRY_RUN:-0}" == "1" ]]; then
+                    _probe_home="$(mktemp -d 2>/dev/null)" || _probe_home=""
+                fi
+                if [[ -n "$_probe_home" ]]; then
+                    HOME="$_probe_home" \
+                    XDG_CONFIG_HOME="$_probe_home/.config" \
+                    XDG_DATA_HOME="$_probe_home/.local/share" \
+                        "${probe_argv[@]}" >/dev/null 2>&1 || probe_rc=$?
+                    rm -rf "$_probe_home" 2>/dev/null || true
+                else
+                    # Not a dry run (or mktemp unavailable): probe in place.
+                    "${probe_argv[@]}" >/dev/null 2>&1 || probe_rc=$?
+                fi
+                if [[ "$probe_rc" -ne 0 ]]; then
+                    report_status "FAILED" "$label" "(command exists but probe failed: $probe)" "$required"
+                    return 0
+                fi
             fi
         fi
         report_status "HEALTHY" "$label" "($(command -v "$cmd"))" "$required"
@@ -325,7 +346,8 @@ if [[ "${VERIFY_MODELS:-0}" == "1" ]]; then
     elif ! command -v ollama >/dev/null 2>&1; then
         report_status "NOT INSTALLED" "Ollama CLI" "(ollama not on PATH)" true
     else
-        while IFS='|' read -r mtag expected_dig; do
+        # The lock file uses sha256sum format: "<digest>  <model-tag>".
+        while read -r expected_dig mtag; do
             [[ -z "$mtag" || "$mtag" == \#* ]] && continue
             actual_dig="$(ollama show "$mtag" --modelfile 2>/dev/null | grep -oE 'sha256-[0-9a-f]{64}' | head -1 || true)"
             if [[ -z "$actual_dig" ]]; then
@@ -1037,15 +1059,43 @@ assert_sysctl() {
     fi
 }
 
-assert_sysctl vm.swappiness        "${SWAPPINESS:-}"        "swappiness"
-assert_sysctl vm.dirty_background_bytes "${DIRTY_BG_BYTES:-}" "dirty_background_bytes"
-assert_sysctl vm.dirty_bytes       "${DIRTY_BYTES:-}"       "dirty_bytes"
-assert_sysctl vm.vfs_cache_pressure "${VFS_CACHE_PRESSURE:-}" "vfs_cache_pressure"
-assert_sysctl vm.page_cluster      "${VM_PAGE_CLUSTER:-}"   "page_cluster"
+# Stage 35 deploys the profile-scaled values only when ENABLE_VM_TUNING is on;
+# otherwise the shipped sysctl template is deployed verbatim, so the template
+# is the expected state (asserting profile values there failed every real
+# install with three mismatches).
+_SYSCTL_TPL="$REPO_DIR/system/sysctl/99-macubuntu-vm.conf"
+_tpl_sysctl() {
+    [[ -r "$_SYSCTL_TPL" ]] || return 0
+    sed -nE "s/^$1[[:space:]]*=[[:space:]]*([^#[:space:]]+).*/\1/p" "$_SYSCTL_TPL" 2>/dev/null | head -n1 || true
+}
+if is_true "${ENABLE_VM_TUNING:-false}" || [[ ! -r "$_SYSCTL_TPL" ]]; then
+    _exp_swappiness="${SWAPPINESS:-}";       _exp_dirty_bg="${DIRTY_BG_BYTES:-}"
+    _exp_dirty_bytes="${DIRTY_BYTES:-}";     _exp_vfs="${VFS_CACHE_PRESSURE:-}"
+    _exp_page_cluster="${VM_PAGE_CLUSTER:-}"
+else
+    _exp_swappiness="$(_tpl_sysctl 'vm\.swappiness')"
+    _exp_dirty_bg="$(_tpl_sysctl 'vm\.dirty_background_bytes')"
+    _exp_dirty_bytes="$(_tpl_sysctl 'vm\.dirty_bytes')"
+    _exp_vfs="$(_tpl_sysctl 'vm\.vfs_cache_pressure')"
+    _exp_page_cluster="$(_tpl_sysctl 'vm\.page-cluster')"
+fi
+assert_sysctl vm.swappiness        "${_exp_swappiness}"     "swappiness"
+assert_sysctl vm.dirty_background_bytes "${_exp_dirty_bg}"  "dirty_background_bytes"
+assert_sysctl vm.dirty_bytes       "${_exp_dirty_bytes}"    "dirty_bytes"
+assert_sysctl vm.vfs_cache_pressure "${_exp_vfs}"           "vfs_cache_pressure"
+assert_sysctl vm.page_cluster      "${_exp_page_cluster}"   "page_cluster"
 
 # 2. ZRAM size must match ZRAM_SIZE_EXPR evaluated against detected RAM
 if [[ -f /etc/systemd/zram-generator.conf ]]; then
-    ZRAM_CFG_SIZE="$(grep -oP 'zram-size = \K[0-9]+' /etc/systemd/zram-generator.conf 2>/dev/null || echo 0)"
+    # zram-generator accepts an expression ("ram", "ram / 2") or a bare
+    # number in MiB; evaluate the former against detected RAM.
+    ZRAM_CFG_RAW="$(grep -m1 '^zram-size' /etc/systemd/zram-generator.conf 2>/dev/null \
+        | sed -e 's/^zram-size[[:space:]]*=[[:space:]]*//' -e 's/[[:space:]]*#.*$//' -e 's/[[:space:]]*$//')"
+    if [[ "$ZRAM_CFG_RAW" =~ ^[0-9]+$ ]]; then
+        ZRAM_CFG_SIZE="$ZRAM_CFG_RAW"
+    else
+        ZRAM_CFG_SIZE="$(eval_zram_expr "${ZRAM_CFG_RAW:-0}" "$HW_RAM_MB" 2>/dev/null || echo 0)"
+    fi
     ZRAM_EXPECTED="$(eval_zram_expr "${ZRAM_SIZE_EXPR:-ram / 2}" "$HW_RAM_MB")"
     if [[ "$ZRAM_CFG_SIZE" -eq "$ZRAM_EXPECTED" ]]; then
         report_status "HEALTHY" "ZRAM size (ram_tier=$HW_RAM_TIER)" "${ZRAM_CFG_SIZE}M (expr=${ZRAM_SIZE_EXPR:-<not profiled>} -> ${ZRAM_EXPECTED}M)" "$HW_ASSERT"

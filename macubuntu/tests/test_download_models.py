@@ -164,8 +164,26 @@ def test_concurrent_downloads_share_one_transaction_lock(tmp_path, monkeypatch):
 def test_unverified_filenames_complete():
     expected = {n for n, spec in download_models.MANIFEST.items() if spec[2] is None}
     assert set(download_models.UNVERIFIED_FILENAMES) == expected
-    # All Agent 4 models are currently unpinned and must be counted.
-    assert len(expected) >= 22
+    # 18 clear-licence (MIT/Apache-2.0) pins are landed in MANIFEST with
+    # verified SHA-256 + exact sizes. The remaining 14 stay unpinned:
+    # 6 BLOCKED (no such repo/file on HF) + 8 resolved-but-flagged
+    # (licence "other"/NOT PUBLISHED/cc-by-nc/llama3.2 — owner review).
+    assert expected == {
+        "arch-router-1.5b-q3_k_m.gguf",
+        "gliner2-edge-multi.int8.onnx",
+        "knowledge-moe-32b-q4.gguf",
+        "lfm2.5-1.2b-thinking-q4_k_m.gguf",
+        "lfm2.5-vl-3b-q4.gguf",
+        "llama-3.2-3b-sql-instruct-q4.gguf",
+        "llama-guard-3-1b-q4.gguf",
+        "qwen2.5-coder-3b-q4.gguf",
+        "qwen3.5-32b-q4_k_m.gguf",
+        "qwen3.5-coder-7b-q4.gguf",
+        "readerlm-v2-1.5b-q5.gguf",
+        "skywork-or1-math-7b-q4.gguf",
+        "speechbrain-ecapa.onnx",
+        "yolov11-nano.onnx",
+    }
 
 
 def test_groups_partition_manifest():

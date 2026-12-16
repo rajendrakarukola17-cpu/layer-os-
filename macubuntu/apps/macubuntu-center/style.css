@@ -171,7 +171,8 @@ window {
 }
 
 .storage-segment {
-    height: 10px;
+    /* GTK CSS has no `height` property; min-height is the supported one. */
+    min-height: 10px;
     border-radius: 6px;
 }
 

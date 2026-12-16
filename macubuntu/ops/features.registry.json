@@ -17,7 +17,7 @@
     "units": [],
     "files": [],
     "post_install": [
-      "bash features/celina/install.sh"
+      "bash macubuntu/features/celina/install.sh"
     ],
     "install_check": "test -x \"$HOME/.local/bin/celina\" && test -x \"$HOME/.local/share/celina/venv/bin/python\" && test -f \"$HOME/.local/share/celina/app/celina_pkg/__main__.py\"",
     "notes": "pip is intentionally empty: Celina's Python deps are hash-pinned in features/celina/requirements.lock and installed by features/celina/install.sh (P4 D5 zero-unpinned rule). Do not add floating specs here."

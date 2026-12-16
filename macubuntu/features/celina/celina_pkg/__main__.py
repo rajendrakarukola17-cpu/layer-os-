@@ -33,7 +33,14 @@ def _log_backend_status() -> None:
         pass
 
 
-if __name__ == "__main__":
+def main() -> None:
+    """Single entry point for `python -m celina_pkg` and the zipapp.
+
+    The zipapp builder (`build-zipapp.sh --main celina_pkg.__main__:main`)
+    requires this callable to exist; previously the dispatch lived only
+    under the ``__main__`` guard, so every built .pyz failed its start
+    gate with AttributeError.
+    """
     if len(sys.argv) > 1 and sys.argv[1] == "tail":
         from .tail import main as tail_main
 
@@ -47,3 +54,7 @@ if __name__ == "__main__":
 
         _log_backend_status()
         main()
+
+
+if __name__ == "__main__":
+    main()

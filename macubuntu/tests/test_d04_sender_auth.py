@@ -107,3 +107,22 @@ def test_no_broker_dbus_export_exists_to_authenticate():
         or "AF_UNIX" in daemon
     )
     assert "SO_PEERCRED" in daemon or "_peer_uid" in daemon
+
+
+def test_island_export_has_bus_policy_and_owns_its_name():
+    """D-04 completion: the session policy scopes the island export and
+    the extension owns its well-known name (otherwise callers cannot
+    address /org/macubuntu/CelinaIsland at all)."""
+    import xml.etree.ElementTree as ET
+
+    conf = (MACUBUNTU / "system" / "dbus" / "org.macubuntu.Celina.conf").read_text(
+        encoding="utf-8"
+    )
+    ET.fromstring(conf)  # must stay well-formed busconfig XML
+    assert '<allow own="org.macubuntu.CelinaIsland"/>' in conf
+    assert 'send_destination="org.macubuntu.CelinaIsland"' in conf
+    assert 'send_interface="org.macubuntu.CelinaIsland"' in conf
+    assert 'receive_sender="org.macubuntu.CelinaIsland"' in conf
+    card = CARD.read_text(encoding="utf-8")
+    assert "own_name(" in card and "'org.macubuntu.CelinaIsland'" in card
+    assert "unown_name(this._busNameId)" in card

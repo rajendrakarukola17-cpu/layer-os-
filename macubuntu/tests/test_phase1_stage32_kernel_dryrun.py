@@ -98,15 +98,14 @@ def _assert_no_dangerous(stub_log):
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="bash required")
-def test_stage32_default_posture_skips_kernel_warns_sched_ext(stage_env):
+def test_stage32_default_posture_skips_kernel_and_sched_ext(stage_env):
     home, workdir, stub_log, env = stage_env
-    env["MACUBUNTU_SCHED_EXT_SYSFS"] = str(workdir / "no-such-sysfs")
-    env.pop("DRY_RUN", None)  # kernel defaults false; sched_ext defaults true
+    env.pop("DRY_RUN", None)  # kernel and sched_ext both default false (Ubuntu-native scheduler)
     before = _snapshot_tree(home)
     result = _run(env)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Low-latency kernel skipped (ENABLE_LOW_LATENCY_KERNEL=false)" in result.stdout
-    assert "sched_ext unavailable" in result.stdout
+    assert "sched_ext skipped (ENABLE_SCHED_EXT=false)" in result.stdout
     _assert_no_dangerous(stub_log)
     assert _snapshot_tree(home) == before
 
@@ -118,6 +117,7 @@ def test_stage32_xanmod_dry_run_echoes_everything_fires_nothing(stage_env, tmp_p
     fake_sysfs.mkdir()
     env["DRY_RUN"] = "1"
     env["ENABLE_LOW_LATENCY_KERNEL"] = "true"  # choice defaults to xanmod
+    env["ENABLE_SCHED_EXT"] = "true"  # off by default; opt in to exercise scx writes
     env["MACUBUNTU_SCHED_EXT_SYSFS"] = str(fake_sysfs)
     before = _snapshot_tree(home)
     result = _run(env)

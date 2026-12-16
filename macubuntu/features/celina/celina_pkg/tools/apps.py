@@ -829,8 +829,14 @@ def open_application(app_name: str) -> str:
                             fallback_match = entry
                     except OSError:
                         continue
-        if fallback_match is not None and launch_detached(["gtk-launch", fallback_match.name]):
-            return f"Launched {fallback_match.stem}."
+            # XDG precedence: a fallback (GenericName) match in a higher-priority
+            # dir (user-local first) wins over later system dirs — otherwise a
+            # system app whose Name matches (e.g. org.gnome.Papers for
+            # "document viewer") silently shadows the user's own entry.
+            if fallback_match is not None:
+                if launch_detached(["gtk-launch", fallback_match.name]):
+                    return f"Launched {fallback_match.stem}."
+                fallback_match = None
 
     # 6. Seamless web fallback for popular services (so 'open spotify' works even before desktop install)
     if key in WEB_APPS:

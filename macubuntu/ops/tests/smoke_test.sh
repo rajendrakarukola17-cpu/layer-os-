@@ -162,7 +162,7 @@ else
 fi
 
 if need scrcpy; then run "scrcpy: --version" scrcpy --version; else skip "scrcpy" "not installed"; fi
-if need uxplay; then run "uxplay: --version" uxplay --version; else skip "uxplay" "not installed"; fi
+if need uxplay; then run "uxplay: -h" uxplay -h; else skip "uxplay" "not installed"; fi
 if need shairport-sync; then run "shairport-sync: --version" shairport-sync --version; else skip "shairport-sync" "not installed"; fi
 if need idevice_id; then run "libimobiledevice: idevice_id -l" bash -c 'idevice_id -l >/dev/null 2>&1 || true'; else skip "libimobiledevice" "not installed"; fi
 if need adb; then run "adb: version" adb version; else skip "adb" "not installed"; fi

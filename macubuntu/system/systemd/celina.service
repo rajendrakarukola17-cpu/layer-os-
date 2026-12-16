@@ -11,6 +11,7 @@ ExecStart=%h/.local/bin/celina-dbus --daemon
 Restart=on-failure
 RestartSec=3
 OOMScoreAdjust=-200
+Slice=celina-ai.slice
 MemoryHigh=128M
 MemoryMax=512M
 CPUQuota=25%

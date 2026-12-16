@@ -154,7 +154,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     if args.apply:
-        print("Cutover apply is disabled pending coordinated migration and recovery; no paths were inspected", file=sys.stderr)
+        print(
+            "Cutover apply is disabled pending coordinated migration and recovery; no paths were inspected",
+            file=sys.stderr,
+        )
         return 2
     if args.writers_stopped:
         parser.error("--writers-stopped requires --apply, which is disabled")

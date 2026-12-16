@@ -96,6 +96,11 @@ const Gio = {
     emit_signal: () => { calls.signals++; },
     call: () => {},
   } },
+  // D-04 completion: the card owns org.macubuntu.CelinaIsland via
+  // Gio.Bus.own_name and releases it on destroy.
+  Bus: { own_name: () => 1, unown_name: () => {} },
+  BusType: { SESSION: 0 },
+  BusNameOwnerFlags: { NONE: 0 },
 };
 const St = { BoxLayout: FakeActor, Label: FakeActor, Button: FakeActor };
 const Clutter = { AnimationMode: {} };

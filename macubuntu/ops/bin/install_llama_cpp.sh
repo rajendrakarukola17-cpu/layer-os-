@@ -22,18 +22,41 @@ if [[ "${1:-}" == "--prefix" && -n "${2:-}" ]]; then
     PREFIX="$2"
 fi
 
+# A binary is only "already installed" if it reports the pinned build.
+# Accepting any llama-server would let an unpinned distro package (e.g.
+# Ubuntu's 8681) bypass the pin entirely.
+# Upstream b13024 prints "version: 1.1.1-dev (build 1, commit 2ed8d09)" —
+# a 7-character short commit and a build number that is NOT the tag digit
+# sequence, so the pin check must accept the 7-char commit prefix (and the
+# 8-char prefix / tag digits for other builds).
+version_matches_pin() {
+    local binary="$1" version_out
+    version_out="$("$binary" --version 2>&1 || true)"
+    [[ "$version_out" == *"${LLAMA_CPP_COMMIT:0:7}"* || "$version_out" == *"${LLAMA_CPP_COMMIT:0:8}"* || "$version_out" == *"${LLAMA_CPP_TAG#b}"* ]]
+}
+
 if command -v llama-server >/dev/null 2>&1; then
-    echo "llama-server already installed at $(command -v llama-server)"
-    exit 0
+    if version_matches_pin "$(command -v llama-server)"; then
+        echo "llama-server already installed at $(command -v llama-server) (matches pin $LLAMA_CPP_TAG)"
+        exit 0
+    fi
+    echo "Found an unpinned llama-server at $(command -v llama-server); building pinned $LLAMA_CPP_TAG instead."
 fi
 
-# Try package manager first if available
+# Try package manager first, but only accept it if it matches the pin.
+# A distro package that does not match, or a TRANSIENT apt failure (dpkg lock
+# held by unattended-upgrades, network hiccup), falls through to the pinned
+# source build — which does the authoritative commit + version verification —
+# instead of aborting the whole installation.
 if command -v apt-get >/dev/null 2>&1 && apt-cache show llama.cpp >/dev/null 2>&1; then
-    sudo apt-get update -qq
-    sudo apt-get install -y llama.cpp
-    if command -v llama-server >/dev/null 2>&1; then
-        echo "Installed llama-server via apt-get"
-        exit 0
+    if sudo apt-get update -qq && sudo apt-get install -y llama.cpp; then
+        if command -v llama-server >/dev/null 2>&1 && version_matches_pin "$(command -v llama-server)"; then
+            echo "Installed pinned llama-server via apt-get"
+            exit 0
+        fi
+        echo "apt llama.cpp does not match pin $LLAMA_CPP_TAG; continuing with pinned source build." >&2
+    else
+        echo "apt path unavailable (transient failure); continuing with pinned source build." >&2
     fi
 fi
 
@@ -51,23 +74,31 @@ if [[ "$ACTUAL_COMMIT" != "$LLAMA_CPP_COMMIT" ]]; then
     exit 1
 fi
 
+# CMAKE_INSTALL_RPATH: an installed binary in a custom --prefix must find its
+# shared libs (libllama-server-impl.so etc.); without it the libs stay
+# RUNPATH-less and the installed binary fails to start unless the prefix/lib
+# happens to be in ld.so.conf.
 cmake -S "$BUILD_DIR" -B "$BUILD_DIR/build" \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+    -DCMAKE_INSTALL_RPATH="$PREFIX/lib" \
     -DGGML_AVX2=ON \
     -DLLAMA_BUILD_SERVER=ON \
     -DLLAMA_BUILD_TESTS=OFF
 
-cmake --build "$BUILD_DIR/build" --target llama-server -j"$(nproc)"
+# Build all configured targets: the upstream install rules try to install
+# every configured tool/example, so a --target llama-server-only build fails
+# `cmake --install` on the first unbuilt target.
+cmake --build "$BUILD_DIR/build" -j"$(nproc)"
 sudo cmake --install "$BUILD_DIR/build" --prefix "$PREFIX"
+sudo ldconfig 2>/dev/null || true
 rm -rf "$BUILD_DIR"
 
 # The built binary must report the pinned build: llama-server --version
-# prints "version: <build-number> (<short-commit>)". Accept either the
-# pinned short commit or the release build number (tag b13024 -> 13024);
-# anything else means the installed binary is not what was pinned.
+# prints "version: <build-number> (build N, commit <7-char>)".
+# Anything else means the installed binary is not what was pinned.
 VERSION_OUT="$("${PREFIX}/bin/llama-server" --version 2>&1 || true)"
-if [[ "$VERSION_OUT" != *"${LLAMA_CPP_COMMIT:0:8}"* && "$VERSION_OUT" != *"${LLAMA_CPP_TAG#b}"* ]]; then
+if [[ "$VERSION_OUT" != *"${LLAMA_CPP_COMMIT:0:7}"* && "$VERSION_OUT" != *"${LLAMA_CPP_COMMIT:0:8}"* && "$VERSION_OUT" != *"${LLAMA_CPP_TAG#b}"* ]]; then
     echo "ERROR: installed llama-server version does not match the pin (tag $LLAMA_CPP_TAG, commit $LLAMA_CPP_COMMIT)" >&2
     echo "  llama-server --version said: ${VERSION_OUT:-<no output>}" >&2
     exit 1

@@ -186,6 +186,7 @@ def test_stage45_dry_run_opted_in(stage_env):
 @pytest.mark.skipif(shutil.which("bash") is None, reason="bash required")
 def test_stage46_dry_run_no_profile_skips(stage_env):
     home, stub_log, env = stage_env
+    env["ENABLE_FIREFOX_TUNING"] = "true"  # off by default (Ubuntu manages Firefox natively)
     before = _snapshot_tree(home)
     result = _run("46-browser-tuning.sh", env)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -199,6 +200,7 @@ def test_stage46_dry_run_with_profile_echoes_only(stage_env):
     home, stub_log, env = stage_env
     profile = home / ".mozilla" / "firefox" / "abc123.default-release"
     profile.mkdir(parents=True)
+    env["ENABLE_FIREFOX_TUNING"] = "true"  # off by default; opt in to exercise the deploy path
     env["ENABLE_CHROME_OZONE_WAYLAND"] = "true"
     before = _snapshot_tree(home)
     result = _run("46-browser-tuning.sh", env)
