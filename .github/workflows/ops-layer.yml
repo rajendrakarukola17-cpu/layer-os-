@@ -90,7 +90,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y jq
-          python3 -m pip install --upgrade pip==24.3.1
+          python3 -m pip install --upgrade pip==26.3.1
           python3 -m pip install -r tools/requirements-ci.txt
 
       - name: Gate — celina_pkg modules actually import (F-27, runtime tier)

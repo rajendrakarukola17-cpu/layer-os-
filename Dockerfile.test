@@ -18,4 +18,6 @@ RUN python3.12 -m venv /home/tester/venv \
     && /home/tester/venv/bin/pip install --no-cache-dir -r /tmp/requirements.txt -r /tmp/requirements-dev.txt -r /tmp/requirements-ci.txt
 
 ENV PATH="/home/tester/venv/bin:$PATH"
+# Ephemeral one-shot test runner (no long-running daemon); disable healthcheck explicitly (Trivy DS-0026).
+HEALTHCHECK NONE
 CMD ["bash", "-c", "cp -a /workspace /home/tester/work && cd /home/tester/work/macubuntu && PYTHONPATH=features/celina pytest tests/ -q -p no:cacheprovider"]
