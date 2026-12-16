@@ -1,0 +1,172 @@
+name: Temporary Trivy Scan
+
+on:
+  push:
+    branches: ["arena/b276f3fb-rayanos-phase1"]
+
+permissions:
+  contents: read
+
+jobs:
+  trivy-fs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Install Trivy v0.77.0
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
+
+      - name: Run Trivy filesystem scans
+        id: scan
+        run: |
+          set -euo pipefail
+          # Pass 1: full default + all requirements*/.lock + comprehensive + license-full + dev deps
+          trivy fs \
+            --scanners vuln,misconfig,secret,license \
+            --license-full \
+            --include-dev-deps \
+            --detection-priority comprehensive \
+            --list-all-pkgs \
+            --show-suppressed \
+            --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL \
+            --file-patterns 'pip:requirements-.*\.txt$' \
+            --file-patterns 'pip:requirements.*\.lock$' \
+            --skip-dirs .git \
+            --format json \
+            -o /tmp/trivy-full.json \
+            . 2>/tmp/trivy-full.err
+
+          # Pass 2: secrets with tests/markdown/examples allow-rules disabled
+          cat <<'EOF' > /tmp/trivy-secret-strict.yaml
+          disable-allow-rules:
+            - tests
+            - markdown
+            - examples
+          EOF
+          trivy fs \
+            --scanners secret \
+            --secret-config /tmp/trivy-secret-strict.yaml \
+            --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL \
+            --skip-dirs .git \
+            --format json \
+            -o /tmp/trivy-secrets-strict.json \
+            . 2>/tmp/trivy-secrets-strict.err
+
+          # Pass 3: print version & DB metadata (now downloaded)
+          trivy --version > /tmp/trivy-version.txt
+
+          # Emit redacted structured report via annotations (10 per level per step, chunked)
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          def emit(level, title, text):
+              safe = text.replace("%", "%25").replace("\r", "").replace("\n", " || ")
+              # Chunk to <= 3500 chars per annotation
+              for idx, i in enumerate(range(0, len(safe), 3500), 1):
+                  chunk = safe[i:i+3500]
+                  print(f"::{level} title={title}#{idx}::{chunk}")
+
+          ver = Path("/tmp/trivy-version.txt").read_text(encoding="utf-8").strip()
+          emit("notice", "trivy-version", ver)
+
+          data = json.loads(Path("/tmp/trivy-full.json").read_text(encoding="utf-8"))
+          results = data.get("Results") or []
+          targets = []
+          vulns = []
+          misconfigs = []
+          secrets = []
+          licenses = []
+          for r in results:
+              t = r.get("Target", "")
+              cls = r.get("Class", "")
+              typ = r.get("Type", "")
+              pkgs = r.get("Packages") or []
+              vs = r.get("Vulnerabilities") or []
+              ms = r.get("Misconfigurations") or []
+              ss = r.get("Secrets") or []
+              ls = r.get("Licenses") or []
+              mvs = (r.get("ModifiedFindings") or [])
+              targets.append(f"{t} [{cls}/{typ} pkgs={len(pkgs)} v={len(vs)} m={len(ms)} s={len(ss)} l={len(ls)} mod={len(mvs)}]")
+              for v in vs:
+                  vulns.append(
+                      f"[{v.get('Severity')}] {v.get('VulnerabilityID')} {v.get('PkgName')}=={v.get('InstalledVersion')} "
+                      f"fix={v.get('FixedVersion') or 'NONE'} target={t} status={v.get('Status')} title={(v.get('Title') or '')[:80]}"
+                  )
+              for m in ms:
+                  cm = m.get("CauseMetadata") or {}
+                  misconfigs.append(
+                      f"[{m.get('Severity')}] {m.get('ID')} (avd={m.get('AVDID')}) {m.get('Status')} "
+                      f"target={t}:{cm.get('StartLine')}-{cm.get('EndLine')} msg={(m.get('Message') or m.get('Title') or '')[:120]}"
+                  )
+              for s in ss:
+                  secrets.append(
+                      f"[{s.get('Severity')}] {s.get('RuleID')} cat={s.get('Category')} "
+                      f"target={t}:{s.get('StartLine')}-{s.get('EndLine')} title={s.get('Title')} (REDACTED)"
+                  )
+              for l in ls:
+                  licenses.append(
+                      f"[{l.get('Severity')}] {l.get('Name')} cat={l.get('Category')} "
+                      f"conf={l.get('Confidence')} pkg={l.get('PkgName')} file={l.get('FilePath')} target={t}"
+                  )
+              for mf in mvs:
+                  vulns.append(f"[MOD/{mf.get('Type')}] target={t} status={mf.get('Status')} stmt={mf.get('Statement')}")
+
+          sdata = json.loads(Path("/tmp/trivy-secrets-strict.json").read_text(encoding="utf-8"))
+          strict_secrets = []
+          for r in (sdata.get("Results") or []):
+              t = r.get("Target", "")
+              for s in (r.get("Secrets") or []):
+                  strict_secrets.append(
+                      f"[{s.get('Severity')}] {s.get('RuleID')} target={t}:{s.get('StartLine')}-{s.get('EndLine')} title={s.get('Title')} (REDACTED)"
+                  )
+
+          emit("notice", "trivy-summary", f"targets={len(targets)} vulns={len(vulns)} misconfigs={len(misconfigs)} secrets={len(secrets)} licenses={len(licenses)} strict_secrets={len(strict_secrets)}")
+          if targets:
+              emit("notice", "trivy-targets", "\n".join(targets))
+          if vulns:
+              emit("warning", "trivy-vulns", "\n".join(vulns))
+          if misconfigs:
+              emit("warning", "trivy-misconfigs", "\n".join(misconfigs))
+          if secrets:
+              emit("warning", "trivy-secrets", "\n".join(secrets))
+          if strict_secrets:
+              emit("notice", "trivy-secrets-strict", "\n".join(strict_secrets))
+          if licenses:
+              emit("warning", "trivy-licenses", "\n".join(licenses))
+
+          err_txt = Path("/tmp/trivy-full.err").read_text(encoding="utf-8")
+          err_lines = [ln for ln in err_txt.splitlines() if "WARN" in ln or "ERROR" in ln or "FATAL" in ln]
+          if err_lines:
+              emit("notice", "trivy-stderr", "\n".join(err_lines[:40]))
+
+          # Also write step summary (redacted)
+          summary = Path("/tmp/trivy-summary.md")
+          summary.write_text(
+              f"## Trivy v0.77.0 Scan\n\n- Targets: {len(targets)}\n- Vulns: {len(vulns)}\n- Misconfigs: {len(misconfigs)}\n- Secrets: {len(secrets)}\n- Strict secrets: {len(strict_secrets)}\n- Licenses: {len(licenses)}\n",
+              encoding="utf-8",
+          )
+          with open(Path("/dev/null"), "w") as _:
+              pass
+          import os
+          if "GITHUB_STEP_SUMMARY" in os.environ:
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+                  fh.write(summary.read_text(encoding="utf-8"))
+          PY
+
+      - name: Emit Trivy stderr on failure
+        if: failure()
+        run: |
+          for f in /tmp/trivy-full.err /tmp/trivy-secrets-strict.err; do
+            if [ -f "$f" ]; then
+              msg="$(tail -c 2500 "$f" | tr '\n' ' ' | tr -d '\r')"
+              echo "::error title=$(basename "$f")::$msg"
+            fi
+          done
+
