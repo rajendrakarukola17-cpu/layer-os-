@@ -1,0 +1,47 @@
+{
+  "pinned_binary": "/tmp/opencode/llama-e2e/bin/llama-server",
+  "model_path": "/tmp/opencode/models-test/smollm2-135m-q4_k_m.gguf",
+  "port": 8091,
+  "binary_version": "version: 1.1.1-dev (build 1, commit 2ed8d09)",
+  "baseline_mem_available_mb": 4072.2265625,
+  "running_after_start": true,
+  "load_error": null,
+  "owned_pid": 111096,
+  "owned_argv": [
+    "/tmp/opencode/llama-e2e/bin/llama-server",
+    "-m",
+    "/tmp/opencode/models-test/smollm2-135m-q4_k_m.gguf",
+    "-c",
+    "2048",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "8091",
+    "--sleep-idle-seconds",
+    "60",
+    "--models-memory-margin",
+    "256"
+  ],
+  "owned_starttime": 610969,
+  "model_in_argv": true,
+  "rss_during_mb": 194.5234375,
+  "mem_available_during_mb": 3982.515625,
+  "served_model_strict": "/tmp/opencode/models-test/smollm2-135m-q4_k_m.gguf",
+  "identity_ambiguity": "",
+  "identity_matches_model": true,
+  "port_open_during": true,
+  "chat_error": null,
+  "reply_text": "Reply with the single word OK.",
+  "reply_model_field": "/tmp/opencode/models-test/smollm2-135m-q4_k_m.gguf",
+  "unload_confirmed": true,
+  "after_unload": {
+    "child_gone": true,
+    "port_free": true,
+    "rss_after_mb": null,
+    "mem_available_after_mb": 4000.35546875,
+    "port_free_after_settle": true
+  },
+  "mem_released_to_baseline_pct": 98.2
+}
+
+==== V5 owned-lifecycle result: PASS ====

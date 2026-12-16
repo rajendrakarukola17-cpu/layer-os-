@@ -7,6 +7,34 @@
 
 ---
 
+## VM Execution — 2026-12-16 (candidate `434aeb2`)
+
+**Host:** Ubuntu 26.04 (Resolute), kernel 7.0.0-48-generic, 8 GB RAM,
+VirtualBox, GNOME 50.1 Wayland, systemd 259. CPU only (llvmpipe; no GPU).
+
+| Item | Result |
+|---|---|
+| Hosted CI on `434aeb2` | **PASS** — 12 success + 1 skipped (release); Celina lint/security/test, CodeQL ×5, Codacy, ops-layer ×2, macubuntu Security |
+| G07 pinned `llama.cpp` b13024 end-to-end install | **PASS** — rejected unpinned apt 8681, cloned pinned commit `2ed8d097`, built, installed (RPATH), version check `commit 2ed8d09` matches pin |
+| Pinned worker GGUF (`smollm2-135m-q4_k_m.gguf`) | **PASS** — 105,454,432 bytes, SHA-256 `2e8040ce…` matches MANIFEST pin |
+| V5 Gear 0.5 owned lifecycle + memory release (CPU) | **PASS** — real `LlamaServer` + pinned binary/model: strict identity, real chat, RSS 194.5 MB during, 98.2% baseline after, child gone + port free |
+| V9 persistent cleanup latch across process restarts | **PASS (process-restart)** — real `gear05` latch + `gear05-latch` CLI; guest reboot NOT performed |
+
+Artifacts: `docs/real-pc-campaign-2026-12/vm-evidence-2026-12-16/`.
+Installer bugs found+fixed by this live run (commits `12b9583`, `434aeb2`):
+7-char short-commit rejection, transient-apt-failure abort, `--target
+llama-server`-only install failure, missing install RPATH.
+
+**Local full-suite note (this checkout path only):** running the suite from a
+path containing a space (`Documents/Default Project`) surfaces 3 pre-existing
+dry-run failures that reproduce on clean `origin/main` and are unrelated to
+the llama.cpp change — 2 tests build an unquoted `bash {repo_root}/install.sh`
+string, and stage 99's dry-run writes `~/.local/share/celina/telemetry/` into
+HOME. CI (space-free checkout) is green. The last fully-green local run
+(7,212 / 0 / 18) was at `199deba` in a space-free checkout.
+
+---
+
 ## Static Gates (verify_layer.sh)
 
 | Gate | Result |
@@ -241,7 +269,9 @@ Every FAIL/DEGRADED item in the attached real-PC campaign
 | G4-3 Voice E2E | Requires real audio hardware + Ollama model |
 | G4-4 Memory pressure | Requires 60-min RSS/swap soak test |
 | G4-5 Live GNOME approval UI | Requires live desktop session + screenshots |
-| G4-7 Socket activation | Requires broker daemon + LISTEN_FDS test |
+| G4-7 Socket activation | **PASS** (live `systemd-socket-activate`, fd 3/4 adopted; see RELEASE_STATUS G06) — no longer blocked |
 | G4-8 Rollback/uninstall | Requires live install + rollback test |
+| V5/V9 GPU + reboot remainder | V5/V9 CPU/process-restart portions PASS (2026-12-16); GPU VRAM-release, live-child unconfirmed-cleanup fault injection, and guest reboot still NOT VERIFIED |
+| G01/G08 GPU memory release | Emulated VMSVGA / llvmpipe — no Vulkan device; needs a real GPU host |
 
 **Release verdict: NOT RELEASE-VERIFIED — NO-GO** (per repo docs; blocked on RY-03 and G4)
