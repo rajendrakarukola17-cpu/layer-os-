@@ -1058,15 +1058,43 @@ assert_sysctl() {
     fi
 }
 
-assert_sysctl vm.swappiness        "${SWAPPINESS:-}"        "swappiness"
-assert_sysctl vm.dirty_background_bytes "${DIRTY_BG_BYTES:-}" "dirty_background_bytes"
-assert_sysctl vm.dirty_bytes       "${DIRTY_BYTES:-}"       "dirty_bytes"
-assert_sysctl vm.vfs_cache_pressure "${VFS_CACHE_PRESSURE:-}" "vfs_cache_pressure"
-assert_sysctl vm.page_cluster      "${VM_PAGE_CLUSTER:-}"   "page_cluster"
+# Stage 35 deploys the profile-scaled values only when ENABLE_VM_TUNING is on;
+# otherwise the shipped sysctl template is deployed verbatim, so the template
+# is the expected state (asserting profile values there failed every real
+# install with three mismatches).
+_SYSCTL_TPL="$REPO_DIR/system/sysctl/99-macubuntu-vm.conf"
+_tpl_sysctl() {
+    [[ -r "$_SYSCTL_TPL" ]] || return 0
+    sed -nE "s/^$1[[:space:]]*=[[:space:]]*([^#[:space:]]+).*/\1/p" "$_SYSCTL_TPL" 2>/dev/null | head -n1 || true
+}
+if is_true "${ENABLE_VM_TUNING:-false}" || [[ ! -r "$_SYSCTL_TPL" ]]; then
+    _exp_swappiness="${SWAPPINESS:-}";       _exp_dirty_bg="${DIRTY_BG_BYTES:-}"
+    _exp_dirty_bytes="${DIRTY_BYTES:-}";     _exp_vfs="${VFS_CACHE_PRESSURE:-}"
+    _exp_page_cluster="${VM_PAGE_CLUSTER:-}"
+else
+    _exp_swappiness="$(_tpl_sysctl 'vm\.swappiness')"
+    _exp_dirty_bg="$(_tpl_sysctl 'vm\.dirty_background_bytes')"
+    _exp_dirty_bytes="$(_tpl_sysctl 'vm\.dirty_bytes')"
+    _exp_vfs="$(_tpl_sysctl 'vm\.vfs_cache_pressure')"
+    _exp_page_cluster="$(_tpl_sysctl 'vm\.page-cluster')"
+fi
+assert_sysctl vm.swappiness        "${_exp_swappiness}"     "swappiness"
+assert_sysctl vm.dirty_background_bytes "${_exp_dirty_bg}"  "dirty_background_bytes"
+assert_sysctl vm.dirty_bytes       "${_exp_dirty_bytes}"    "dirty_bytes"
+assert_sysctl vm.vfs_cache_pressure "${_exp_vfs}"           "vfs_cache_pressure"
+assert_sysctl vm.page_cluster      "${_exp_page_cluster}"   "page_cluster"
 
 # 2. ZRAM size must match ZRAM_SIZE_EXPR evaluated against detected RAM
 if [[ -f /etc/systemd/zram-generator.conf ]]; then
-    ZRAM_CFG_SIZE="$(grep -oP 'zram-size = \K[0-9]+' /etc/systemd/zram-generator.conf 2>/dev/null || echo 0)"
+    # zram-generator accepts an expression ("ram", "ram / 2") or a bare
+    # number in MiB; evaluate the former against detected RAM.
+    ZRAM_CFG_RAW="$(grep -m1 '^zram-size' /etc/systemd/zram-generator.conf 2>/dev/null \
+        | sed -e 's/^zram-size[[:space:]]*=[[:space:]]*//' -e 's/[[:space:]]*#.*$//' -e 's/[[:space:]]*$//')"
+    if [[ "$ZRAM_CFG_RAW" =~ ^[0-9]+$ ]]; then
+        ZRAM_CFG_SIZE="$ZRAM_CFG_RAW"
+    else
+        ZRAM_CFG_SIZE="$(eval_zram_expr "${ZRAM_CFG_RAW:-0}" "$HW_RAM_MB" 2>/dev/null || echo 0)"
+    fi
     ZRAM_EXPECTED="$(eval_zram_expr "${ZRAM_SIZE_EXPR:-ram / 2}" "$HW_RAM_MB")"
     if [[ "$ZRAM_CFG_SIZE" -eq "$ZRAM_EXPECTED" ]]; then
         report_status "HEALTHY" "ZRAM size (ram_tier=$HW_RAM_TIER)" "${ZRAM_CFG_SIZE}M (expr=${ZRAM_SIZE_EXPR:-<not profiled>} -> ${ZRAM_EXPECTED}M)" "$HW_ASSERT"

@@ -24,6 +24,24 @@ _zram_size_mb() {
     echo "$size"
 }
 
+# Restarting the zram setup unit while /dev/zram0 is an active swap device
+# fails: zram-generator cannot (re)write comp_algorithm/disksize on a device
+# in use (EBUSY), and the unit is left failed. Only reconfigure when the swap
+# is empty (or absent); a loaded device keeps serving and the new config
+# applies at the next boot.
+_zram_restart_unit() {
+    local used
+    used="$(awk '/^\/dev\/zram0[[:space:]]/{print $4}' /proc/swaps 2>/dev/null || true)"
+    if [[ -n "$used" && "$used" != "0" ]]; then
+        echo "      ℹ️  zram0 swap in use (${used}); keeping the running device (new size applies after reboot)"
+        return 0
+    fi
+    if [[ -n "$used" ]]; then
+        run sudo swapoff /dev/zram0 2>/dev/null || true
+    fi
+    run sudo systemctl restart systemd-zram-setup@zram0.service 2>/dev/null || true
+}
+
 if apt_has systemd-zram-generator; then
     step "Configuring native systemd-zram-generator (zstd, tier-scaled RAM)..."
     if [[ "$DRY_RUN" != "1" ]] && dpkg -s zram-tools >/dev/null 2>&1; then
@@ -32,11 +50,13 @@ if apt_has systemd-zram-generator; then
     apt_install systemd-zram-generator || record_fail "systemd-zram-generator"
     zram_sz="$(_zram_size_mb)"
     if [[ "$DRY_RUN" == "1" ]]; then
-        echo "      [dry-run] would write /etc/systemd/zram-generator.conf zram-size=${zram_sz}M tier=$(detect_hw_tier)"
+        echo "      [dry-run] would write /etc/systemd/zram-generator.conf zram-size=${zram_sz} tier=$(detect_hw_tier)"
     else
         {
             echo "[zram0]"
-            echo "zram-size = ${zram_sz}M"
+            # No unit suffix: zram-generator reads bare numbers as MiB and
+            # "M" as SI mega, which turned 8188M into an 8 PB device (ENOMEM).
+            echo "zram-size = ${zram_sz}"
             echo "compression-algorithm = zstd"
             echo "swap-priority = 100"
             echo "fs-type = swap"
@@ -47,7 +67,7 @@ if apt_has systemd-zram-generator; then
         echo "      [dry-run] would modprobe zram, restart systemd-zram-setup@zram0.service, verify /dev/zram0, and fall back to zram-tools if missing"
     else
         run sudo modprobe zram 2>/dev/null || true
-        run sudo systemctl restart systemd-zram-setup@zram0.service 2>/dev/null || true
+        _zram_restart_unit
         # Real-PC finding (RPC-P7-52): generator conf + restart can silently
         # produce no device (zramctl empty, /swap.img used instead). Verify
         # activation and fall back to zram-tools rather than reporting success.
@@ -70,13 +90,15 @@ else
     apt_install zram-tools || record_fail "zram-tools"
     zram_sz="$(_zram_size_mb)"
     if [[ "$DRY_RUN" == "1" ]]; then
-        echo "      [dry-run] would write /etc/default/zramswap zram-size=${zram_sz}M"
+        echo "      [dry-run] would write /etc/default/zramswap ALGO=zstd SIZE=${zram_sz} PRIORITY=100"
     else
         {
             echo "# Tier-scaled ZRAM size ($(detect_hw_tier))"
-            echo "ZRAM_SIZE=${zram_sz}M"
-            echo "COMPRESSION_ALGORITHM=zstd"
-            echo "SWAP_PRIORITY=100"
+            # zramswap reads ALGO / SIZE (MiB) / PRIORITY; PERCENT would
+            # override SIZE, so it is deliberately not written.
+            echo "ALGO=zstd"
+            echo "SIZE=${zram_sz}"
+            echo "PRIORITY=100"
         } | write_root_file /etc/default/zramswap 644
     fi
     systemctl_enable zramswap || record_fail "systemctl enable zramswap"
@@ -134,13 +156,13 @@ else
         *)             ZRAM_SIZE_MB="$(( HW_RAM_MB / 2 ))" ;;
     esac
     if [[ -f /etc/systemd/zram-generator.conf ]]; then
-        ZRAM_CONF_MOD="$(sed "s/^zram-size = .*M/zram-size = ${ZRAM_SIZE_MB}M/" /etc/systemd/zram-generator.conf)"
+        ZRAM_CONF_MOD="$(sed "s/^zram-size = .*/zram-size = ${ZRAM_SIZE_MB}/" /etc/systemd/zram-generator.conf)"
         printf '%s\n' "$ZRAM_CONF_MOD" | write_root_file /etc/systemd/zram-generator.conf 644
         run sudo systemctl daemon-reload 2>/dev/null || true
-        run sudo systemctl restart systemd-zram-setup@zram0.service 2>/dev/null || true
+        _zram_restart_unit
     fi
     if [[ -f /etc/default/zramswap ]]; then
-        ZRAMSWAP_MOD="$(sed "s/^ZRAM_SIZE=.*M/ZRAM_SIZE=${ZRAM_SIZE_MB}M/" /etc/default/zramswap)"
+        ZRAMSWAP_MOD="$(sed -e "s/^ALGO=.*/ALGO=zstd/" -e "s/^SIZE=.*/SIZE=${ZRAM_SIZE_MB}/" -e "s/^PERCENT=.*/# PERCENT disabled: SIZE is tier-scaled/" /etc/default/zramswap)"
         printf '%s\n' "$ZRAMSWAP_MOD" | write_root_file /etc/default/zramswap 644
         run sudo systemctl restart zramswap 2>/dev/null || true
     fi
