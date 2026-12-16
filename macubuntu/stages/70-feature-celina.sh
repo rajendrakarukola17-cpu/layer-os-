@@ -261,7 +261,11 @@ elif [[ -n "$FINAL_OLLAMA_MODEL" && "$FINAL_OLLAMA_MODEL" != "auto" ]]; then
         # Record a digest only after a successful pull. A reported digest is not
         # independent provenance or proof that the model runs on this machine.
         DIGESTS_FILE="$HOME/.config/celina/model-digests.sha256"
-        DIGEST="$(ollama show "${FINAL_OLLAMA_MODEL}" 2>/dev/null | grep -i 'digest:' | awk '{print $2}' || true)"
+        # `ollama show` has no "digest:" line in current releases; the
+        # weights blob in --modelfile is the stable identity, and it is the
+        # same value stage 99 re-derives when verifying.
+        DIGEST="$(ollama show "${FINAL_OLLAMA_MODEL}" --modelfile 2>/dev/null \
+            | grep -oE 'sha256-[0-9a-f]{64}' | head -n1 || true)"
         if [[ -n "$DIGEST" ]]; then
             ensure_private_dir "$HOME/.config/celina"
             echo "${DIGEST}  ${FINAL_OLLAMA_MODEL}" | write_user_file "$DIGESTS_FILE" 600

@@ -346,7 +346,8 @@ if [[ "${VERIFY_MODELS:-0}" == "1" ]]; then
     elif ! command -v ollama >/dev/null 2>&1; then
         report_status "NOT INSTALLED" "Ollama CLI" "(ollama not on PATH)" true
     else
-        while IFS='|' read -r mtag expected_dig; do
+        # The lock file uses sha256sum format: "<digest>  <model-tag>".
+        while read -r expected_dig mtag; do
             [[ -z "$mtag" || "$mtag" == \#* ]] && continue
             actual_dig="$(ollama show "$mtag" --modelfile 2>/dev/null | grep -oE 'sha256-[0-9a-f]{64}' | head -1 || true)"
             if [[ -z "$actual_dig" ]]; then
