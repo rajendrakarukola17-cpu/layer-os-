@@ -187,7 +187,14 @@ ULAUNCHER_SEL="false"
 
 echo ""
 echo "--- Built-In Celina & Launcher Commands ---"
-check_cmd ollama           "Ollama Local LLM"    true  "$CELINA_SEL" "ollama --version"
+# On <= 8 GB, llama.cpp (llama_server.py) is the primary local engine and
+# Ollama is optional; requiring it would fail a supported configuration.
+_RAM_MB_NOW="$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)"
+_OLLAMA_REQUIRED="$CELINA_SEL"
+if (( _RAM_MB_NOW > 0 && _RAM_MB_NOW <= 8192 )); then
+    _OLLAMA_REQUIRED=false
+fi
+check_cmd ollama           "Ollama Local LLM"    "$_OLLAMA_REQUIRED"  "$CELINA_SEL" "ollama --version"
 check_cmd rofi             "Rofi Spotlight"      true  "$CELINA_SEL"
 check_cmd bwrap            "Bubblewrap Sandbox"  true  "$CELINA_SEL" "bwrap --version"
 check_cmd tesseract        "Tesseract OCR"       false "$CELINA_SEL"
@@ -218,7 +225,7 @@ check_service systemd-zram-setup@zram0.service system "ZRAM Generator"          
 check_service systemd-oomd                     system "systemd-oomd Guard"       false true
 check_service power-profiles-daemon            system "Power Profiles Daemon"    false "$PPD_SEL"
 check_service tlp                              system "TLP Power Manager"        false "$TLP_SEL"
-check_service ollama                           system "Ollama Service"           true  "$CELINA_SEL"
+check_service ollama                           system "Ollama Service"           "$_OLLAMA_REQUIRED"  "$CELINA_SEL"
 check_service celina-eventd.service            user   "Celina OS Event Daemon"   false "$CELINA_SEL"
 check_service shairport-sync-user.service      user   "AirPlay Audio Service"    false true
 check_service uxplay-user.service              user   "AirPlay 2 Video Service"  false "$UXPLAY_SEL"
