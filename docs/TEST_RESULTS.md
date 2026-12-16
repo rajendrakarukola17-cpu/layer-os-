@@ -7,7 +7,7 @@
 
 ---
 
-## VM Execution — 2026-12-16 (candidate `434aeb2`)
+## VM Execution — 2026-12-16 (tree at `51e6122`; V2 run also carried the then-uncommitted lazy-import fix)
 
 **Host:** Ubuntu 26.04 (Resolute), kernel 7.0.0-48-generic, 8 GB RAM,
 VirtualBox, GNOME 50.1 Wayland, systemd 259. CPU only (llvmpipe; no GPU).
@@ -19,19 +19,24 @@ VirtualBox, GNOME 50.1 Wayland, systemd 259. CPU only (llvmpipe; no GPU).
 | Pinned worker GGUF (`smollm2-135m-q4_k_m.gguf`) | **PASS** — 105,454,432 bytes, SHA-256 `2e8040ce…` matches MANIFEST pin |
 | V5 Gear 0.5 owned lifecycle + memory release (CPU) | **PASS** — real `LlamaServer` + pinned binary/model: strict identity, real chat, RSS 194.5 MB during, 98.2% baseline after, child gone + port free |
 | V9 persistent cleanup latch across process restarts | **PASS (process-restart)** — real `gear05` latch + `gear05-latch` CLI; guest reboot NOT performed |
+| V2 stage-00 hard gates (ext4 / 8 GB / Secure Boot off) | **PARTIAL PASS** — `install.sh --dry-run --only 00` exit 0 on bare `/usr/bin/python3`: gates `ubuntu=26.04 arch=x86_64 ram=8GB disk=98GB fs=ext4`, 106-tool 7-way parity gate green, fake HOME byte-empty; btrfs/16-32 GB/Secure-Boot-on and live install NOT run |
+| V12 / G4-6 D-Bus cross-UID | **PARTIAL PASS** — same-UID `GetStatus` valid JSON; throwaway UID got `EACCES` at `/run/user/1000` (mode 0700) with zero service-journal entries; Tier-2 `AskPrompt` denied while the approval broker was stopped; service-level UID check and D-04 island live run NOT verified |
 
 Artifacts: `docs/real-pc-campaign-2026-12/vm-evidence-2026-12-16/`.
 Installer bugs found+fixed by this live run (commits `12b9583`, `434aeb2`):
 7-char short-commit rejection, transient-apt-failure abort, `--target
-llama-server`-only install failure, missing install RPATH.
+llama-server`-only install failure, missing install RPATH. V2 additionally
+found that stage 00's parity gate imported `defusedxml` at module scope, so a
+clean host (requirements live in the Celina venv, installed by stage 70) aborted
+before any dependency installation; the parser now imports it at call time
+(no stdlib fallback).
 
-**Local full-suite note (this checkout path only):** running the suite from a
-path containing a space (`Documents/Default Project`) surfaces 3 pre-existing
-dry-run failures that reproduce on clean `origin/main` and are unrelated to
-the llama.cpp change — 2 tests build an unquoted `bash {repo_root}/install.sh`
-string, and stage 99's dry-run writes `~/.local/share/celina/telemetry/` into
-HOME. CI (space-free checkout) is green. The last fully-green local run
-(7,212 / 0 / 18) was at `199deba` in a space-free checkout.
+**Local full-suite note (this checkout path only):** the two unquoted
+`bash {repo_root}/install.sh` call sites and stage 99's dry-run HOME write
+(telemetry DB created by the `celina --help` functional probe) are fixed in
+`265a7f2` / `51e6122`; the four previously failing dry-run tests now pass from
+this space-containing path. The last fully-green local full run (7,212 / 0 /
+18) was at `199deba` in a space-free checkout.
 
 ---
 

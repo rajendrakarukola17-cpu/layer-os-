@@ -1,10 +1,10 @@
 # G11 — VM evidence matrix (V1–V15 status inventory, 2026-12-15)
 
-**Status: inventory + partial VM execution (2026-12-16).** V5 (owned
-lifecycle, CPU) and V9 (latch, process-restart) are PARTIAL PASS on the
-Ubuntu 26.04 VM using the pinned `llama.cpp` b13024 binary + pinned
-smollm2-135m GGUF; V12 (D-Bus cross-UID) is PARTIAL PASS with archived
-logs. Fixture evidence is
+**Status: inventory + partial VM execution (2026-12-16).** V2 (stage-00
+gates, one descriptor), V5 (owned lifecycle, CPU), V9 (latch,
+process-restart) and V12 (D-Bus cross-UID) are PARTIAL PASS on the
+Ubuntu 26.04 VM; V5/V9 use the pinned `llama.cpp` b13024 binary + pinned
+smollm2-135m GGUF. Fixture evidence is
 labeled as such; nothing below upgrades a fixture pass to full VM/hardware
 proof. See `docs/real-pc-campaign-2026-12/vm-evidence-2026-12-16/`.
 Plan source: `macubuntu/features/celina/docs/PHASE1_VM_EVIDENCE_PLAN.md`.
@@ -23,7 +23,7 @@ Plan source: `macubuntu/features/celina/docs/PHASE1_VM_EVIDENCE_PLAN.md`.
 | ID | Claim | Fixture evidence (Linux, this VM) | VM execution |
 |---|---|---|---|
 | V1 | 19-stage dry-run zero side effects; interrupted-install classification | Dry-run suites pass for all 19 stages (stubbed mutating commands, HOME byte-identical) | **NOT VERIFIED** — live SIGKILL-at-boundary runs not done |
-| V2 | Stage 00 hard gates per environment | Fixture-verified gates + overrides (`test_phase1_stages_00_99_gates_verify.py`) | **NOT VERIFIED** — ext4/btrfs/8 GB + Secure Boot variants not run |
+| V2 | Stage 00 hard gates per environment | Fixture-verified gates + overrides (`test_phase1_stages_00_99_gates_verify.py`) | **PARTIAL PASS (archived 2026-12-16):** on this VM (`ubuntu=26.04 arch=x86_64 ram=8GB disk=98GB fs=ext4`, Secure Boot off, Wayland) `install.sh --dry-run --only 00` exited 0 with all hard gates passed, the 106-tool 7-way parity gate green, and a byte-empty fake HOME. Reaching this required making `defusedxml` a call-time import in `tools/web.py` (the module-scope import aborted stage 00 on hosts whose Celina requirements are not installed yet). See `docs/real-pc-campaign-2026-12/vm-evidence-2026-12-16/v2_stage00_gates.json`. **NOT VERIFIED** remainder: btrfs + 16/32 GB + Secure Boot-on descriptors, override log lines, live install |
 | V3 | Stage 32 kernel guardrails | Fixture-verified (liquorix fail-closed, xanmod pinned flow) | **NOT VERIFIED** — live kernel install + reboot not done |
 | V4 | Stage 34/49 destructive opt-ins revertible | Dry-run + opt-out fixtures pass; both now **off by default** | **NOT VERIFIED** — needs snapshot + live revert proof |
 | V5 | Gear 0.5 owned lifecycle + memory release | Fake-server fixtures pass (strict identity, latch) | **PARTIAL PASS (CPU, 2026-12-16, `434aeb2`):** real pinned `llama-server` b13024 + real pinned smollm2-135m GGUF — owned load → strict identity → real chat → confirmed unload; child pid/argv/starttime captured, RSS 194.5 MB during, memory back to 98.2% of baseline, port freed. See `docs/real-pc-campaign-2026-12/vm-evidence-2026-12-16/v5_gear05_owned_lifecycle.json` | **NOT VERIFIED** remainder: GPU host (VRAM release) + live-child unconfirmed-cleanup fault injection |
