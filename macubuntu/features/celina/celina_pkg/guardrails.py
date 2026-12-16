@@ -25,7 +25,6 @@ import time
 from collections.abc import Iterator
 from typing import Any
 
-from . import config
 from .resource_headroom import effective_available_mb
 
 try:
