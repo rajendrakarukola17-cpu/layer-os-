@@ -9,6 +9,7 @@ Validates:
 """
 
 import json
+import shlex
 import subprocess
 import tomllib  # Python 3.11+
 from pathlib import Path
@@ -149,8 +150,12 @@ class TestDryRunZeroSideEffects:
 
         env = {"HOME": str(fake_home), "DRY_RUN": "1"}
 
-        # Run the installer dry-run
-        r = _run_bash(f"bash {repo_root}/install.sh --dry-run --only 35", env_extra=env)
+        # Run the installer dry-run (quote the path: a checkout path may
+        # contain spaces, e.g. "Documents/Default Project").
+        r = _run_bash(
+            "bash " + shlex.quote(str(repo_root / "install.sh")) + " --dry-run --only 35",
+            env_extra=env,
+        )
         # Stage 35 should complete cleanly (exit 0) even if some sub-steps are skipped
         assert r.returncode == 0, f"Dry-run stage 35 failed:\n{r.stdout}\n{r.stderr}"
 
@@ -159,7 +164,10 @@ class TestDryRunZeroSideEffects:
         if snapshot_root.exists():
             snapshots_before = list(snapshot_root.iterdir())
             # Run again to confirm no new snapshots
-            r2 = _run_bash(f"bash {repo_root}/install.sh --dry-run --only 35", env_extra=env)
+            r2 = _run_bash(
+                "bash " + shlex.quote(str(repo_root / "install.sh")) + " --dry-run --only 35",
+                env_extra=env,
+            )
             assert r2.returncode == 0, f"Second dry-run failed:\n{r2.stdout}\n{r2.stderr}"
             snapshots_after = list(snapshot_root.iterdir())
             assert snapshots_before == snapshots_after, (
@@ -172,7 +180,10 @@ class TestDryRunZeroSideEffects:
         fake_home.mkdir()
 
         env = {"HOME": str(fake_home)}
-        r = _run_bash(f"bash {repo_root}/install.sh --dry-run", env_extra=env)
+        r = _run_bash(
+            "bash " + shlex.quote(str(repo_root / "install.sh")) + " --dry-run",
+            env_extra=env,
+        )
         assert r.returncode == 0, f"Dry-run install failed:\n{r.stdout}\n{r.stderr}"
         assert list(fake_home.iterdir()) == [], (
             f"Dry-run leaked files into HOME: {list(fake_home.iterdir())}"
