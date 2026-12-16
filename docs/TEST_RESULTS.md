@@ -35,8 +35,13 @@ before any dependency installation; the parser now imports it at call time
 `bash {repo_root}/install.sh` call sites and stage 99's dry-run HOME write
 (telemetry DB created by the `celina --help` functional probe) are fixed in
 `265a7f2` / `51e6122`; the four previously failing dry-run tests now pass from
-this space-containing path. The last fully-green local full run (7,212 / 0 /
-18) was at `199deba` in a space-free checkout.
+this space-containing path. A full local run at `5bb8d38` (space-containing
+checkout) finished **7,160 passed / 18 skipped / 0 failed** (exit 0), against
+the earlier 7,212 / 0 / 18 at `199deba` in a space-free checkout (the count
+differs because the tree has changed since). Tip for reading full-suite logs:
+`pytest.ini` already passes `-q`, so adding `-q` on the CLI makes it `-qq` and
+the final totals line disappears — a log ending at the warnings summary is not
+an aborted run; use `-o addopts=''` (or the exit code) to see the totals.
 
 ---
 
