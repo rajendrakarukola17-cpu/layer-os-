@@ -53,9 +53,9 @@ anisette-v3-server|docker|https://hub.docker.com/r/dadoum/anisette-v3-server|lat
 # --- MCP Packages via uvx (PyPI wheels, pinned + SHA-256 verified) ---
 mcp-shadow-vision|uvx|https://pypi.org/pypi/shadow-vision/json|0.1.0|2384ab65ea7c597fcd637699df99e76c798b1d0d3270b844132bea4c27ac3781|2026-11-14|MIT (shadow-vision PyPI)
 mcp-kwin|uvx|https://pypi.org/pypi/kwin-mcp/json|0.12.0|105d14641a423d1f613861397eba78757b6efa6e237e498fb92b9b6b2d061976|2026-11-14|MIT (kwin-mcp PyPI)
-mcp-server-git|uvx|https://pypi.org/pypi/mcp-server-git/json|2026.11.18|4a1b5ee4edbc657eddec4b3ba809e458b50a03150f0295c3eaad426c8a19ffc2|2026-11-14|MIT (mcp-server-git PyPI)
+mcp-server-git|uvx|https://pypi.org/pypi/mcp-server-git/json|2026.11.27|8a360969892c06388f6260c46ac1ceff3b6c10ecadfd35c5fc9ca0f8d35a36e3|2026-12-16|MIT (mcp-server-git PyPI)
 mcp-server-sqlite|uvx|https://pypi.org/pypi/mcp-server-sqlite/json|2025.4.25|5ba5706aa29d249a3cde8226577e021c07792d3198e9db40fd005578d2a0801d|2026-11-14|MIT (mcp-server-sqlite PyPI)
-mcp-server-time|uvx|https://pypi.org/pypi/mcp-server-time/json|2026.11.18|acb3ba2e0faf812ce49989fbe74d363501cf7720c8d7a103debef9815e838a34|2026-11-14|MIT (mcp-server-time PyPI)
+mcp-server-time|uvx|https://pypi.org/pypi/mcp-server-time/json|2026.11.27|2166a84f10d0f0be374f1dd7346a022f68e6229332487a2040aafd9aa2616080|2026-12-16|MIT (mcp-server-time PyPI)
 
 # --- MCP Packages via npm (tarballs, pinned + SHA-256 verified) ---
 mcp-playwright|npm|https://registry.npmjs.org/@playwright/mcp/-/mcp-0.0.86.tgz|0.0.86|a72b824664ebf803f3ae57ad9500a50ede12af44203482e74bcc64f9149d6ea1|2026-11-14|Apache-2.0 (@playwright/mcp npm)
