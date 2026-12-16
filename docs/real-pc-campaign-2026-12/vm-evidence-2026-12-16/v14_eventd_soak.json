@@ -1,0 +1,82 @@
+{
+  "drill": "V14 / G4-4 — celina-eventd 60-minute soak (RSS slope, PID stability, FD count, D-Bus drops, warnings)",
+  "collected_at_utc": "2026-12-16T09:52:00Z",
+  "environment": {
+    "host_os": "Ubuntu 26.04 LTS",
+    "kernel": "7.0.0-48-generic",
+    "virtualization": "VirtualBox guest, 8 GB RAM, CPU-only",
+    "session": "wayland",
+    "celina_eventd": {
+      "service": "celina-eventd.service",
+      "main_pid": 3915,
+      "nrestarts_initial": 0,
+      "slice": "celina-ai.slice",
+      "memory_high": "96M",
+      "memory_max": "384M"
+    }
+  },
+  "parameters": {
+    "soak_minutes": 60,
+    "interval_sec": 60,
+    "samples": 60,
+    "max_slope_mb_per_hr": 2.0,
+    "max_rss_drift_pct": 10
+  },
+  "results": [
+    {
+      "name": "MainPID unchanged",
+      "detail": "celina-eventd MainPID remained 3915 across all 60 samples (no crash/restart)",
+      "result": "PASS"
+    },
+    {
+      "name": "NRestarts",
+      "detail": "Initial NRestarts=0, Final NRestarts=0 — zero restarts during soak",
+      "result": "PASS"
+    },
+    {
+      "name": "RSS linear-regression slope",
+      "detail": "Slope = 0.21 MB/hour <= 2.0 MB/hour threshold",
+      "result": "PASS"
+    },
+    {
+      "name": "Peak RSS drift",
+      "detail": "Base = 61,396 KB, Peak = 61,572 KB, drift = 0.29% (within ±10%)",
+      "result": "PASS"
+    },
+    {
+      "name": "FD count stability",
+      "detail": "Base = 13, Peak = 16, delta = +3 (limit +16)",
+      "result": "PASS"
+    },
+    {
+      "name": "D-Bus drops",
+      "detail": "0 drops across 60 samples (busctl --user status org.macubuntu.Celina)",
+      "result": "PASS"
+    },
+    {
+      "name": "cgroup MemoryPeak",
+      "detail": "100,880,384 bytes (~96.2 MB) — within MemoryMax=384M",
+      "result": "INFO"
+    },
+    {
+      "name": "Journal warnings/errors",
+      "detail": "Zero warning/error lines from celina-eventd during soak",
+      "result": "PASS"
+    }
+  ],
+  "verdict": {
+    "state": "PASS",
+    "summary": "celina-eventd 60-minute soak passed all gates on the Ubuntu 26.04 VM. RSS slope negligible (0.21 MB/h), PID stable, no restarts, no D-Bus drops, no journal warnings. This satisfies the G4-4 / V14 requirement for the 8 GB profile.",
+    "limitations": [
+      "Single VM descriptor (ext4, 8 GB, Secure Boot off)",
+      "No load generation beyond idle celina-eventd (no concurrent model switching or specialist load/unload cycles)",
+      "No GPU/VRAM measurement (CPU-only VM)",
+      "Fresh-user clean-HOME check (Gate 4/4) remains a manual step on a separate clean VM"
+    ],
+    "follow_up": [
+      "G4-4 with concurrent model-load pressure (hardware-release-gate.sh --test model-load)",
+      "G4-4 on 16/32 GB profiles with ZRAM active",
+      "G4-4 on a real GPU host with VRAM release measurements"
+    ]
+  }
+}

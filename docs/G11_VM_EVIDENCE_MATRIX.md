@@ -2,9 +2,9 @@
 
 **Status: inventory + partial VM execution (2026-12-16).** V2 (stage-00
 gates, one descriptor), V5 (owned lifecycle, CPU), V9 (latch,
-process-restart) and V12 (D-Bus cross-UID) are PARTIAL PASS on the
-Ubuntu 26.04 VM; V5/V9 use the pinned `llama.cpp` b13024 binary + pinned
-smollm2-135m GGUF. Fixture evidence is
+process-restart), V12 (D-Bus cross-UID) and **V14 (celina-eventd 60-min
+soak)** are PARTIAL PASS on the Ubuntu 26.04 VM; V5/V9 use the pinned
+`llama.cpp` b13024 binary + pinned smollm2-135m GGUF. Fixture evidence is
 labeled as such; nothing below upgrades a fixture pass to full VM/hardware
 proof. See `docs/real-pc-campaign-2026-12/vm-evidence-2026-12-16/`.
 Plan source: `macubuntu/features/celina/docs/PHASE1_VM_EVIDENCE_PLAN.md`.
@@ -35,7 +35,7 @@ Plan source: `macubuntu/features/celina/docs/PHASE1_VM_EVIDENCE_PLAN.md`.
 | V11 | Cognition orchestrator (default off) | Reachability fixtures pass; default `none` unchanged | **NOT VERIFIED** — needs P2 |
 | V12 | D-Bus cross-UID rejection | **Live on this VM:** same-UID `GetStatus` OK; UID-1001 probe denied (service unreachable on foreign session bus); policy default-deny traced; P4 island policy gap fixed in code (see above) | **PARTIAL PASS (archived 2026-12-16):** same-UID `GetStatus` returned valid JSON (`ok=true`); a throwaway UID could not reach the session bus (`EACCES` on the socket; `/run/user/1000` is 0700) and the service journal recorded zero activity; with the approval broker stopped, Tier-2 `AskPrompt` returned `Denied: trusted broker-owned system executor is unavailable.` Installed `dbus_service.py` was byte-identical to `main` (sha256 `29cf4370…`); the rest of the installed tree was not re-hashed. See `docs/real-pc-campaign-2026-12/vm-evidence-2026-12-16/v12_dbus_cross_uid.json`. **NOT VERIFIED** remainder: service-level UID check (the probe never reached D-Bus auth) and D-04 island live GNOME Shell run |
 | V13 | Voice E2E | Mock/security fixtures only (mocks never presented as real speech) | **NOT VERIFIED** — needs real binaries/models/mic |
-| V14 | Memory switching soak (60 min) | Harness exists (`hardware-release-gate.sh`); criteria recorded | **NOT VERIFIED** — soak not run |
+| V14 | Memory switching soak (60 min) | Harness exists (`hardware-release-gate.sh`); criteria recorded | **PARTIAL PASS (2026-12-16, idle soak):** `hardware-release-gate.sh --test soak --minutes 60 --interval 60` on the VM — PID 3915 stable, 0 restarts, RSS slope 0.21 MB/h (limit 2.0), peak RSS drift 0.29% (limit 10%), FD count +3 (limit +16), 0 D-Bus drops, 0 journal warnings, cgroup MemoryPeak 96 MB (within 384 MB max). See `docs/real-pc-campaign-2026-12/vm-evidence-2026-12-16/v14_eventd_soak.json`. **NOT VERIFIED** remainder: concurrent model-load pressure (Gate 1), 16/32 GB profiles, real GPU VRAM release, fresh-user clean-HOME check |
 | V15 | Key-custody operator drill | Fixture key custody tests pass | **NOT VERIFIED** — needs P3-approved drill on VM account |
 
 ## Sequencing

@@ -280,7 +280,7 @@ in older notes as rollback.
 | RY-03 full pinning | 26/32 RESOLVED. Remaining 6 BLOCKED: gliner2 (multi-file pipeline), qwen3.5-32b/qwen3.5-coder-7b/knowledge-moe-32b (no GGUF repo exists), yolov11 (`.pt` only), speechbrain-ecapa (`.ckpt` only) — owner substitution decisions; plus step-3 review of unofficial-publisher pins and flagged licences |
 | G4-2 Reboot persistence | Requires VM reboot + snapshot |
 | G4-3 Voice E2E | Requires real audio hardware + Ollama model |
-| G4-4 Memory pressure | Requires 60-min RSS/swap soak test |
+| G4-4 Memory pressure | **PARTIAL PASS** — `celina-eventd` 60-min idle soak passed (RSS slope 0.21 MB/h ≤ 2.0, 0 restarts, 0 D-Bus drops, 0 journal warnings, MemoryPeak 96 MB). Remaining: concurrent model-load pressure (Gate 1), 16/32 GB profiles, real GPU VRAM release, fresh-user clean-HOME check |
 | G4-5 Live GNOME approval UI | Requires live desktop session + screenshots |
 | G4-7 (historical numbering) Socket activation | **PASS** (live `systemd-socket-activate`, fd 3/4 adopted; see RELEASE_STATUS G06) — no longer blocked. This is *not* the checklist's G4-7 rollback row, which stays unverified |
 | G4-8 Rollback/uninstall | Requires live install + rollback test |
