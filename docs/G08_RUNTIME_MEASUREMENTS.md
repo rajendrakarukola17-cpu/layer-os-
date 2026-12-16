@@ -57,8 +57,29 @@ Live verification on this VM: slice file installed as a user unit
 a service referencing a not-yet-installed slice also starts (systemd
 synthesizes it), so ops-only installs degrade gracefully.
 
+## celina-eventd 60-minute soak (2026-12-16, idle)
+
+`tools/hardware-release-gate.sh --test soak --minutes 60 --interval 60`
+(60 samples × 60 s) against `celina-eventd.service` (MainPID 3915,
+`celina-ai.slice`, MemoryHigh 96M / MemoryMax 384M):
+
+| Metric | Measured | Threshold |
+|---|---|---|
+| MainPID / NRestarts | stable / 0 | unchanged |
+| RSS linear-regression slope | **0.21 MB/h** | ≤ 2.0 MB/h |
+| Peak RSS drift | 61,396 → 61,572 KB (**+0.29%**) | ≤ 10% |
+| FD count | 13 base, 16 peak | ≤ base + 16 |
+| D-Bus drops | 0 | 0 |
+| Journal warning/error lines | 0 | 0 |
+| cgroup MemoryPeak | 100,880,384 B (~96 MB) | within 384 MB |
+
+Verdict: PASS for the idle soak. This is **not** a full G08 pass: it is one
+VM descriptor, without concurrent model-load pressure, without ZRAM active,
+without the 16/32 GB tiers, and without GPU/VRAM measurements. Archived as
+`docs/real-pc-campaign-2026-12/vm-evidence-2026-12-16/v14_eventd_soak.json`.
+
 ## Still needed for G08 PASS
 
 - GPU memory-release / VRAM measurements on a discrete-GPU host (V5/V9/V14)
-- PSI + swap time-series under sustained load (60-min soak, G4-4 criteria)
+- PSI + swap time-series under sustained load (60-min soak, G4-4 criteria) with model-load pressure and ZRAM applied
 - Measurements on each supported tier (8/16/32 GB) with the ZRAM profile applied

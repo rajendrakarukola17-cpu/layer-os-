@@ -355,7 +355,8 @@ run_concurrent_db_gate() {
         return 0
     fi
 
-    local run_tag="hw-soak-concurrent-$(date +%s)-$$"
+    local run_tag
+    run_tag="hw-soak-concurrent-$(date +%s)-$$"
     if PYTHONPATH="$app_dir" "$py_bin" - "$run_tag" "$MAX_WAL_BYTES" <<'PY'
 import os, sqlite3, sys, threading, time
 from pathlib import Path
