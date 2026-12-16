@@ -35,17 +35,10 @@ def _write_stub(path: Path, body: str) -> None:
     path.chmod(0o755)
 
 
-def _run_script(tmp_path: Path, *, head_sha: str, version_out: str):
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    prefix = tmp_path / "prefix"
-    build_root = tmp_path / "buildtmp"
-    build_root.mkdir()
-    # git stub: clone creates the dir (recording the branch), -C rev-parse
+def _git_stub_body(head_sha: str) -> str:
+    # clone creates the dir (recording the branch), -C rev-parse
     # reports the sha the test says upstream has.
-    _write_stub(
-        bin_dir / "git",
-        f"""
+    return f"""
 if [[ "$1" == "clone" ]]; then
   dest="${{@: -1}}"
   mkdir -p "$dest"
@@ -57,13 +50,13 @@ if [[ "$1" == "-C" && "$3" == "rev-parse" ]]; then
   exit 0
 fi
 echo "unexpected git call: $*" >&2; exit 9
-""",
-    )
-    # cmake stub: --install materialises a fake llama-server reporting
+"""
+
+
+def _cmake_stub_body(version_out: str) -> str:
+    # cmake --install materialises a fake llama-server reporting
     # the version string the test chooses.
-    _write_stub(
-        bin_dir / "cmake",
-        f"""
+    return f"""
 prefix=""
 prev=""
 for a in "$@"; do
@@ -79,8 +72,17 @@ EOS
   chmod +x "$prefix/bin/llama-server"
 fi
 exit 0
-""",
-    )
+"""
+
+
+def _run_script(tmp_path: Path, *, head_sha: str, version_out: str):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    prefix = tmp_path / "prefix"
+    build_root = tmp_path / "buildtmp"
+    build_root.mkdir()
+    _write_stub(bin_dir / "git", _git_stub_body(head_sha))
+    _write_stub(bin_dir / "cmake", _cmake_stub_body(version_out))
     _write_stub(bin_dir / "sudo", 'exec "$@"\n')
     # Force the source path: no pre-existing llama-server, no apt path.
     _write_stub(bin_dir / "apt-get", "exit 1\n")
@@ -98,10 +100,13 @@ exit 0
 
 
 def test_pinned_build_passes_commit_and_version_checks(tmp_path):
+    # Real b13024 source build output (verified on an Ubuntu 26.04 VM):
+    # "version: 1.1.1-dev (build 1, commit 2ed8d09)" — a 7-character short
+    # commit and a build number that is NOT the tag digit sequence (13024).
     r, prefix = _run_script(
         tmp_path,
         head_sha=PIN_COMMIT,
-        version_out="version: 13024 (2ed8d097)",
+        version_out="version: 1.1.1-dev (build 1, commit 2ed8d09)\nbuilt with GNU 15.2.0 for Linux x86_64",
     )
     assert r.returncode == 0, r.stderr
     assert "Verified llama-server version matches pin" in r.stdout
@@ -175,3 +180,35 @@ def test_existing_unpinned_binary_is_not_accepted_as_installed(tmp_path):
     )
     assert "already installed" not in r.stdout
     assert r.returncode != 0
+
+
+def test_transient_apt_failure_falls_through_to_pinned_source_build(tmp_path):
+    """A transient apt failure (e.g. dpkg lock held by unattended-upgrades)
+    must not abort the install; the pinned source build is authoritative."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    prefix = tmp_path / "prefix"
+    build_root = tmp_path / "buildtmp"
+    build_root.mkdir()
+    _write_stub(bin_dir / "git", _git_stub_body(PIN_COMMIT))
+    _write_stub(bin_dir / "cmake", _cmake_stub_body(
+        "version: 1.1.1-dev (build 1, commit 2ed8d09)"
+    ))
+    _write_stub(bin_dir / "sudo", 'exec "$@"\n')
+    # apt-cache says the package exists (path is taken), but apt-get fails
+    # like `E: Could not get lock /var/lib/dpkg/lock-frontend`.
+    _write_stub(bin_dir / "apt-cache", "exit 0\n")
+    _write_stub(
+        bin_dir / "apt-get",
+        "echo \"E: Could not get lock /var/lib/dpkg/lock-frontend\" >&2\nexit 100\n",
+    )
+    env = dict(os.environ)
+    env["PATH"] = f"{bin_dir}:{env['PATH']}"
+    env["TMPDIR"] = str(build_root)
+    r = subprocess.run(
+        ["bash", str(SCRIPT), "--prefix", str(prefix)],
+        capture_output=True, text=True, timeout=60, env=env,
+    )
+    assert "transient failure" in r.stderr
+    assert "Verified llama-server version matches pin" in r.stdout
+    assert r.returncode == 0, r.stderr
