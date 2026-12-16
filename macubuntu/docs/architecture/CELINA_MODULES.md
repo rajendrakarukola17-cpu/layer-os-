@@ -7,7 +7,7 @@
 
 ## Why this file exists
 
-`celina_pkg` is 320 modules. Nothing said which of them the
+`celina_pkg` is 327 modules. Nothing said which of them the
 daemon actually needs. Without that, an experimental subsystem can become a
 hard dependency of startup and no test notices.
 
@@ -19,7 +19,7 @@ hard dependency of startup and no test notices.
  passing through an experimental module |
 | optional | 155 | only reachable from a feature entry point;
  safe to be absent |
-| experimental | 118 | default-off subsystem |
+| experimental | 125 | default-off subsystem |
 
 Daemon entry points: `celina_pkg.dbus_service`, `celina_pkg.router`, `celina_pkg.cli_bridge`.
 
@@ -139,9 +139,16 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.planner.task_graph`
 - `celina_pkg.planner.tree_planner`
 - `celina_pkg.plugins`
+- `celina_pkg.plugins.compatibility`
 - `celina_pkg.plugins.data_oracle`
+- `celina_pkg.plugins.discovery`
 - `celina_pkg.plugins.habit_engine`
+- `celina_pkg.plugins.installer`
+- `celina_pkg.plugins.lifecycle`
+- `celina_pkg.plugins.manifest`
 - `celina_pkg.plugins.os_shim`
+- `celina_pkg.plugins.permissions`
+- `celina_pkg.plugins.registry`
 - `celina_pkg.plugins.self_heal`
 - `celina_pkg.plugins.sniffer_plugin`
 - `celina_pkg.proactive`
