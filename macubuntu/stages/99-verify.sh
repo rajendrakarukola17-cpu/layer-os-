@@ -59,13 +59,34 @@ check_cmd() {
         return 0
     fi
     if command -v "$cmd" >/dev/null 2>&1; then
-        # Functional probe for critical commands — split multi-word probe into argv
+        # Functional probe for critical commands — split multi-word probe into argv.
+        # Under DRY_RUN=1 the probe is executed in an isolated throwaway HOME:
+        # probing an installed tool (e.g. `celina --help`) can initialize that
+        # tool's own config/data dirs, and a dry run must leave the real HOME
+        # untouched. The probe result (works / does not work) is unchanged.
         if [[ -n "$probe" ]]; then
             local -a probe_argv=()
             read -r -a probe_argv <<< "$probe"
-            if [[ ${#probe_argv[@]} -gt 0 ]] && ! "${probe_argv[@]}" >/dev/null 2>&1; then
-                report_status "FAILED" "$label" "(command exists but probe failed: $probe)" "$required"
-                return 0
+            if [[ ${#probe_argv[@]} -gt 0 ]]; then
+                local probe_rc=0
+                local _probe_home=""
+                if [[ "${DRY_RUN:-0}" == "1" ]]; then
+                    _probe_home="$(mktemp -d 2>/dev/null)" || _probe_home=""
+                fi
+                if [[ -n "$_probe_home" ]]; then
+                    HOME="$_probe_home" \
+                    XDG_CONFIG_HOME="$_probe_home/.config" \
+                    XDG_DATA_HOME="$_probe_home/.local/share" \
+                        "${probe_argv[@]}" >/dev/null 2>&1 || probe_rc=$?
+                    rm -rf "$_probe_home" 2>/dev/null || true
+                else
+                    # Not a dry run (or mktemp unavailable): probe in place.
+                    "${probe_argv[@]}" >/dev/null 2>&1 || probe_rc=$?
+                fi
+                if [[ "$probe_rc" -ne 0 ]]; then
+                    report_status "FAILED" "$label" "(command exists but probe failed: $probe)" "$required"
+                    return 0
+                fi
             fi
         fi
         report_status "HEALTHY" "$label" "($(command -v "$cmd"))" "$required"
