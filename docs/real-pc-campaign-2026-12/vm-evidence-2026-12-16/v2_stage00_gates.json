@@ -1,12 +1,12 @@
 {
   "drill": "V2 / stage-00 hard preflight gates on the VM",
-  "collected_at_utc": "2026-12-16T08:24:00Z",
+  "collected_at_utc": "2026-12-16T08:18:39Z",
   "environment": {
     "host_os": "Ubuntu 26.04 LTS",
     "kernel": "7.0.0-48-generic",
     "virtualization": "VirtualBox guest, 8 GB RAM, CPU-only",
     "root_filesystem": "ext4",
-    "secure_boot": "disabled (mbr/legacy BIOS)",
+    "secure_boot": "disabled (stage report: 'disabled / legacy BIOS')",
     "session": "wayland",
     "free_disk_gb": 98
   },

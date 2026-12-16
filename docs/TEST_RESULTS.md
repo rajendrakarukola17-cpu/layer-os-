@@ -53,7 +53,7 @@ this space-containing path. The last fully-green local full run (7,212 / 0 /
 | registry: unit sources exist | PASS |
 | secrets: none tracked in git | PASS |
 | python: check_deps.py --required-only | PASS |
-| preflight.sh (host gate) | SKIP (not target host) |
+| preflight.sh (host gate) | PASS (0 host gates skipped) |
 | self-test: stubbed install/rollback/health | PASS |
 | pytest: unit↔code parity | PASS |
 | pytest: embeddings HTTP retry | PASS |
@@ -61,7 +61,7 @@ this space-containing path. The last fully-green local full run (7,212 / 0 /
 | tool pins sync | PASS |
 | smoke tests | PASS |
 
-**verify_layer: all gates passed**
+**verify_layer: all gates passed (0 host gates skipped)** — latest run on this VM at `8050c4d`.
 
 ---
 
