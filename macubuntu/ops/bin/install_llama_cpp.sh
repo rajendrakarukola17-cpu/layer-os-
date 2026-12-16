@@ -22,19 +22,33 @@ if [[ "${1:-}" == "--prefix" && -n "${2:-}" ]]; then
     PREFIX="$2"
 fi
 
+# A binary is only "already installed" if it reports the pinned build.
+# Accepting any llama-server would let an unpinned distro package (e.g.
+# Ubuntu's 8681) bypass the pin entirely.
+version_matches_pin() {
+    local binary="$1" version_out
+    version_out="$("$binary" --version 2>&1 || true)"
+    [[ "$version_out" == *"${LLAMA_CPP_COMMIT:0:8}"* || "$version_out" == *"${LLAMA_CPP_TAG#b}"* ]]
+}
+
 if command -v llama-server >/dev/null 2>&1; then
-    echo "llama-server already installed at $(command -v llama-server)"
-    exit 0
+    if version_matches_pin "$(command -v llama-server)"; then
+        echo "llama-server already installed at $(command -v llama-server) (matches pin $LLAMA_CPP_TAG)"
+        exit 0
+    fi
+    echo "Found an unpinned llama-server at $(command -v llama-server); building pinned $LLAMA_CPP_TAG instead."
 fi
 
-# Try package manager first if available
+# Try package manager first, but only accept it if it matches the pin.
+# A distro package that does not match falls through to the pinned source build.
 if command -v apt-get >/dev/null 2>&1 && apt-cache show llama.cpp >/dev/null 2>&1; then
     sudo apt-get update -qq
     sudo apt-get install -y llama.cpp
-    if command -v llama-server >/dev/null 2>&1; then
-        echo "Installed llama-server via apt-get"
+    if command -v llama-server >/dev/null 2>&1 && version_matches_pin "$(command -v llama-server)"; then
+        echo "Installed pinned llama-server via apt-get"
         exit 0
     fi
+    echo "apt llama.cpp does not match pin $LLAMA_CPP_TAG; continuing with pinned source build." >&2
 fi
 
 # Build from source with AVX2 enabled, pinned to the release above.

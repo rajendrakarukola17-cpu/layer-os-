@@ -125,3 +125,53 @@ def test_binary_version_mismatch_fails_after_install(tmp_path):
     )
     assert r.returncode == 1
     assert "does not match the pin" in r.stderr
+
+
+def test_apt_path_rejects_unpinned_distro_package(tmp_path):
+    """An apt llama.cpp whose version does not match the pin must NOT be
+    accepted (Ubuntu ships 8681, which bypassed the source-build pin)."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    prefix = tmp_path / "prefix"
+    _write_stub(bin_dir / "sudo", 'exec "$@"\n')
+    # apt-get install drops an UNPINNED llama-server onto PATH, then exits 0.
+    _write_stub(
+        bin_dir / "apt-get",
+        f'if [[ "$1" == "install" ]]; then printf "#!/bin/sh\\necho \'version: 8681 (Debian)\'\\n" > "{bin_dir}/llama-server"; chmod +x "{bin_dir}/llama-server"; fi\nexit 0\n',
+    )
+    _write_stub(bin_dir / "apt-cache", "exit 0\n")
+    # git stub: fail fast so no real source clone is attempted in the test.
+    _write_stub(bin_dir / "git", "exit 1\n")
+    _write_stub(bin_dir / "cmake", "exit 1\n")
+    env = dict(os.environ)
+    env["PATH"] = f"{bin_dir}:/usr/bin:/bin"
+    env["TMPDIR"] = str(tmp_path)
+    r = subprocess.run(
+        ["bash", str(SCRIPT), "--prefix", str(prefix)],
+        capture_output=True, text=True, timeout=60, env=env,
+    )
+    assert "Installed pinned llama-server via apt-get" not in r.stdout
+    assert "does not match pin" in r.stderr
+    assert r.returncode != 0
+
+
+def test_existing_unpinned_binary_is_not_accepted_as_installed(tmp_path):
+    """A pre-existing llama-server of the wrong version must not shortcut."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    prefix = tmp_path / "prefix"
+    _write_stub(bin_dir / "llama-server", "echo 'version: 8681 (Debian)'\n")
+    _write_stub(bin_dir / "sudo", 'exec "$@"\n')
+    _write_stub(bin_dir / "apt-get", "exit 1\n")
+    _write_stub(bin_dir / "apt-cache", "exit 1\n")
+    _write_stub(bin_dir / "git", "exit 1\n")
+    _write_stub(bin_dir / "cmake", "exit 1\n")
+    env = dict(os.environ)
+    env["PATH"] = f"{bin_dir}:/usr/bin:/bin"
+    env["TMPDIR"] = str(tmp_path)
+    r = subprocess.run(
+        ["bash", str(SCRIPT), "--prefix", str(prefix)],
+        capture_output=True, text=True, timeout=60, env=env,
+    )
+    assert "already installed" not in r.stdout
+    assert r.returncode != 0
