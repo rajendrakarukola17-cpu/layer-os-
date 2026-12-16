@@ -7,7 +7,7 @@
 
 ## Why this file exists
 
-`celina_pkg` is 312 modules. Nothing said which of them the
+`celina_pkg` is 320 modules. Nothing said which of them the
 daemon actually needs. Without that, an experimental subsystem can become a
 hard dependency of startup and no test notices.
 
@@ -17,7 +17,7 @@ hard dependency of startup and no test notices.
 | --- | --- | --- |
 | core | 47 | reachable from a daemon entry point without
  passing through an experimental module |
-| optional | 147 | only reachable from a feature entry point;
+| optional | 155 | only reachable from a feature entry point;
  safe to be absent |
 | experimental | 118 | default-off subsystem |
 
@@ -222,12 +222,16 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.tools.safety` (inbound 4)
 - `celina_pkg.evidence` (inbound 3)
 - `celina_pkg.resource_manager` (inbound 3)
+- `celina_pkg.task_scheduler.priority` (inbound 3)
+- `celina_pkg.task_scheduler.task_queue` (inbound 3)
 - `celina_pkg.tools.apps` (inbound 3)
 - `celina_pkg.tools.clipboard` (inbound 3)
 - `celina_pkg.tools.media` (inbound 3)
 - `celina_pkg.landlock_policy` (inbound 2)
 - `celina_pkg.main_brain` (inbound 2)
 - `celina_pkg.shortcuts.engine` (inbound 2)
+- `celina_pkg.task_scheduler.cancellation` (inbound 2)
+- `celina_pkg.task_scheduler.retry` (inbound 2)
 - `celina_pkg.tools.system` (inbound 2)
 - `celina_pkg.approval_coordinator` (inbound 1)
 - `celina_pkg.automation` (inbound 1)
@@ -248,6 +252,8 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.resource_manager.vram_manager` (inbound 1)
 - `celina_pkg.specialist_registry` (inbound 1)
 - `celina_pkg.tail` (inbound 1)
+- `celina_pkg.task_scheduler.deadline` (inbound 1)
+- `celina_pkg.task_scheduler.task_worker` (inbound 1)
 - `celina_pkg.telemetry` (inbound 1)
 - `celina_pkg.tools` (inbound 1)
 - `celina_pkg.tools.files` (inbound 1)
@@ -354,6 +360,8 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.skilspector_tool` (inbound 0)
 - `celina_pkg.spotlight_index` (inbound 0)
 - `celina_pkg.state_ops` (inbound 0)
+- `celina_pkg.task_scheduler` (inbound 0)
+- `celina_pkg.task_scheduler.persistence` (inbound 0)
 - `celina_pkg.token_speed` (inbound 0)
 - `celina_pkg.tools.visual_intelligence` (inbound 0)
 - `celina_pkg.tools.web_watch` (inbound 0)

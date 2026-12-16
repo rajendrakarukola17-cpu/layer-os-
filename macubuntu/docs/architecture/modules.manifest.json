@@ -4,9 +4,9 @@
   "package": "celina_pkg",
   "root": "features/celina/celina_pkg",
   "counts": {
-    "total": 312,
+    "total": 320,
     "core": 47,
-    "optional": 147,
+    "optional": 155,
     "experimental": 118
   },
   "core_roots": [
@@ -1162,6 +1162,38 @@
       "inbound": 1
     },
     "celina_pkg.tail": {
+      "class": "optional",
+      "inbound": 1
+    },
+    "celina_pkg.task_scheduler": {
+      "class": "optional",
+      "inbound": 0
+    },
+    "celina_pkg.task_scheduler.cancellation": {
+      "class": "optional",
+      "inbound": 2
+    },
+    "celina_pkg.task_scheduler.deadline": {
+      "class": "optional",
+      "inbound": 1
+    },
+    "celina_pkg.task_scheduler.persistence": {
+      "class": "optional",
+      "inbound": 0
+    },
+    "celina_pkg.task_scheduler.priority": {
+      "class": "optional",
+      "inbound": 3
+    },
+    "celina_pkg.task_scheduler.retry": {
+      "class": "optional",
+      "inbound": 2
+    },
+    "celina_pkg.task_scheduler.task_queue": {
+      "class": "optional",
+      "inbound": 3
+    },
+    "celina_pkg.task_scheduler.task_worker": {
       "class": "optional",
       "inbound": 1
     },
