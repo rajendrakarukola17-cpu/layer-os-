@@ -3,7 +3,8 @@
 **Status: inventory + partial VM execution (2026-12-16).** V5 (owned
 lifecycle, CPU) and V9 (latch, process-restart) are PARTIAL PASS on the
 Ubuntu 26.04 VM using the pinned `llama.cpp` b13024 binary + pinned
-smollm2-135m GGUF; V12 is partially verified locally. Fixture evidence is
+smollm2-135m GGUF; V12 (D-Bus cross-UID) is PARTIAL PASS with archived
+logs. Fixture evidence is
 labeled as such; nothing below upgrades a fixture pass to full VM/hardware
 proof. See `docs/real-pc-campaign-2026-12/vm-evidence-2026-12-16/`.
 Plan source: `macubuntu/features/celina/docs/PHASE1_VM_EVIDENCE_PLAN.md`.
@@ -32,7 +33,7 @@ Plan source: `macubuntu/features/celina/docs/PHASE1_VM_EVIDENCE_PLAN.md`.
 | V9 | Latch survives restart/reboot | Fixture + CLI tests pass | **PARTIAL PASS (process-restart, 2026-12-16, `434aeb2`):** real `gear05` persistent latch + real `gear05-latch` operator CLI, each step a fresh python process — latch induce → survives restart → `status` (exit 1) → `check` (port free) → `recover --verified-stopped` → `status` (exit 0, empty). See `docs/real-pc-campaign-2026-12/vm-evidence-2026-12-16/v9_gear05_latch_persistence.json` | **NOT VERIFIED** remainder: guest **reboot** sub-claim (hypervisor snapshot action) |
 | V10 | Backup/sign/restore + L1 retirement | Fixture tests pass (tamper detection, sandbox restore) | **NOT VERIFIED** — representative-store drill not done |
 | V11 | Cognition orchestrator (default off) | Reachability fixtures pass; default `none` unchanged | **NOT VERIFIED** — needs P2 |
-| V12 | D-Bus cross-UID rejection | **Live on this VM:** same-UID `GetStatus` OK; UID-1001 probe denied (service unreachable on foreign session bus); policy default-deny traced; P4 island policy gap fixed in code (see above) | **Partially verified locally** — formal G4-6 run with archived logs still pending |
+| V12 | D-Bus cross-UID rejection | **Live on this VM:** same-UID `GetStatus` OK; UID-1001 probe denied (service unreachable on foreign session bus); policy default-deny traced; P4 island policy gap fixed in code (see above) | **PARTIAL PASS (archived 2026-12-16):** same-UID `GetStatus` returned valid JSON (`ok=true`); a throwaway UID could not reach the session bus (`EACCES` on the socket; `/run/user/1000` is 0700) and the service journal recorded zero activity; with the approval broker stopped, Tier-2 `AskPrompt` returned `Denied: trusted broker-owned system executor is unavailable.` Installed `dbus_service.py` was byte-identical to `main` (sha256 `29cf4370…`); the rest of the installed tree was not re-hashed. See `docs/real-pc-campaign-2026-12/vm-evidence-2026-12-16/v12_dbus_cross_uid.json`. **NOT VERIFIED** remainder: service-level UID check (the probe never reached D-Bus auth) and D-04 island live GNOME Shell run |
 | V13 | Voice E2E | Mock/security fixtures only (mocks never presented as real speech) | **NOT VERIFIED** — needs real binaries/models/mic |
 | V14 | Memory switching soak (60 min) | Harness exists (`hardware-release-gate.sh`); criteria recorded | **NOT VERIFIED** — soak not run |
 | V15 | Key-custody operator drill | Fixture key custody tests pass | **NOT VERIFIED** — needs P3-approved drill on VM account |
