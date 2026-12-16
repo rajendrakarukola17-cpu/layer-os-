@@ -169,23 +169,46 @@ def _binding_alive(
 
 
 def _systemd_listen_fds(env: dict[str, str] | None = None) -> int:
-    """Number of socket-activation fds systemd passed us (0 = none)."""
+    """Number of socket-activation fds systemd passed us (0 = none).
+
+    Mirrors sd_listen_fds(): a LISTEN_PID naming a different process means
+    the variables were inherited from a parent, not addressed to us, and is
+    treated as no fds (0). A missing LISTEN_PID keeps the plain count so
+    callers/tests can pass {"LISTEN_FDS": "2"}.
+    """
     env = os.environ if env is None else env
+    pid = env.get("LISTEN_PID")
+    if pid is not None:
+        try:
+            if int(pid) != os.getpid():
+                return 0
+        except ValueError:
+            return 0
     try:
         return max(0, int(env.get("LISTEN_FDS", "0")))
     except ValueError:
         return 0
 
 
-def _bind_private_socket(path: str, systemd_fd_index: int | None = None) -> socket.socket:
-    # D6/W0-03 socket activation: when celina-approval-broker.socket has
-    # already bound the sockets, systemd hands them over as fds 3.. in
-    # ListenStream order (command first, ui second). Adopt the fd
-    # instead of binding; the path/mode are the .socket unit's doing.
-    if systemd_fd_index is not None and _systemd_listen_fds() > systemd_fd_index:
+def _bind_private_socket(
+    path: str,
+    systemd_fd_index: int | None = None,
+    listen_fds: int | None = None,
+) -> tuple[socket.socket, bool]:
+    """Return (listener, adopted_from_systemd).
+
+    D6/W0-03 socket activation: when celina-approval-broker.socket has
+    already bound the sockets, systemd hands them over as fds 3.. in
+    ListenStream order (command first, ui second). Adopt the fd instead of
+    binding; the path/mode are the .socket unit's doing, so the daemon must
+    not unlink them on close (systemd owns the socket file). ``listen_fds``
+    lets a caller that scrubs os.environ pass the pre-scrub count.
+    """
+    count = _systemd_listen_fds() if listen_fds is None else max(0, listen_fds)
+    if systemd_fd_index is not None and count > systemd_fd_index:
         listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM, fileno=3 + systemd_fd_index)
         listener.settimeout(1.0)
-        return listener
+        return listener, True
     if os.path.exists(path) or os.path.islink(path):
         try:
             st = os.lstat(path)
@@ -205,7 +228,7 @@ def _bind_private_socket(path: str, systemd_fd_index: int | None = None) -> sock
     except Exception:
         listener.close()
         raise
-    return listener
+    return listener, False
 
 
 def _load_actions(path: str | None) -> dict[str, ActionSpec]:
@@ -253,9 +276,14 @@ class ApprovalBrokerDaemon:
         clock=time.monotonic,
         ui_secret: str | None = None,
         require_session_binding: bool = True,
+        listen_fds: int | None = None,
     ) -> None:
         self.command_socket = command_socket
         self.ui_socket = ui_socket
+        # Socket activation (D6/W0-03): ListenStream order is command, ui.
+        # ``listen_fds`` lets main() pass the count it read before scrubbing
+        # os.environ; direct callers default to the live environment.
+        self._listen_fds = _systemd_listen_fds() if listen_fds is None else max(0, int(listen_fds))
         # Fail closed, no ambient fallback: a daemon that is told nothing about
         # whose requests it may accept would otherwise compare each caller to
         # itself, which authorizes every same-UID process unconditionally.
@@ -276,8 +304,12 @@ class ApprovalBrokerDaemon:
             audit=self.audit,
             require_session_binding=require_session_binding,
         )
-        self.command_listener = _bind_private_socket(command_socket)
-        self.ui_listener = _bind_private_socket(ui_socket)
+        self.command_listener, self._command_adopted = _bind_private_socket(
+            command_socket, systemd_fd_index=0, listen_fds=self._listen_fds
+        )
+        self.ui_listener, self._ui_adopted = _bind_private_socket(
+            ui_socket, systemd_fd_index=1, listen_fds=self._listen_fds
+        )
         self._ui_secret = (ui_secret or os.environ.get(_SECRET_ENV, "")).encode("utf-8")
         if len(self._ui_secret) < 32:
             raise DaemonError("launcher-issued UI secret missing or shorter than 32 bytes")
@@ -335,7 +367,15 @@ class ApprovalBrokerDaemon:
                     s.close()
                 except OSError:
                     pass
-        for path in (self.command_socket, self.ui_socket):
+        # Only unlink paths this daemon bound itself. A socket activated by
+        # systemd belongs to the manager: unlinking it here would leave the
+        # .socket unit listening on an unlinked inode.
+        for path, adopted in (
+            (self.command_socket, getattr(self, "_command_adopted", False)),
+            (self.ui_socket, getattr(self, "_ui_adopted", False)),
+        ):
+            if adopted:
+                continue
             try:
                 os.unlink(path)
             except OSError:
@@ -713,6 +753,10 @@ def main(argv: list[str] | None = None) -> int:
     # ambient credentials (cloud tokens, keyrings, build secrets) can leak into
     # the trusted boundary.
     secret = os.environ.get(_SECRET_ENV, "")
+    # Socket activation (D6/W0-03): read LISTEN_FDS before scrubbing the
+    # environment. Without this the fd-adoption branch was unreachable and a
+    # socket-activated broker tried to bind paths systemd already owns.
+    listen_fds = _systemd_listen_fds()
     os.environ.clear()
     logging.basicConfig(
         level=logging.INFO, stream=sys.stderr, format="%(levelname)s %(name)s %(message)s"
@@ -730,6 +774,7 @@ def main(argv: list[str] | None = None) -> int:
             expected_uid=args.expected_uid,
             decision_timeout=args.decision_timeout,
             ui_secret=secret,
+            listen_fds=listen_fds,
         )
         signal.signal(signal.SIGTERM, lambda *_: daemon.close())
         signal.signal(signal.SIGINT, lambda *_: daemon.close())
