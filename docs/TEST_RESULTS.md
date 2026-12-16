@@ -294,3 +294,18 @@ in older notes as rollback.
 | G01/G08 GPU memory release | Emulated VMSVGA / llvmpipe — no Vulkan device; needs a real GPU host |
 
 **Release verdict: NOT RELEASE-VERIFIED — NO-GO** (per repo docs; blocked on RY-03 and G4)
+
+---
+
+## WSL full suite at `5e5dc80` (2026-12-16)
+
+**Checkout:** clean clone of `main` in WSL2 (disposable copy), no dirty tracked entries.
+**Environment:** WSL Ubuntu 26.04, Python 3.14.4 (`/root/venv`), Node v22.22.1 (official tarball, SHA-256 verified), Bandit 1.9.4 (isolated `--target`), native `celina_gear0_ffi.so` built from `celina_rust` (SHA-256 `ed3492d25870a60b73381f550d853014982c8cbe0898dc1036f32a804f0308ab`).
+
+| Item | Result |
+|---|---|
+| `pytest macubuntu/tests -o addopts='' -p no:cacheprovider -q` | **7211 passed, 8 skipped, 0 failed**, 4 subtests, 245.08 s, `PYTEST_RC=0` |
+| Remaining skips | 5 voice real-model, 1 orchestrator real-model, 1 connector ALLOW branch (trusted issuer absent), 1 superseded wiring test |
+| Archived log | `/home/tester/work/TEST_RESULTS-5e5dc80.log` |
+
+This is a WSL-host run, not the 8 GB guest or real hardware.
