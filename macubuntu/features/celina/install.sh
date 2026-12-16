@@ -600,9 +600,11 @@ for slice in celina-ai celina-sandbox; do
     if [ "$DRY_RUN" = true ]; then
         log "[dry-run] would install systemd slice: ${slice}.slice from ${src}"
     else
-        # --no-clobber: never overwrite a profile-scaled slice rendered by
+        # --no-clobber (-n): never overwrite a profile-scaled slice rendered by
         # Stage 35 (runs before Stage 70); the static file is the fallback.
-        install -C -m 644 "$src" "${SYSTEMD_DIR}/${slice}.slice" || { fail "Failed to install ${slice}.slice; earlier installation changes may be partial"; exit 1; }
+        # (-C is "compare" and overwrites when the contents differ, which is
+        # why the 8gb profile's 3500M/4200M slice kept reverting to 4G/6G.)
+        install -n -m 644 "$src" "${SYSTEMD_DIR}/${slice}.slice" || { fail "Failed to install ${slice}.slice; earlier installation changes may be partial"; exit 1; }
     fi
 done
 

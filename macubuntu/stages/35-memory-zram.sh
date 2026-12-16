@@ -38,6 +38,9 @@ _zram_restart_unit() {
     fi
     if [[ -n "$used" ]]; then
         run sudo swapoff /dev/zram0 2>/dev/null || true
+        # swapoff alone leaves the device marked as swap; reset clears it so
+        # zram-generator can write comp_algorithm/disksize without EBUSY.
+        run sudo sh -c 'echo 1 > /sys/block/zram0/reset' 2>/dev/null || true
     fi
     run sudo systemctl restart systemd-zram-setup@zram0.service 2>/dev/null || true
 }
