@@ -775,7 +775,7 @@
     },
     "celina_pkg.resource_headroom": {
       "class": "core",
-      "inbound": 4
+      "inbound": 5
     },
     "celina_pkg.router": {
       "class": "core",

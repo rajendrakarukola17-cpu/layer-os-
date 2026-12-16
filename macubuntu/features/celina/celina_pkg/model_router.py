@@ -16,6 +16,8 @@ import logging
 import shutil
 from dataclasses import dataclass
 
+from .resource_headroom import effective_available_mb
+
 log = logging.getLogger("celina.model_router")
 
 # Model tiers with memory requirements
@@ -125,6 +127,26 @@ def select_best_model(
     disk_gb = detect_free_disk_gb()
     has_edge0 = edge0_available()
     has_ollama = ollama_available()
+    available_mb = effective_available_mb()
+
+    # The RAM band is a hardware label; actual headroom (MemAvailable bounded
+    # by cgroup limits) decides whether even the lightest local model can be
+    # admitted. 1024 MiB is the smallest declared active_ram_gb in MODEL_TIERS.
+    if available_mb < 1024 and (has_edge0 or has_ollama):
+        log.warning(
+            "Only %s MiB available; refusing all local models", available_mb
+        )
+        return ModelSelection(
+            model_id="openrouter/free",
+            model_name="OpenRouter/free",
+            provider="cloud",
+            active_ram_gb=0.0,
+            disk_gb=0.0,
+            description="Cloud fallback via OpenRouter/free",
+            best_for="Insufficient memory headroom for any local model",
+            reason=f"insufficient memory headroom ({available_mb} MiB < 1024 MiB)",
+            config={},
+        )
 
     log.info(
         "Model selection: RAM=%.1f GB, Free Disk=%.1f GB, Edge0=%s, Ollama=%s",

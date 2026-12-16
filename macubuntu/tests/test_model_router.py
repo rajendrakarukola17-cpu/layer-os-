@@ -152,6 +152,28 @@ def test_detect_total_ram_unknown_defaults_to_8gb(monkeypatch):
     assert model_router.detect_total_ram_gb() == 8.0
 
 
+def test_selection_refuses_local_models_without_headroom():
+    """A RAM band is a label; actual cgroup-aware headroom gates local admission."""
+    with patch.object(model_router, "detect_total_ram_gb", return_value=16.0), \
+         patch.object(model_router, "detect_free_disk_gb", return_value=50.0), \
+         patch.object(model_router, "edge0_available", return_value=True), \
+         patch.object(model_router, "ollama_available", return_value=True), \
+         patch.object(model_router, "effective_available_mb", return_value=512):
+        sel = model_router.select_best_model()
+        assert sel.provider == "cloud"
+        assert "insufficient memory headroom" in sel.reason
+
+
+def test_selection_keeps_local_model_with_headroom():
+    with patch.object(model_router, "detect_total_ram_gb", return_value=16.0), \
+         patch.object(model_router, "detect_free_disk_gb", return_value=50.0), \
+         patch.object(model_router, "edge0_available", return_value=True), \
+         patch.object(model_router, "ollama_available", return_value=True), \
+         patch.object(model_router, "effective_available_mb", return_value=4096):
+        sel = model_router.select_best_model()
+        assert sel.model_id == "edge0-35b-compressed"
+
+
 def test_selection_no_local_runtime():
     """No Edge0 or Ollama should fall back to cloud."""
     with patch.object(model_router, "detect_total_ram_gb", return_value=8.0), \

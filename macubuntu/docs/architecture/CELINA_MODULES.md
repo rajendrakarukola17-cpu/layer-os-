@@ -45,8 +45,8 @@ Ordered by inbound imports (how much of the package depends on them).
 | `celina_pkg.connectors.base` | 7 |
 | `celina_pkg.gear05` | 5 |
 | `celina_pkg.model_integrity` | 5 |
+| `celina_pkg.resource_headroom` | 5 |
 | `celina_pkg.model_selector` | 4 |
-| `celina_pkg.resource_headroom` | 4 |
 | `celina_pkg.world_model` | 3 |
 | `celina_pkg.approval_audit` | 2 |
 | `celina_pkg.approval_broker_client` | 2 |
