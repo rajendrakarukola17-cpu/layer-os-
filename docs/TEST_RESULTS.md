@@ -47,7 +47,8 @@
 | `check_pins_file.py models/pins.proposed.json` | REFUSED — 26 problems (6 entries still BLOCKED + 2 unpublished licences) |
 | RESOLVED entries | 26 of 32 (verified 40-hex revision + 64-hex SHA-256 + size from the HF API; see `models/PROVENANCE.md` — licence flags: ReaderLM `cc-by-nc-4.0` non-commercial, Llama-Guard `llama3.2` restricted, Skywork + llama-3.2-sql `NOT PUBLISHED IN MODEL CARD`) |
 | BLOCKED entries | 6 — gliner2 (multi-file pipeline, no single ONNX), qwen3.5-32b + qwen3.5-coder-7b + knowledge-moe-32b (no such GGUF repo exists on HF), yolov11 (official repo ships `.pt` only), speechbrain-ecapa (official repo ships `.ckpt` only) |
-| Status | **BLOCKED** — remaining 6 need owner model-substitution decisions; several resolved entries use unofficial quantizer publishers (proposal only, MANIFEST `pinned_sha` still None pending runbook step-3 owner review); no `--allow-unpinned`, no guessed hashes |
+| Status | **BLOCKED** — remaining 6 need owner model-substitution decisions; several resolved entries use unofficial quantizer publishers; 18 clear-licence pins (MIT/Apache-2.0) landed in MANIFEST; 8 flagged licences remain proposal-only (owner review); no `--allow-unpinned`, no guessed hashes |
+| **Live pin verification (VM)** | **PASS** — `python -m celina_pkg.download_models --only smollm2-135m-q4_k_m.gguf --verify-sha` downloaded the 105,454,432-byte file from the pinned repo/path and validated its SHA-256 (`2e8040ce…`) against the landed MANIFEST pin (`SHA256SUMS.gear0` written). First real end-to-end check of the pinned download path from this VM. |
 
 ---
 
