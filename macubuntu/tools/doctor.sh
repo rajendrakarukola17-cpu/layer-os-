@@ -97,8 +97,12 @@ if detect_has_luks_swap && ! detect_luks_swap_resume_ready; then
     doc_warn "LUKS Swap Hibernate" "LUKS swap lacks verified crypttab/initramfs resume hook" "Safe Sleep stays on instant-suspend; configure /etc/initramfs-tools/conf.d/resume + update-initramfs -u"
 elif [[ -f /etc/systemd/sleep.conf.d/99-macubuntu-safesleep.conf ]]; then
     doc_ok "Safe Sleep Policy" "/etc/systemd/sleep.conf.d/99-macubuntu-safesleep.conf installed"
+elif is_true "${ENABLE_SAFE_SLEEP:-false}"; then
+    doc_warn "Safe Sleep Policy" "ENABLE_SAFE_SLEEP=true but sleep drop-in missing" "./install.sh --only 50"
 else
-    doc_warn "Safe Sleep Policy" "Sleep drop-in missing" "./install.sh --only 50"
+    # Stage 50 only writes the drop-in when the feature is enabled; warning
+    # here with a fix command that does nothing was a false alarm.
+    doc_ok "Safe Sleep Policy" "not enabled (ENABLE_SAFE_SLEEP=false; Ubuntu default sleep)"
 fi
 
 # 10. VA-API hardware decode
@@ -237,10 +241,14 @@ if [[ -e /dev/tpmrm0 ]] || [[ -e /dev/tpm0 ]]; then
 else
     doc_warn "TPM 2.0 Measured" "No /dev/tpmrm0 device detected (required before real Tier B secrets)" "Enable fTPM/dTPM in UEFI"
 fi
-if [[ -r /sys/kernel/io_uring_disabled ]] && [[ "$(cat /sys/kernel/io_uring_disabled 2>/dev/null)" == "0" ]]; then
+# Newer kernels expose the knob only via sysctl (no sysfs file); read both.
+IO_URING_STATE="$(cat /sys/kernel/io_uring_disabled 2>/dev/null || sysctl -n kernel.io_uring_disabled 2>/dev/null || echo absent)"
+if [[ "$IO_URING_STATE" == "0" ]]; then
     doc_ok "io_uring Kernel" "enabled (io_uring_disabled=0; SQLite WAL active, Turso v5 ready)"
+elif [[ "$IO_URING_STATE" == "absent" ]]; then
+    doc_ok "io_uring Kernel" "no io_uring_disabled knob (kernel does not restrict io_uring)"
 else
-    doc_warn "io_uring Kernel" "io_uring restricted or absent" "Verify /sys/kernel/io_uring_disabled == 0"
+    doc_warn "io_uring Kernel" "io_uring restricted (io_uring_disabled=$IO_URING_STATE)" "sysctl -w kernel.io_uring_disabled=0 (persist under /etc/sysctl.d/)"
 fi
 
 # 26. GNOME Sushi >= 50.0 (Ubuntu 26.04 Resolute Nautilus 50 compatibility gate)
