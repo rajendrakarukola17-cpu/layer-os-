@@ -267,6 +267,14 @@ Every FAIL/DEGRADED item in the attached real-PC campaign
 
 ## Not Verified (G4 / hardware-dependent)
 
+**Numbering note:** this table keeps the historical RC1 numbering used in the
+earlier verification rounds (G4-2 reboot, G4-3 voice, G4-4 memory pressure,
+G4-5 live GNOME approval card, G4-7 **socket activation**, G4-8 rollback).
+`docs/VM_HARDWARE_VERIFICATION_CHECKLIST.md` uses a different runnable
+G4-1…G4-8 mapping (G4-6 = cross-UID D-Bus, G4-7 = partial-install rollback,
+G4-8 = uninstall), and the G11 drills use V-numbers. Do not read a "G4-7 PASS"
+in older notes as rollback.
+
 | Item | Reason |
 |---|---|
 | RY-03 full pinning | 26/32 RESOLVED. Remaining 6 BLOCKED: gliner2 (multi-file pipeline), qwen3.5-32b/qwen3.5-coder-7b/knowledge-moe-32b (no GGUF repo exists), yolov11 (`.pt` only), speechbrain-ecapa (`.ckpt` only) — owner substitution decisions; plus step-3 review of unofficial-publisher pins and flagged licences |
@@ -274,7 +282,7 @@ Every FAIL/DEGRADED item in the attached real-PC campaign
 | G4-3 Voice E2E | Requires real audio hardware + Ollama model |
 | G4-4 Memory pressure | Requires 60-min RSS/swap soak test |
 | G4-5 Live GNOME approval UI | Requires live desktop session + screenshots |
-| G4-7 Socket activation | **PASS** (live `systemd-socket-activate`, fd 3/4 adopted; see RELEASE_STATUS G06) — no longer blocked |
+| G4-7 (historical numbering) Socket activation | **PASS** (live `systemd-socket-activate`, fd 3/4 adopted; see RELEASE_STATUS G06) — no longer blocked. This is *not* the checklist's G4-7 rollback row, which stays unverified |
 | G4-8 Rollback/uninstall | Requires live install + rollback test |
 | V5/V9 GPU + reboot remainder | V5/V9 CPU/process-restart portions PASS (2026-12-16); GPU VRAM-release, live-child unconfirmed-cleanup fault injection, and guest reboot still NOT VERIFIED |
 | G01/G08 GPU memory release | Emulated VMSVGA / llvmpipe — no Vulkan device; needs a real GPU host |

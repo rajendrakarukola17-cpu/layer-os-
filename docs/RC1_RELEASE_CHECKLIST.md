@@ -80,11 +80,11 @@ cat docs/VM_HARDWARE_VERIFICATION_CHECKLIST.md   # full G4-1..G4-8 steps
 bash macubuntu/tools/vm-verification-checklist.sh --dry-run  # expect 0 failures dry-run
 sudo bash macubuntu/install.sh --profile minimal --dry-run    # or --profile macos-only per checklist
 # Then on real hardware (not dry-run), per-checklist:
-# G4-1 install + reboot + G4-2 memory switching RSS/swap logs + G4-3 voice E2E +
-# G4-4 cross-UID D-Bus + G4-5 live GNOME 46–49 approval card (44s auto-dismiss on 46, 45s on 50) +
-# G4-6 live D-04 foreign-UID rejection (D-Bus GetConnectionCredentials → AccessDenied for other UID) +
-# G4-7 live systemd socket activation (celina-approval-broker.socket 0600, LISTEN_FDS, --expected-uid, revoke_all) +
-# G4-8 rollback/uninstall + archive logs under macubuntu/gate45-baseline/ (see checklist).
+# G4-1 install + G4-2 reboot persistence + G4-3 llama lifecycle + G4-4 memory RSS/swap +
+# G4-5 voice E2E + G4-6 cross-UID D-Bus + G4-7 rollback + G4-8 uninstall, plus
+# the live GNOME 46–49 approval card (44s auto-dismiss on 46, 45s on 50), live D-04
+# foreign-UID rejection, and the live systemd socket activation of celina-approval-broker.socket
+# (0600, LISTEN_FDS, --expected-uid, revoke_all) + archive logs under macubuntu/gate45-baseline/.
 ```
 
 **Collect:** `gate45-baseline/` logs, `vm-*.log`, `dmesg` + `oomd` + `broker` + `GNOME` screenshots. Attach them to the release PR — no `N/A — NOT VERIFIED` remains. Until logs exist, `G4` stays `NOT VERIFIED` and `_trusted_issuer_available() == False` (fail-closed).
