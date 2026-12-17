@@ -617,7 +617,7 @@ def test_pass5_105_download_all_verify_sha_fails_closed_on_unpinned_model(
     from celina_pkg import download_models
 
     unpinned_entry = next(
-        (name for name, spec in download_models.MANIFEST.items() if spec[2] is None),
+        (name for name, spec in download_models.MANIFEST.items() if spec[3] is None),
         None,
     )
     assert unpinned_entry is not None, "Expected at least one unpinned manifest entry for test"
@@ -651,7 +651,7 @@ def test_pass5_105_download_all_leaves_no_partial_file_on_failure(
     monkeypatch.setitem(
         download_models.MANIFEST,
         pinned_name,
-        ("org/repo", "model.gguf", expected_sha, 1024),
+        ("org/repo", "model.gguf", None, expected_sha, 1024),
     )
 
     called = {"count": 0}
@@ -1389,7 +1389,7 @@ def test_r2_123_real_http_resume_recovery(
         part = tmp_path / f"{fname}.part"
         part.write_bytes(payload[:500] if mode == "bad_content_range" else b"Z" * (size + 500))
         monkeypatch.setattr(
-            download_models, "MANIFEST", {fname: ("test-org/test-repo", fname, sha, size)}
+            download_models, "MANIFEST", {fname: ("test-org/test-repo", fname, None, sha, size)}
         )
 
         def _local_urlopen(req, *args, **kwargs):

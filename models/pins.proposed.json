@@ -285,14 +285,15 @@
   },
   {
     "filename": "speechbrain-ecapa.onnx",
-    "repo": "speechbrain/spkrec-ecapa-voxceleb",
-    "hf_path": "ecapa-tdnn.onnx",
+    "repo": "vedk00/ecapa-voxceleb-speaker-embedding-onnx",
+    "hf_path": "model/ecapa-speaker-v1.onnx",
     "pinned_sha256_current": null,
-    "status": "BLOCKED",
-    "reason": "ValueError: path ecapa-tdnn.onnx not present in repo tree",
-    "revision": null,
-    "sha256": null,
-    "license": "NOT VERIFIED"
+    "revision": "a9cb9321b07b4ee5b0ea47fdd25242d9cacd824a",
+    "sha256": "f46380bbaeddb929fb3a10ab63a4b1877a50e3d1e5fdd55a1b618d5651d3f64e",
+    "size": 83476039,
+    "license": "apache-2.0",
+    "source": "https://huggingface.co/api/models/vedk00/ecapa-voxceleb-speaker-embedding-onnx (sha) + https://huggingface.co/api/models/vedk00/ecapa-voxceleb-speaker-embedding-onnx/tree/main (lfs.oid)",
+    "status": "RESOLVED"
   },
   {
     "filename": "hy-mt3-1.8b-q5_k_m.gguf",
