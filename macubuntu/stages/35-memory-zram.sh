@@ -317,6 +317,11 @@ stage_perf_fusion_wave_ab() {
                 echo "Environment=OLLAMA_NUM_PARALLEL=${ollama_num_parallel}"
                 echo "Environment=OLLAMA_KV_CACHE_TYPE=${ollama_kv_type}"
             } | write_root_file /etc/systemd/system/ollama.service.d/90-macubuntu-qos.conf 644
+            # Sandboxing drop-in for the ollama system unit (measured 9.2
+            # UNSAFE -> 1.3 OK with systemd-analyze security, inference still
+            # served on loopback). Kept next to the QoS drop-in it complements.
+            copy_root_file "$REPO_DIR/system/systemd/ollama-hardening.conf" \
+                /etc/systemd/system/ollama.service.d/hardening.conf 644
         fi
         run_as_user install -d -m 755 "$HOME/.config/systemd/user/celina-daemon.service.d"
         run_as_user install -Dm644 "$REPO_DIR/system/systemd/celina-daemon.service.d/90-macubuntu-qos.conf" \
