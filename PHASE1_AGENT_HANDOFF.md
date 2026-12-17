@@ -550,3 +550,7 @@ local `main` (never pushed without explicit instruction); use
 - The plugin installer now uses no-follow descriptor traversal and `TemporaryDirectory` cleanup. Strict B1/P0 scans are retained. The lazy-import allowlist includes `stat`.
 - Ubuntu/real-host test list and required evidence: `docs/UBUNTU_VALIDATION_REQUIRED_2026-12-16.md`. The local host is Debian, not a supported Ubuntu target; no live installer, root operation, user data, real model, or hardware test was run.
 - PR #27 remains OPEN and BEHIND `main`. Previous Celina CI and baseline runs passed at SHA `c732341cfdfdc1d3a5714eb6e1fe3f0a3062476e`; checks for current head `b963765...` were queued at last observation. Release status remains **NOT RELEASE-VERIFIED / NO-GO**. No merge/deployment authorized or performed.
+
+### Follow-up after report publication
+
+The documentation package was committed and pushed on the same branch as `64d5ddbd0c5ed197893142a26f004f2f1c4a373e`. Current PR head is that SHA; GitHub reports it BEHIND `main`, and checks were still queued when last checked. This supersedes the immediately preceding sentence claiming no commit/push was made in the continuation. No PR merge or deployment was performed.

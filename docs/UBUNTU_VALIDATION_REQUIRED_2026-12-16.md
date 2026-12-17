@@ -10,8 +10,8 @@ This report separates checks that can be run safely in the current sandbox from 
 ## Current checkout and evidence identity
 
 - Local environment: Debian GNU/Linux 12, non-root user, Python 3.11.2. It is **not** the documented Ubuntu target and does not provide the project's supported Python 3.12+ runtime.
-- Local `HEAD` and fetched PR branch head are now both `b96376555c3fb2137a962596829c707eb25e243d`; the local branch was safely fast-forwarded to the existing PR head. The report is an uncommitted addition. A prior workspace snapshot was preserved in a local stash; it was not pushed or force-applied over remote changes.
-- PR #27 has merged additional `main` changes; GitHub currently reports the PR as **BEHIND** `main`. Do not claim all checks have passed on this exact head until its queued runs finish.
+- The local branch was safely fast-forwarded to PR head `b96376555c3fb2137a962596829c707eb25e243d`, then this report and handoff corrections were committed and pushed as `64d5ddbd0c5ed197893142a26f004f2f1c4a373e`. A prior workspace snapshot remains preserved in a local stash; it was not force-applied over remote changes.
+- Current PR head is `64d5ddbd0c5ed197893142a26f004f2f1c4a373e`. GitHub reports PR #27 **BEHIND** `main`; checks triggered for the docs update were queued at last observation. Do not claim those checks passed.
 - On earlier PR SHA `c732341cfdfdc1d3a5714eb6e1fe3f0a3062476e`, GitHub's Celina CI (including Groups A+B, P0, and lazy-import gate) and baseline checks completed successfully. Checks for current PR head `b963765...` were queued at last observation, so that is not evidence of the current head passing.
 
 ## Fixes and safe checks completed
@@ -38,7 +38,7 @@ Safe tests run in this sandbox:
 | `python3 macubuntu/tools/unit_hardening_review.py --gate` | **pass; no unexplained findings** | Offline unit-file review, not live systemd activation. |
 | Changed-file compile / JSON / `git diff --check` | **pass** | Static validation only. |
 
-The first focused pytest invocation lacked NumPy and failed at import; NumPy 2.4.6 was then installed into a temporary test-only target and the nine-file focused suite passed. This was an environment setup failure, not an observed product regression. The full suite was not repeated: Python 3.11 is below the required floor, and prior full-suite evidence records the stage-00 floor-gate failure. Do not weaken that Python requirement to force a local green run.
+The first focused pytest invocation lacked NumPy and failed at import; NumPy 2.4.6 was then installed into a temporary test-only target and the nine-file focused suite passed. This was an environment setup failure, not an observed product regression. The full suite was not repeated: Python 3.11 is below the required floor, and prior full-suite evidence records the stage-00 floor-gate failure. Do not weaken that Python requirement to force a local green run. The current PR head is the docs-only follow-up `64d5ddbd0c5ed197893142a26f004f2f1c4a373e`; its CI checks were queued at last observation.
 
 ## Work requiring Ubuntu VM or supported hardware
 
