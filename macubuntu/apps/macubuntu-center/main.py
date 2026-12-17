@@ -1007,9 +1007,6 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         self._voice_always_row.connect(
             "notify::active", self._on_voice_always_toggled
         )
-        # No backend consumes an always-on setting yet (celina-voice.service
-        # does not exist on this system) - do not offer a fake switch.
-        self._mark_not_implemented(self._voice_always_row)
         always_grp.add(self._voice_always_row)
         box.append(always_grp)
 
@@ -3121,9 +3118,25 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
 
     def _on_voice_always_toggled(self, sw: Adw.SwitchRow, _pspec) -> None:
         self._voice_always_on = sw.get_active()
-        self._toast(
-            f"Always-on microphone {'enabled' if self._voice_always_on else 'disabled'}"
-        )
+        action = "enable" if self._voice_always_on else "disable"
+        try:
+            r = subprocess.run(
+                ["systemctl", "--user", action, "--now", "celina-voice.service"],
+                capture_output=True, text=True, timeout=30,
+            )
+            ok = r.returncode == 0
+        except (subprocess.TimeoutExpired, OSError):
+            ok = False
+        if ok:
+            self._toast(
+                f"Always-on microphone {'enabled' if self._voice_always_on else 'disabled'}"
+            )
+        else:
+            sw.set_active(not self._voice_always_on)  # reflect reality
+            self._toast(
+                "Failed to change celina-voice.service (is it installed?).",
+                level="error",
+            )
 
     def _on_voice_tts_changed(self, row: Adw.ComboRow, _pspec) -> None:
         sel = row.get_selected()
