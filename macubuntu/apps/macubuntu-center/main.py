@@ -220,8 +220,6 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         self._agents_scrapling: bool = False
 
         # Security screen state
-        self._sec_mcp_pin_enabled: bool = True
-        self._sec_never_exposed_paths: bool = True
         self._sec_sha256_manifest: bool = True
         self._sec_tool_count: int = 106
 
@@ -1194,15 +1192,30 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
                 "enforcement. Zero-cloud privacy — no plaintext secrets leave machine."
             ),
         )
-        self._sec_mcp_pin_row = Adw.SwitchRow(
-            title="SHA-256 Tool Pinning",
-            subtitle="Pin MCP tool manifests by SHA-256 digest",
-            active=self._sec_mcp_pin_enabled,
+        # Real state, not a fake switch: the pin baseline is a file shipped
+        # with the capability manifest, and the servers come from the user's
+        # MCP config. Nothing in this app can turn pinning on or off, so the
+        # rows report instead of pretending.
+        _mcp_servers, _mcp_enabled, _mcp_baseline = self._mcp_status()
+        mcp_row = Adw.ActionRow(
+            title="MCP Servers",
+            subtitle=f"{_mcp_servers} configured · {_mcp_enabled} enabled (mcp-servers.json)",
         )
-        self._sec_mcp_pin_row.connect(
-            "notify::active", self._on_sec_mcp_pin_toggled
+        mcp_grp.add(mcp_row)
+        pin_row = Adw.ActionRow(
+            title="SHA-256 Tool Pin Baseline",
+            subtitle=_mcp_baseline,
         )
-        mcp_grp.add(self._sec_mcp_pin_row)
+        pin_pill = Gtk.Label(
+            label="Pinned" if _mcp_baseline.startswith("present") else "Missing",
+            valign=Gtk.Align.CENTER,
+        )
+        pin_pill.add_css_class("pill")
+        pin_pill.add_css_class(
+            "pill-green" if _mcp_baseline.startswith("present") else "pill-red"
+        )
+        pin_row.add_suffix(pin_pill)
+        mcp_grp.add(pin_row)
         box.append(mcp_grp)
 
         # Never exposed paths
@@ -1213,15 +1226,21 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
                 "by Tier-2 OS/filesystem mutation tools."
             ),
         )
-        self._sec_nexp_row = Adw.SwitchRow(
-            title="Never-Exposed Paths",
-            subtitle="Enforce never_exposed_paths on all tool calls",
-            active=self._sec_never_exposed_paths,
+        _nexp = list(self.policy.get("never_exposed", []))
+        nexp_row = Adw.ActionRow(
+            title="Denied Paths",
+            subtitle=(
+                f"{len(_nexp)} path(s) enforced by the Landlock deny list"
+                if _nexp else "No never_exposed_paths configured"
+            ),
         )
-        self._sec_nexp_row.connect(
-            "notify::active", self._on_sec_nexp_toggled
-        )
-        nexp_grp.add(self._sec_nexp_row)
+        nexp_pill = Gtk.Label(label=str(len(_nexp)), valign=Gtk.Align.CENTER)
+        nexp_pill.add_css_class("pill")
+        nexp_pill.add_css_class("pill-green" if _nexp else "pill-amber")
+        nexp_row.add_suffix(nexp_pill)
+        nexp_grp.add(nexp_row)
+        for _p in _nexp[:6]:
+            nexp_grp.add(Adw.ActionRow(title=str(_p), subtitle="denied"))
         box.append(nexp_grp)
 
         # SHA-256 manifest
@@ -2684,6 +2703,38 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
             pass
         return ""
 
+    def _mcp_status(self) -> tuple[int, int, str]:
+        """(servers, enabled, pin baseline) from the real config files."""
+        import json as _json
+
+        servers = enabled = 0
+        baseline = "absent (system/capabilities/mcp_tools.lock.json not found)"
+        try:
+            data = _json.loads(
+                (Path.home() / ".config" / "celina" / "mcp-servers.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            srv = data.get("mcpServers", {})
+            servers = len(srv)
+            enabled = sum(1 for v in srv.values() if isinstance(v, dict) and v.get("enabled"))
+        except (OSError, ValueError):
+            pass
+        lock_candidates = [
+            Path(STAGES_DIR).parent / "system" / "capabilities" / "mcp_tools.lock.json",
+            Path.home() / ".config" / "celina" / "mcp_tools.lock.json",
+        ]
+        for lock in lock_candidates:
+            if lock.is_file():
+                try:
+                    payload = _json.loads(lock.read_text(encoding="utf-8"))
+                    n = len(payload) if isinstance(payload, (dict, list)) else 0
+                    baseline = f"present · {n} pinned entr(ies) · {lock.name}"
+                except ValueError:
+                    baseline = "present but unreadable"
+                break
+        return servers, enabled, baseline
+
     def _mark_not_implemented(self, row: Adw.ActionRow | Adw.SwitchRow) -> None:
         """A control with no backend must not pretend to work."""
         row.set_sensitive(False)
@@ -3182,18 +3233,6 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         )
 
     # -- Security Screen Handlers -- #
-    def _on_sec_mcp_pin_toggled(self, sw: Adw.SwitchRow, _pspec) -> None:
-        self._sec_mcp_pin_enabled = sw.get_active()
-        self._toast(
-            f"MCP SHA-256 pinning {'enabled' if self._sec_mcp_pin_enabled else 'disabled'}"
-        )
-
-    def _on_sec_nexp_toggled(self, sw: Adw.SwitchRow, _pspec) -> None:
-        self._sec_never_exposed_paths = sw.get_active()
-        self._toast(
-            f"Never-exposed paths {'enabled' if self._sec_never_exposed_paths else 'disabled'}"
-        )
-
     # -- Install Wizard Handlers -- #
     def _on_install_tier_changed(self, dropdown: Gtk.DropDown, _pspec) -> None:
         idx = dropdown.get_selected()
