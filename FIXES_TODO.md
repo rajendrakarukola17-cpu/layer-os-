@@ -28,7 +28,7 @@
   - `__init__.py` — backward-compatible re-export hub
 
 ## P1 — Deferred (requires Ubuntu / Python test runner)
-- [ ] P1-9: Containerized integration tests for broker daemon + systemd socket activation.
+- [x] P1-9: Containerized integration tests for broker daemon + systemd socket activation. DONE on Ubuntu 26.04 WSL - `macubuntu/tools/broker-socket-activation-test.sh` (12/12: socket activation, 0600 modes, fail-closed deny, UI-only revoke_all, audit) with evidence in `docs/evidence-wsl-g4-2026-12-17/`.
 
 ## P2 — Maintainability / docs — DONE
 - [x] P2-10: Fixed docs contradictions (99→106 tools across 5 docs; suite passing not failing)
