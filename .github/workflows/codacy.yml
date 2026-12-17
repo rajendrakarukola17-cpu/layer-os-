@@ -95,7 +95,11 @@ jobs:
               sys.exit("Codacy produced an empty SARIF (0 runs) — no tool "
                        "results to upload. This is a failure, not a clean scan.")
           results = sum(len(run.get("results") or []) for run in runs)
-          print(f"SARIF usable: {len(runs)} run(s), {results} result(s).")
+          tools = sorted(
+              (run.get("tool") or {}).get("driver", {}).get("name", "?") for run in runs
+          )
+          print(f"::notice title=codacy-sarif::runs={len(runs)} tools={','.join(tools)} results={results}")
+          print(f"SARIF usable: {len(runs)} run(s), {results} result(s), tools={tools}.")
           PY
 
       # Upload the SARIF file generated in the previous step
