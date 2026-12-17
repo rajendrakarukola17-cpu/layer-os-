@@ -33,15 +33,25 @@ jobs:
             -o /tmp/fs.json \
             .
           trivy --version > /tmp/trivy-ver.txt
-          trivy fs \
-            --scanners secret \
-            --disable-allow-rules \
-            --skip-dirs .git \
-            --format json \
-            -o /tmp/fs-strict-sec.json \
-            . || true
+          # Also scan all 8 Python requirements/lock files explicitly (Trivy fs auto-detects only *requirements*.txt)
+          mkdir -p /tmp/trivy-reqs
+          i=0
+          for req in \
+            macubuntu/features/celina/requirements.txt \
+            macubuntu/features/celina/requirements-optional.txt \
+            macubuntu/features/celina/requirements.lock \
+            macubuntu/requirements-dev.txt \
+            macubuntu/tools/requirements-ci.txt \
+            macubuntu/tools/requirements-tier-b.txt \
+            macubuntu/tools/requirements-tier-b.lock \
+            macubuntu/tests/audit/requirements-tools.txt; do
+            i=$((i+1))
+            mkdir -p "/tmp/trivy-reqs/$i"
+            cp "$req" "/tmp/trivy-reqs/$i/requirements.txt"
+          done
+          trivy fs --scanners vuln --include-dev-deps --list-all-pkgs --format json -o /tmp/reqs.json /tmp/trivy-reqs
           python3 - <<'PY'
-          import json, os
+          import json
           ver = open("/tmp/trivy-ver.txt").read().replace("\n", " | ")[:400]
           print(f"::notice title=trivy-version::{ver}")
           d = json.load(open("/tmp/fs.json"))
@@ -57,13 +67,17 @@ jobs:
                   sec.append(f"{t}:{s.get('StartLine')}:{s.get('RuleID')}")
               for l in r.get("Licenses") or []:
                   lic.append(f"{l.get('FilePath',t)}:{l.get('Name')}({l.get('Severity')})")
-          ss = "n/a"
-          if os.path.exists("/tmp/fs-strict-sec.json") and os.path.getsize("/tmp/fs-strict-sec.json") > 0:
-              ss = sum(len(r.get("Secrets") or []) for r in (json.load(open("/tmp/fs-strict-sec.json")).get("Results") or []))
+          rd = json.load(open("/tmp/reqs.json"))
+          rres = rd.get("Results") or []
+          rp = sum(len(r.get("Packages") or []) for r in rres)
+          rv = []
+          for r in rres:
+              for v in r.get("Vulnerabilities") or []:
+                  rv.append(f"{r.get('Target')}:{v.get('PkgName')}=={v.get('InstalledVersion')} {v.get('VulnerabilityID')}")
           pkgs_total = sum(len(r.get("Packages") or []) for r in res)
-          print(f"::notice title=fs-summary::targets={len(res)} pkgs={pkgs_total} vulns={len(vulns)} misconfigs={len(mis)} secrets={len(sec)} licenses={len(lic)} strict_secrets={ss}")
-          if vulns:
-              print(f"::warning title=fs-vulns::" + "; ".join(vulns)[:1500])
+          print(f"::notice title=fs-summary::targets={len(res)} pkgs={pkgs_total} vulns={len(vulns)} misconfigs={len(mis)} secrets={len(sec)} licenses={len(lic)} all8reqs_targets={len(rres)} all8reqs_pkgs={rp} all8reqs_vulns={len(rv)}")
+          if vulns or rv:
+              print(f"::warning title=fs-vulns::" + "; ".join(vulns + rv)[:1500])
           if mis:
               print(f"::warning title=fs-misconfigs::" + "; ".join(mis)[:1500])
           if sec:
@@ -79,6 +93,8 @@ jobs:
             echo "::error title=docker-build-failed::$(tail -c 1000 /tmp/docker-build.log | tr '\n' ' ')"
             exit 1
           fi
+          st_paths=$(docker run --rm --entrypoint sh rayanos-test:scan -c 'find / -maxdepth 7 \( -iname "*setuptools*" -o -iname "pip-*.dist-info" \) 2>/dev/null | head -n 40 | tr "\n" " "')
+          echo "::notice title=img-setuptools-paths::${st_paths}"
           trivy image \
             --scanners vuln,secret \
             --pkg-types os,library \
