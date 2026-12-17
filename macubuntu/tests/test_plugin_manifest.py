@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from celina_pkg.plugins import installer as plugin_installer
 from celina_pkg.plugins.compatibility import is_compatible, version_tuple
 from celina_pkg.plugins.discovery import discover
 from celina_pkg.plugins.installer import install_plugin
@@ -149,6 +150,48 @@ def test_installer_refuses_disallowed_file_and_symlink(tmp_path) -> None:
         install_plugin(src2, tmp_path / "dest2")
 
 
+def test_installer_refuses_hard_linked_source_files(tmp_path):
+    src = _write_plugin(tmp_path / "src", "hard.link")
+    outside = tmp_path / "outside.txt"
+    outside.write_text("private external fixture", encoding="utf-8")
+    target = src / "main.py"
+    target.unlink()
+    try:
+        os.link(outside, target)
+    except OSError as exc:
+        pytest.skip(f"hard links unavailable on this filesystem: {exc}")
+
+    with pytest.raises(ManifestError, match="hard-linked"):
+        install_plugin(src, tmp_path / "dest")
+
+    assert outside.read_text(encoding="utf-8") == "private external fixture"
+    assert not (tmp_path / "dest/hard.link/main.py").exists()
+    assert not list((tmp_path / "dest").glob(".plugin-*"))
+
+
+def test_installer_refuses_file_swapped_to_symlink_after_validation(tmp_path, monkeypatch):
+    src = _write_plugin(tmp_path / "src", "swap.link")
+    outside = tmp_path / "outside.txt"
+    outside.write_text("private external fixture", encoding="utf-8")
+    target = src / "main.py"
+    original_validate = plugin_installer._validate_source
+
+    def validate_then_swap(source):
+        manifest = original_validate(source)
+        target.rename(src / "main.py.preserved")
+        target.symlink_to(outside)
+        return manifest
+
+    monkeypatch.setattr(plugin_installer, "_validate_source", validate_then_swap)
+
+    with pytest.raises(ManifestError, match="symlink"):
+        install_plugin(src, tmp_path / "dest")
+
+    assert outside.read_text(encoding="utf-8") == "private external fixture"
+    assert not (tmp_path / "dest/swap.link/main.py").exists()
+    assert not list((tmp_path / "dest").glob(".plugin-*"))
+
+
 def test_installer_cleans_staging_dir_on_copy_failure(tmp_path, monkeypatch) -> None:
     from celina_pkg.plugins import installer
 
@@ -158,16 +201,16 @@ def test_installer_cleans_staging_dir_on_copy_failure(tmp_path, monkeypatch) -> 
     (nested / "notes.txt").write_text("hi", encoding="utf-8")
     dest_root = tmp_path / "dest"
 
-    orig_copy2 = installer.shutil.copy2
+    orig_copy = installer._copy_file_at
     calls = {"n": 0}
 
-    def flaky_copy2(s, d):
+    def flaky_copy(*args, **kwargs):
         calls["n"] += 1
         if calls["n"] >= 2:
             raise OSError("disk full")
-        return orig_copy2(s, d)
+        return orig_copy(*args, **kwargs)
 
-    monkeypatch.setattr(installer.shutil, "copy2", flaky_copy2)
+    monkeypatch.setattr(installer, "_copy_file_at", flaky_copy)
     with pytest.raises(OSError, match="disk full"):
         install_plugin(src, dest_root)
     assert list(dest_root.iterdir()) == []

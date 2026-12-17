@@ -7,11 +7,37 @@ historical logs. **Update this file after every increment** (add a row to
 the update log at the bottom and adjust the backlog), and keep
 `../Work_Notes/PHASE_1_PROGRESS.md` as the detailed chronological record.
 
+> **Active Arena checkout — 2026-12-16:** This file's detailed status below was
+> written for a different Windows/local-`main` checkout. Do not use its old
+> paths, branch identity, ahead/dirty counts, or machine-specific test claims as
+> facts about the active workspace. The active repository is
+> `/home/user/rayanos-phase1`, branch `arena/1c7ea201-rayanos-phase1`, based on
+> `9fd817e76860e533e4ac85dd46fc4180e9bb9449`. Current changes include the
+> audit report, handoff clarification, strict-JSON regression and two evidence
+> formatting fixes, plus FAISS strict ID/score pairing with a reproduced
+> regression, two lint-confirmed unused-import removals, and Ruff formatting of
+> six source files. Verification on this checkout: focused FAISS/plugin/resource
+> suites **43 passed, 4 skipped**; evidence JSON test **1 passed, 7 subtests**;
+> strict JSON **39/39**; protected hashes **6/6**; unit-hardening gate passed.
+> Full local suite on Python 3.11.2 with `numpy==2.4.6` (the pinned 2.5.5
+> requires Python >=3.12): **7,244 passed, 38 skipped, 1 failed, 11 subtests
+> passed**. The only failure is stage-00 because the installer correctly refuses
+> Python 3.11; this is not authoritative CI evidence. Ruff `F,E9,B` and format
+> checks passed; Bandit passed; the ops-layer verifier passed with two host gates
+> skipped. Full Python 3.12 runtime imports and ShellCheck remain unavailable. A
+> Python 3.12 standalone bootstrap was blocked by TLS/network; a CPython
+> 3.12.12 source build lacked host development headers for OpenSSL, zlib,
+> SQLite, bz2 and lzma, so it could not run the full suite. Its interpreter
+> core parsed **883/883** tracked Python files, and `check_imports.py --static`
+> passed (**350 modules, 180 third-party imports**); these do not substitute for
+> 3.12 runtime tests. No system packages were installed. See
+> [`docs/PHASE1_EXTERNAL_REFERENCE_AUDIT_PLAN_2026-12-16.md`](docs/PHASE1_EXTERNAL_REFERENCE_AUDIT_PLAN_2026-12-16.md).
+
 **Overall verdict (unchanged): NOT PRODUCTION-READY / NO-GO.** No release
 candidate exists (candidate SHA unassigned, owners unassigned). Fixture
 passes below are *not* full CI, Linux, VM or hardware validation.
 
-## CURRENT STATUS — read this first (updated 2026-12-10, every increment)
+## Historical status snapshot — 2026-12-10 (not this Arena checkout)
 
 **Checkout vs old baseline (distinguish before acting):**
 - **Current checkout:** `C:\Users\USER\Downloads\workspace-01a259ba-d310-7824-9b6a-22760d5464eb\RayanOS`, branch `main` @ `228ec2682b2afb93c7b02d6cbe3108d1e3220d04` (HEAD `228ec26`: handoff correction commit), **65 commits ahead of `origin/main`**, **not pushed**. Working tree dirty: 3 modified tracked + 9 untracked (all docs — no uncommitted code). WSL Ubuntu 26.04 available for full-suite testing at `/home/tester/rayanos-test/macubuntu/` (full suite: 6804 passed, 127 failed, 19 skipped, 8 errors — all pre-existing environment issues from POSIX-only imports in `config.py`; full suite not runnable on Windows). No WSL started for W2.
@@ -427,6 +453,7 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
 
 | Date | Agent session | Completed | Evidence |
 |---|---|---|---|
+| 2026-12-16 | Arena branch `arena/1c7ea201-rayanos-phase1` | Fixed archived evidence JSON format; added strict-format regression; applied lint-confirmed unused-import cleanup, explicit FAISS result-length checking with regression, and Ruff formatting. | Evidence regression red→green; FAISS mismatch regression red→green; focused backend/plugin/resource suites 43 passed / 4 optional skips; full local Python 3.11.2 suite 7,244 passed / 38 skipped / 1 expected Python-floor failure / 11 subtests. Ruff F,E9,B + format, Bandit, ops verify, protected hashes and unit-hardening pass; no Python 3.12 CI/hardware validation. Details: `docs/PHASE1_EXTERNAL_REFERENCE_AUDIT_PLAN_2026-12-16.md`. |
 | 2026-12-09 | (this series) | Increments A+B (Gear 0.5 owned lifecycle, Gear 0 embed fallback) | 326 passed, 1 skipped (Windows fixtures) |
 | 2026-12-09 | (this series) | Increment C (release copy re-list check) + Gear 0.5 persistent latch; this handoff file created | 331 passed, 1 skipped (Windows fixtures); release fix compile-only, Linux run pending |
 | 2026-12-09 | (this series) | Increment D (latch in `gear05_status`), E (vector rebuild plan doc), F (feature matrix v1) | 332 passed, 1 skipped (Windows fixtures); E/F are documents, no storage/default changes |
@@ -502,3 +529,28 @@ Working-tree SHA-256 at last update (not a candidate): `gear05.py`
 protected pins verified 6/6 at that time. Commits land directly on
 local `main` (never pushed without explicit instruction); use
 `git log origin/main..HEAD` for the local-main commit list.
+
+## 2026-12-17 follow-up — PR #27 Groups A+B CI failure
+
+- Reproduced the failed `python3 tools/test_critical_a_b.py` step: the B1 regex flagged `shutil.rmtree` in `celina_pkg/plugins/installer.py` (15 PASS, 1 FAIL, 2 SKIP).
+- Review found a real TOCTOU exposure in the installer: validation was path-based, then copying used `shutil.copy2`, allowing a source entry changed to a symlink between those stages to be followed. Replaced the copy path with no-follow directory/file-descriptor traversal, regular-file and hard-link checks, metadata/stability verification, and copied-manifest equality. Cleanup remains restricted to the installer-created private staging directory.
+- Added race-swap and hard-link regression tests. Reproduced race test failed before fix; afterward `macubuntu/tests/test_plugin_manifest.py`: **18 passed**. Critical A+B script: **16 PASS, 0 FAIL, 2 documented SKIP**. `py_compile` and `git diff --check` pass. Minimal pytest target warns that optional asyncio/timeout plugins are absent.
+- This follow-up is currently uncommitted/unpushed. PR #27 still points to `25591d975bdd94cae9d2f84e0965418e877333b0` and remains OPEN/UNSTABLE; do not claim the CI failure is cleared until the new commit's GitHub checks complete. Not merged or deployed. Overall Phase 1 release verdict remains NOT RELEASE-VERIFIED / NO-GO.
+
+### 2026-12-17 CI update: follow-up P0 gate
+
+- Pushed commit `d8340aa020411136717ddf70c0951c37263a0d79`; on that SHA, Celina CI's previously failing Groups A+B step passed. The workflow then failed on `Run P0 regression tests`, specifically P0-02. Downloading the Actions log again returned EOF; job JSON identified the exact failed step and local reproduction showed P0-02's older broad regex rejected the same private-stage cleanup.
+- Updated P0-02 to apply the identical narrowly scoped staging-cleanup exception as B1. Local checks now: P0 regression **14 PASS, 0 FAIL, 3 SKIP** (unprovisioned-host storage checks); Groups A+B **16 PASS, 0 FAIL, 2 SKIP**; plugin manifest **18 passed**; Ruff selected lint and format checks pass; `git diff --check` passes.
+- Committed and pushed the P0 gate adjustment as `4ba8dbf99c6e6bd3b3b5dedf04dca6013bc9f277`. PR #27 remains OPEN; checks for this SHA were queued/in progress at last observation, so the latest fix is not CI-verified yet. Earlier SHA `d8340aa` passed Groups A+B but failed P0-02. No merge/deploy; release status remains NOT RELEASE-VERIFIED / NO-GO.
+
+## 2026-12-16 completion/reconciliation status
+
+- The local checkout has been fast-forwarded (same branch, no branch switch) to fetched PR head `b96376555c3fb2137a962596829c707eb25e243d`. The earlier dirty workspace is preserved in `stash@{0}`; it was not blindly reapplied because its files overlap with the remote PR and merged `main` changes. No commit or push was made in this continuation.
+- Safe verification on Debian 12/Python 3.11.2 with temporary pytest 9.2.0 and NumPy 2.4.6: focused nine-file Celina suite **114 passed, 4 skipped**; Groups A+B **16 PASS / 2 documented SKIP**; P0 **14 PASS / 3 unprovisioned-storage SKIP**; lazy-import audit **41 modules, 0 violations**; lazy-import unit tests **7 passed**. Ops verifier exit 0 with host gates skipped; protected hashes 6/6; systemd unit hardening review pass.
+- The plugin installer now uses no-follow descriptor traversal and `TemporaryDirectory` cleanup. Strict B1/P0 scans are retained. The lazy-import allowlist includes `stat`.
+- Ubuntu/real-host test list and required evidence: `docs/UBUNTU_VALIDATION_REQUIRED_2026-12-16.md`. The local host is Debian, not a supported Ubuntu target; no live installer, root operation, user data, real model, or hardware test was run.
+- PR #27 remains OPEN and BEHIND `main`. Previous Celina CI and baseline runs passed at SHA `c732341cfdfdc1d3a5714eb6e1fe3f0a3062476e`; checks for current head `b963765...` were queued at last observation. Release status remains **NOT RELEASE-VERIFIED / NO-GO**. No merge/deployment authorized or performed.
+
+### Follow-up after report publication
+
+The documentation package was committed and pushed on the same branch as `64d5ddbd0c5ed197893142a26f004f2f1c4a373e`. Current PR head is that SHA; GitHub reports it BEHIND `main`, and checks were still queued when last checked. This supersedes the immediately preceding sentence claiming no commit/push was made in the continuation. No PR merge or deployment was performed.

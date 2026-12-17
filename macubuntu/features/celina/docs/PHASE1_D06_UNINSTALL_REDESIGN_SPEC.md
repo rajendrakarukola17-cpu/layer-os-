@@ -1,7 +1,11 @@
 # Phase 1 — D-06 Uninstall Redesign Specification (2026-12-12)
 
-**Status: design document only. D-06 remains HELD. No code changes.
-Implementation requires separate owner approval.**
+**Status: IMPLEMENTED (2026-12-17, owner-approved).** Receipt-based removal is
+live in `uninstall.sh` via `tools/uninstall_receipt_check.py`; the
+`_snapshot_prune` retention decision took option A (`SNAPSHOT_MAX=50`, pruned
+after each snapshot, plus `uninstall.sh --prune-snapshots`). The
+`--purge-data` path is unchanged (already confirmation-gated). Non-receipted
+user files are now preserved and reported, by design.
 
 ## Problem statement
 

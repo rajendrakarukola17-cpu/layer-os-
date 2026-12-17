@@ -22,18 +22,21 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export REPO_DIR
 PURGE_DATA=0
 FORCE_YES=0
+PRUNE_SNAPSHOTS=0
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --dry-run)    export DRY_RUN="1"; shift ;;
         --purge-data) PURGE_DATA=1; shift ;;
         --yes)        FORCE_YES=1; shift ;;
+        --prune-snapshots) PRUNE_SNAPSHOTS=1; shift ;;
         -h|--help)
             cat <<'EOF'
 Usage: ./uninstall.sh [--dry-run] [--purge-data] [--yes]
   --dry-run      Preview rollback steps with zero modifications
   --purge-data   Also delete ~/.config/celina, ~/.local/share/celina, ~/.local/state/celina, ~/.cache/celina, ~/.ai-env
   --yes          Skip interactive confirmation for --purge-data
+  --prune-snapshots  Prune old installer snapshots (keeps the newest $SNAPSHOT_MAX)
 EOF
             exit 0 ;;
         *) echo "❌ Unknown option: $1" >&2; exit 2 ;;
@@ -43,6 +46,55 @@ done
 # shellcheck source=core/common.sh
 source "$REPO_DIR/core/common.sh"
 export DRY_RUN="${DRY_RUN:-0}"
+
+# --- D-06: receipt-checked removal -----------------------------------------
+# A path is removed only when an installer receipt attests macubuntu placed
+# it (see tools/uninstall_receipt_check.py). Everything else is preserved
+# and listed in the preservation report at the end.
+PRESERVED_PATHS=()
+declare -A _RECEIPT_MEMO=()
+_receipt_class() {
+    local path="$1" cls
+    cls="${_RECEIPT_MEMO[$path]:-}"
+    if [[ -z "$cls" ]]; then
+        cls="$(sudo python3 "$REPO_DIR/tools/uninstall_receipt_check.py" \
+                --classify "$path" 2>/dev/null | awk 'NR==1{print $1}')"
+        cls="${cls:-no_receipt}"
+        _RECEIPT_MEMO[$path]="$cls"
+    fi
+    printf '%s' "$cls"
+}
+receipt_allows_removal() {
+    local path="$1" cls
+    cls="$(_receipt_class "$path")"
+    case "$cls" in
+        installer_created|installer_shipped) return 0 ;;
+    esac
+    PRESERVED_PATHS+=("$path ($cls)")
+    return 1
+}
+receipt_allows_tree_removal() {
+    local dir="$1"
+    # A directory is installer territory when any receipted file is under it.
+    if sudo python3 - "$dir" <<'PY'
+import glob, json, sys
+target = sys.argv[1].rstrip("/") + "/"
+for mf in glob.glob("/var/lib/macubuntu/snapshots/*/manifest.json"):
+    try:
+        manifest = json.load(open(mf))
+    except (OSError, ValueError):
+        continue
+    for row in manifest.get("files", []):
+        if str(row.get("path", "")).startswith(target):
+            sys.exit(0)
+sys.exit(1)
+PY
+    then
+        return 0
+    fi
+    PRESERVED_PATHS+=("$dir (no receipt under it)")
+    return 1
+}
 
 section "macubuntu Rollback & Uninstall (DRY_RUN=$DRY_RUN | PURGE_DATA=$PURGE_DATA)"
 
@@ -111,7 +163,7 @@ for f in \
     "$HOME/.local/bin/celina-spotlight" \
     "$HOME/.local/bin/celina-writing-tools" \
     "$HOME/.local/bin/celina-live-text"; do
-    run rm -f "$f"
+    if receipt_allows_removal "$f"; then run rm -f "$f"; fi
 done
 
 # Remove GNOME extensions installed by macubuntu
@@ -166,10 +218,10 @@ for rf in \
     /etc/systemd/system/macubuntu-hw-probe.service \
     /etc/systemd/system/macubuntu-ram-change.service \
     /etc/systemd/system/celina-ebpf-sensor.service; do
-    run sudo rm -f "$rf"
+    if receipt_allows_removal "$rf"; then run sudo rm -f "$rf"; fi
 done
 # Directory removal (rm -f above cannot remove directories)
-run sudo rm -rf "/etc/macubuntu"
+if receipt_allows_tree_removal "/etc/macubuntu"; then run sudo rm -rf "/etc/macubuntu"; fi
 # D-Bus session policy/activation + polkit action/rule installed by the .deb
 # (build-deb.sh) and stages — remove so no stale policy outlives the uninstall.
 for rf in \
@@ -178,7 +230,7 @@ for rf in \
     /usr/share/dbus-1/services/org.macubuntu.Celina.service \
     /usr/share/polkit-1/actions/org.macubuntu.center.policy \
     /usr/share/polkit-1/rules.d/99-scx-loader.rules; do
-    run sudo rm -f "$rf"
+    if receipt_allows_removal "$rf"; then run sudo rm -f "$rf"; fi
 done
 # Privileged helpers installed under /usr/local/libexec (updater +
 # D-02 root removal helper). Their polkit actions were removed above;
@@ -186,7 +238,7 @@ done
 for rf in \
     /usr/local/libexec/macubuntu-updater-helper \
     /usr/local/libexec/macubuntu-remove-helper; do
-    run sudo rm -f "$rf"
+    if receipt_allows_removal "$rf"; then run sudo rm -f "$rf"; fi
 done
 run rm -f "$HOME/.local/share/dbus-1/services/org.macubuntu.Celina.service"
 # Remove macubuntu sysext if active
@@ -301,6 +353,22 @@ if [[ "$PURGE_DATA" -eq 1 ]]; then
     run rm -rf "$HOME/.config/celina" "$HOME/.local/share/celina" "$HOME/.local/state/celina" "$HOME/.cache/celina" "$HOME/.ai-env"
 else
     echo "      Preserved ~/.config/celina and ~/.local/share/celina (pass --purge-data to delete)."
+fi
+
+if [[ "$PRUNE_SNAPSHOTS" -eq 1 ]]; then
+    step "Pruning installer snapshots (keeping the newest $SNAPSHOT_MAX)..."
+    _snapshot_prune
+fi
+
+if [[ ${#PRESERVED_PATHS[@]} -gt 0 ]]; then
+    echo ""
+    echo "=== UNINSTALL PRESERVATION REPORT ==="
+    echo "These paths were NOT removed: no installer receipt attests macubuntu"
+    echo "placed them, or their content diverged from what was shipped."
+    echo "Review them and remove manually if appropriate:"
+    for entry in "${PRESERVED_PATHS[@]}"; do
+        echo "  $entry"
+    done
 fi
 
 echo ""
