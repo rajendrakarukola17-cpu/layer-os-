@@ -92,7 +92,12 @@ def run_stage(stage_fixture):
         text=True,
         timeout=30,
     )
-    return result, Path(env["CALL_LOG"]).read_text().splitlines()
+    log = Path(env["CALL_LOG"])
+    if not log.exists():
+        raise AssertionError(
+            f"no calls recorded.\nstdout={result.stdout}\nstderr={result.stderr}"
+        )
+    return result, log.read_text().splitlines()
 
 
 def test_installer_precedes_voice_and_single_model_pull(stage_fixture):
@@ -198,7 +203,7 @@ def test_stage_holds_install_lock_during_voice_pip(stage_fixture, tmp_path):
         real_installer = Path(__file__).resolve().parents[1] / "features/celina/install.sh"
         shutil.copy2(real_installer, source / "install.sh")
         (source / "requirements.lock").write_text("# fixture only\n")
-        for unit in ("celina", "celina-eventd", "celina-daemon"):
+        for unit in ("celina", "celina-eventd", "celina-daemon", "celina-voice"):
             (units / f"{unit}.service").write_text("[Service]\nExecStart=%h/fixture\n")
         unexpected = tmp_path / "unexpected-venv"
         fake_python = Path(env["PATH"].split(":")[0]) / "python3"

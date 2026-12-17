@@ -35,7 +35,7 @@ def simulated_install(tmp_path: Path):
     (source / "requirements.lock").write_text("# fixture only\n")
     units = root / "system/systemd"
     units.mkdir(parents=True)
-    for unit in ("celina", "celina-eventd", "celina-daemon"):
+    for unit in ("celina", "celina-eventd", "celina-daemon", "celina-voice"):
         (units / f"{unit}.service").write_text("[Service]\nExecStart=%h/fixture\n")
 
     home = tmp_path / "home with space"
@@ -45,7 +45,7 @@ def simulated_install(tmp_path: Path):
     (bin_dir / "celina").write_text("old wrapper\n")
     unit_dir = home / ".config/systemd/user"
     unit_dir.mkdir(parents=True)
-    for unit in ("celina", "celina-eventd", "celina-daemon"):
+    for unit in ("celina", "celina-eventd", "celina-daemon", "celina-voice"):
         (unit_dir / f"{unit}.service").write_text("old unit\n")
     fake = tmp_path / "fake-bin"
     fake.mkdir()
@@ -205,7 +205,7 @@ def test_explicit_unit_source_override_is_respected(simulated_install, tmp_path)
     source, home, env = simulated_install
     units = tmp_path / "custom units"
     units.mkdir()
-    for name in ("celina", "celina-eventd", "celina-daemon"):
+    for name in ("celina", "celina-eventd", "celina-daemon", "celina-voice"):
         (units / f"{name}.service").write_text("[Service]\nExecStart=%h/custom\n")
     env["CELINA_UNIT_SRC"] = str(units)
     result = subprocess.run(
@@ -217,7 +217,7 @@ def test_explicit_unit_source_override_is_respected(simulated_install, tmp_path)
         timeout=30,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    for name in ("celina", "celina-eventd", "celina-daemon"):
+    for name in ("celina", "celina-eventd", "celina-daemon", "celina-voice"):
         assert "%h/custom" in (home / f".config/systemd/user/{name}.service").read_text()
 
 
