@@ -198,7 +198,7 @@
         "mcp-server-git"
       ],
       "integrity": "sha256:8a360969892c06388f6260c46ac1ceff3b6c10ecadfd35c5fc9ca0f8d35a36e3",
-      "description": "Repository inspection — git log, diff, blame, status within sandboxed worktrees. (Migrated from npm npm 'latest' dist-tags, which resolved to 0.0.1-security placeholders; pinned to the official modelcontextprotocol PyPI reference server, wheel SHA-256 verified 2026-12-01.)"
+      "description": "Repository inspection — git log, diff, blame, status within sandboxed worktrees. (Migrated from npm 'latest' dist-tags, which resolved to 0.0.1-security placeholders; pinned to the official modelcontextprotocol PyPI reference server, wheel SHA-256 verified 2026-12-01.)"
     },
     "mcp-fetch": {
       "enabled": false,
@@ -213,7 +213,7 @@
         "mcp-server-fetch"
       ],
       "integrity": "sha256:5e7aafb9077b5d3528a82d45292ef7d7453b65eb0995286ab5f2cb01582ba4ad",
-      "description": "Web-to-Markdown conversion — read-only fetch of public URLs for research. (Migrated from npm npm 'latest' dist-tags, which resolved to 0.0.1-security placeholders; pinned to the official modelcontextprotocol PyPI reference server, wheel SHA-256 verified 2026-12-01.)"
+      "description": "Web-to-Markdown conversion — read-only fetch of public URLs for research. (Migrated from npm 'latest' dist-tags, which resolved to 0.0.1-security placeholders; pinned to the official modelcontextprotocol PyPI reference server, wheel SHA-256 verified 2026-12-01.)"
     },
     "mcp-time": {
       "enabled": false,
@@ -228,7 +228,7 @@
         "mcp-server-time"
       ],
       "integrity": "sha256:2166a84f10d0f0be374f1dd7346a022f68e6229332487a2040aafd9aa2616080",
-      "description": "Timezone-aware scheduling — current time, conversions, calendar math. (Migrated from npm npm 'latest' dist-tags, which resolved to 0.0.1-security placeholders; pinned to the official modelcontextprotocol PyPI reference server, wheel SHA-256 verified 2026-12-01.)"
+      "description": "Timezone-aware scheduling — current time, conversions, calendar math. (Migrated from npm 'latest' dist-tags, which resolved to 0.0.1-security placeholders; pinned to the official modelcontextprotocol PyPI reference server, wheel SHA-256 verified 2026-12-01.)"
     },
     "mcp-dbus-desktop": {
       "enabled": false,

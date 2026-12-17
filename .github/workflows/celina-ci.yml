@@ -8,7 +8,6 @@ on:
 
 permissions:
   contents: read
-  security-events: write   # required by CodeQL to upload SARIF results
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -89,6 +88,9 @@ jobs:
 
   security:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write   # required by CodeQL to upload SARIF results
     steps:
       # fetch-depth: 0 is required by gitleaks, not an optimisation. The action
       # runs `gitleaks detect` in history mode with
@@ -131,9 +133,9 @@ jobs:
           fi
           exit 1
       - name: Run gitleaks
-        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
-          # v2 requires the token to read the PR/branch context.
+          # Required to read the PR/branch context.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_COMMENTS: false
       - name: Run CodeQL
@@ -164,7 +166,7 @@ jobs:
           sha256sum ./*.deb > SHA256SUMS
           cat SHA256SUMS
       - name: Create release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           # Paths are relative to the workspace root, not working-directory.
           files: |
