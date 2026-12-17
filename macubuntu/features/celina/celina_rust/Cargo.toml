@@ -9,7 +9,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 sha2 = "0.10"
-md5 = "0.7"
+md5 = "0.8"
 base64 = "0.22"
 
 [profile.release]
