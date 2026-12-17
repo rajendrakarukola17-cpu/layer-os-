@@ -1,0 +1,123 @@
+name: Temporary Trivy Scan
+
+on:
+  push:
+    branches: ["arena/b276f3fb-rayanos-phase1"]
+
+permissions:
+  contents: read
+
+jobs:
+  trivy-fs-and-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Install Trivy v0.77.0
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
+
+      - name: Run Trivy fs scan
+        run: |
+          trivy fs \
+            --scanners vuln,misconfig,secret,license \
+            --license-full \
+            --include-dev-deps \
+            --detection-priority comprehensive \
+            --skip-dirs .git \
+            --format json \
+            -o /tmp/fs.json \
+            .
+          trivy --version > /tmp/trivy-ver.txt
+          trivy fs \
+            --scanners secret \
+            --disable-allow-rules \
+            --skip-dirs .git \
+            --format json \
+            -o /tmp/fs-strict-sec.json \
+            . || true
+          python3 - <<'PY'
+          import json, os
+          ver = open("/tmp/trivy-ver.txt").read().replace("\n", " | ")[:400]
+          print(f"::notice title=trivy-version::{ver}")
+          d = json.load(open("/tmp/fs.json"))
+          res = d.get("Results") or []
+          vulns, mis, sec, lic = [], [], [], []
+          for r in res:
+              t = r.get("Target", "")
+              for v in r.get("Vulnerabilities") or []:
+                  vulns.append(f"{t}:{v.get('PkgName')}=={v.get('InstalledVersion')}->{v.get('FixedVersion','none')} {v.get('VulnerabilityID')}({v.get('Severity')})")
+              for m in r.get("Misconfigurations") or []:
+                  mis.append(f"{t}:{m.get('ID')}({m.get('Severity')})")
+              for s in r.get("Secrets") or []:
+                  sec.append(f"{t}:{s.get('StartLine')}:{s.get('RuleID')}")
+              for l in r.get("Licenses") or []:
+                  lic.append(f"{l.get('FilePath',t)}:{l.get('Name')}({l.get('Severity')})")
+          ss = "n/a"
+          if os.path.exists("/tmp/fs-strict-sec.json") and os.path.getsize("/tmp/fs-strict-sec.json") > 0:
+              ss = sum(len(r.get("Secrets") or []) for r in (json.load(open("/tmp/fs-strict-sec.json")).get("Results") or []))
+          print(f"::notice title=fs-summary::targets={len(res)} vulns={len(vulns)} misconfigs={len(mis)} secrets={len(sec)} licenses={len(lic)} strict_secrets={ss}")
+          if vulns:
+              print(f"::warning title=fs-vulns::" + "; ".join(vulns)[:1500])
+          if mis:
+              print(f"::warning title=fs-misconfigs::" + "; ".join(mis)[:1500])
+          if sec:
+              print(f"::warning title=fs-secrets::" + "; ".join(sec)[:1500])
+          if lic:
+              print(f"::notice title=fs-licenses::" + "; ".join(lic)[:1500])
+          PY
+
+      - name: Build Dockerfile.test and run Trivy image scan
+        run: |
+          if ! docker build -f Dockerfile.test -t rayanos-test:scan . > /tmp/docker-build.log 2>&1; then
+            tail -n 30 /tmp/docker-build.log
+            echo "::error title=docker-build-failed::$(tail -c 1000 /tmp/docker-build.log | tr '\n' ' ')"
+            exit 1
+          fi
+          trivy image \
+            --scanners vuln,secret \
+            --pkg-types os,library \
+            --format json \
+            -o /tmp/img.json \
+            rayanos-test:scan
+          python3 - <<'PY'
+          import json
+          from collections import Counter
+          d = json.load(open("/tmp/img.json"))
+          res = d.get("Results") or []
+          os_fix, os_unfix, lib_fix, lib_unfix, sec = [], [], [], [], []
+          sev_all = Counter()
+          for r in res:
+              t = r.get("Target", "")
+              cls = r.get("Class", "")
+              for s in r.get("Secrets") or []:
+                  sec.append(f"{t}:{s.get('RuleID')}")
+              for v in r.get("Vulnerabilities") or []:
+                  sev = v.get("Severity", "?")
+                  sev_all[sev] += 1
+                  fixed = v.get("FixedVersion") or ""
+                  loc = v.get("PkgPath") or t
+                  item = f"{v.get('PkgName')}=={v.get('InstalledVersion')}->{fixed or 'none'} {v.get('VulnerabilityID')}({sev}) [{loc}]"
+                  if cls == "os-pkgs":
+                      (os_fix if fixed else os_unfix).append((sev, item))
+                  else:
+                      (lib_fix if fixed else lib_unfix).append((sev, item))
+          order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "UNKNOWN": 4}
+          for lst in (os_fix, os_unfix, lib_fix, lib_unfix):
+              lst.sort(key=lambda x: (order.get(x[0], 9), x[1]))
+          print(f"::notice title=img-summary::targets={len(res)} total_vulns={sum(sev_all.values())} sev={dict(sev_all)} os_fix={len(os_fix)} os_unfix={len(os_unfix)} lib_fix={len(lib_fix)} lib_unfix={len(lib_unfix)} secrets={len(sec)}")
+          for title, lst in [("img-os-fix", os_fix), ("img-lib-fix", lib_fix), ("img-lib-unfix", lib_unfix), ("img-os-unfix-hi", [x for x in os_unfix if x[0] in ("CRITICAL", "HIGH")])]:
+              if lst:
+                  # dedupe keeping order
+                  seen, out = set(), []
+                  for _, s in lst:
+                      if s not in seen:
+                          seen.add(s)
+                          out.append(s)
+                  print(f"::warning title={title}({len(out)})::" + "; ".join(out)[:1500])
+          if sec:
+              print(f"::warning title=img-secrets::" + "; ".join(sec)[:1500])
+          PY
