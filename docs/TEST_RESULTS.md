@@ -283,7 +283,7 @@ in older notes as rollback.
 
 | Item | Reason |
 |---|---|
-| RY-03 full pinning | 27/32 RESOLVED (2026-12-17, live HF API); 19 pinned in MANIFEST with revisions. Remaining 5 BLOCKED: gliner2 (no single-file int8 ONNX; multi-file pipeline), qwen3.5-32b/qwen3.5-coder-7b/knowledge-moe-32b (no GGUF repo exists), yolov11 (`.pt` only, AGPL weights) — owner substitution decisions; plus 8 resolved entries held for licence review (see `models/LICENSE_REVIEW.md`) |
+| RY-03 full pinning | DONE in MANIFEST (2026-12-17, live HF API): 32/32 entries pinned with revision + SHA-256 + exact size; `check_pins_file.py` accepts 32/32. Five substitutions where no upstream exists (Qwen3-32B, Qwen2.5-Coder-7B-Instruct, Qwen3-30B-A3B, lion-ai GLiNER2, illuni YOLO11n AGPL). Licence obligations for restricted entries: `models/LICENSE_REVIEW.md` |
 | G4-2 Reboot persistence | Requires VM reboot + snapshot |
 | G4-3 Voice E2E | Requires real audio hardware + Ollama model |
 | G4-4 Memory pressure | **PARTIAL PASS** — `celina-eventd` 60-min idle soak passed (RSS slope 0.21 MB/h ≤ 2.0, 0 restarts, 0 D-Bus drops, 0 journal warnings, MemoryPeak 96 MB). Remaining: concurrent model-load pressure (Gate 1), 16/32 GB profiles, real GPU VRAM release, fresh-user clean-HOME check |

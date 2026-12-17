@@ -6,7 +6,7 @@
 **Baseline commit assessed:** `0e14584` (`origin/main`), the forensic sections below were written against earlier baselines and are kept as history
 **Assessment date:** 2026-12-17 (UTC)
 
-> **Update 2026-12-17:** `main` CI is green again (`lint` repaired in PR #28) and branch protection is active. `RY-03` is partially verified: 27/32 entries resolved from the live HF API, 19 pinned in `MANIFEST` with immutable revisions (see §3). G4's software path was executed on Ubuntu 26.04 WSL2 with `--verify` HEALTHY (0 required failures), rollback, uninstall/purge and approval-broker socket activation 12/12 (`docs/evidence-wsl-g4-2026-12-17/`); the hardware/desktop-only G4 steps remain `NOT VERIFIED`. The verdict is unchanged.
+> **Update 2026-12-17:** `main` CI is green again (`lint` repaired in PR #28) and branch protection is active. `RY-03` is **complete in MANIFEST: 32/32 entries pinned** with revisions (see §3). G4's software path was executed on Ubuntu 26.04 WSL2 with `--verify` HEALTHY (0 required failures), rollback, uninstall/purge and approval-broker socket activation 12/12 (`docs/evidence-wsl-g4-2026-12-17/`); the hardware/desktop-only G4 steps remain `NOT VERIFIED`. The verdict is unchanged.
 
 ---
 
@@ -232,11 +232,11 @@ Status vocabulary: **PASS** (evidence observed) · **FAIL** (observed failure) �
 **Verdict: `NOT RELEASE-VERIFIED` / `NO-GO`.** The reason has changed, and it matters. It is no
 longer "CI is red" — CI is green on `fd2ba71`, with run IDs. It is now:
 
-1. **`RY-03` is partially verified** (§3) — 27/32 entries resolved on a networked host and
-   19 pinned in `MANIFEST` with immutable revisions + SHA-256 + exact size. Still open:
-   5 entries with no usable upstream and 8 entries with restricted/unverified licences
-   awaiting owner decisions. G0 cannot close while this is open.
-2. **`G4` is `NOT VERIFIED`** for the hardware/desktop-only steps — the software path now
+1. **`RY-03` is pinned in `MANIFEST`** (§3) - 32/32 entries carry a revision,
+   SHA-256 and exact size. Licence obligations for the restricted entries are
+   recorded in `models/LICENSE_REVIEW.md` and the G0 release review should
+   read them before shipping.
+2. **`G4` is `NOT VERIFIED`** for the hardware/desktop-only steps - the software path now
    passes on Ubuntu 26.04 WSL2, but no live 8 GB desktop run exists. CI is not
    evidence for it.
 
@@ -244,29 +244,28 @@ The merge is done and `main` is green; those two were never in CI's scope.
 
 ---
 
-## 3. RY-03 — model pinning: partially verified (2026-12-17)
+## 3. RY-03 — model pinning: complete in MANIFEST (2026-12-17)
 
 - `models/pins.proposed.json` was regenerated from the live Hugging Face API on 2026-12-17:
-  **27/32 entries `RESOLVED`**, 5 `BLOCKED` with their exact upstream errors.
-- **19/32 entries are pinned in `MANIFEST`** (`macubuntu/features/celina/celina_pkg/download_models.py`)
-  with a pinned HF revision, SHA-256 and exact size, and downloads resolve from the
-  immutable revision (`resolve/{revision}/...`) instead of `main`. `speechbrain-ecapa.onnx`
-  points at an Apache-2.0 ONNX export of the exact upstream
-  `speechbrain/spkrec-ecapa-voxceleb` model.
-- **Still `BLOCKED` (owner substitution decisions):** `gliner2-edge-multi.int8.onnx` (no
-  single-file int8 ONNX exists; `gear0.py` loads one file), `qwen3.5-32b-q4_k_m.gguf`,
-  `qwen3.5-coder-7b-q4.gguf`, `knowledge-moe-32b-q4.gguf` (no such model on HF anywhere),
-  `yolov11-nano.onnx` (Ultralytics hosts `.pt` only; the weights are AGPL-3.0).
-- **Held unpinned (licence review):** 8 resolved entries with restricted or unverified
-  licences (Katanemo community, LFM Open, Qwen Research, Llama 3.2, CC-BY-NC-4.0 and two
-  unpublished). Details and evidence: `models/LICENSE_REVIEW.md`.
-- `check_pins_file.py` still refuses the proposal while any entry is `BLOCKED` or has an
-  unpublished licence. This is a verification blocker, not a pass and not a failure of the
-  models; no hash was guessed and `--allow-unpinned` was not used to pretend otherwise.
-
-**To close:** owner decides the 5 substitutions and the 8 licences, then the remaining pins are
-applied to `MANIFEST` per `models/RY03_PINNING_RUNBOOK.md` and validated with
-`check_pins_file.py`.
+  **32/32 entries `RESOLVED`**, each with a 40-hex revision, 64-hex SHA-256 and exact size.
+  `check_pins_file.py` accepts it: *"OK: 32 pins are well-formed, licensed and complete against
+  MANIFEST."*
+- **32/32 entries are pinned in `MANIFEST`** (`macubuntu/features/celina/celina_pkg/download_models.py`)
+  with a pinned HF revision, SHA-256 and exact size; downloads resolve from the immutable
+  revision (`resolve/{revision}/...`) instead of `main`.
+- **Five substitutions** (owner decision; local filename is an alias, the real source is on
+  the entry): `qwen3.5-32b-q4_k_m.gguf` -> `Qwen/Qwen3-32B-GGUF`; `qwen3.5-coder-7b-q4.gguf` ->
+  `Qwen/Qwen2.5-Coder-7B-Instruct-GGUF`; `knowledge-moe-32b-q4.gguf` -> `Qwen/Qwen3-30B-A3B-GGUF`;
+  `gliner2-edge-multi.int8.onnx` -> `lion-ai/gliner2-multi-v1-onnx` (single-file export; never
+  invoked by `gear0.py` today); `yolov11-nano.onnx` -> `illuni/YOLO11.onnx11.q8`
+  (`yolo11n_q8.onnx`, AGPL-3.0).
+- **Licence obligations** are recorded per entry in `models/LICENSE_REVIEW.md`: several are
+  restricted (Katanemo community, LFM Open, Qwen Research, Llama 3.2), one is non-commercial
+  (CC-BY-NC-4.0), and the YOLO export is AGPL-3.0. A hash pin is an integrity record, not a
+  licence grant; redistribution review still applies.
+- One verified end-to-end check: `SmolLM2-135M-Instruct-Q4_K_M.gguf` downloaded from its pinned
+  revision matched size and SHA-256 exactly.
+- No hash was guessed and `--allow-unpinned` was not used to pretend otherwise.
 
 ---
 
