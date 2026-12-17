@@ -18,7 +18,7 @@ Tiny CPU models (~1.25 GB total), warm at all times; fetched by
 - `bekko-embedding-a8m.onnx` — Bekko-Embedding-v1-a8m (ONNX INT8, ~124 MiB), multilingual 384-dim embedder
 - `tinybert-l2-msmarco.int8.onnx` — ms-marco-TinyBERT-L-2-v2 (INT8 ONNX, ~4.3 MB), reranker
 - `arch-router-1.5b-q3_k_m.gguf` — Arch-Router-1.5B (GGUF Q3_K_M, ~824 MB), intent/task-shape router (via llama-server)
-- `gliner2-edge-multi.int8.onnx` — GLiNER2 Edge (ONNX INT8, ~280 MiB), zero-shot NER / PII / relations
+- `gliner2-edge-multi.int8.onnx` — GLiNER2 Multi (single-file ONNX FP32, ~1.2 GB; source `lion-ai/gliner2-multi-v1-onnx`), zero-shot NER / PII / relations
 
 ## Gear 0.5 Execution-Layer + Voice Sensory Models (Agent 3)
 
@@ -62,7 +62,7 @@ not by a flag.
 
 - `qwen3.5-9b-q4_k_m.gguf` — 9B Q4_K_M (~5.1 GB), **8 GB tier**, `keep_alive=0`
 - `qwen3.5-9b-q6_k.gguf` — 9B Q6_K (~7.4 GB), **16 GB tier**, `keep_alive=600`
-- `qwen3.5-32b-q4_k_m.gguf` — 32B Q4_K_M (~18.1 GB), **32 GB tier**, `keep_alive=-1`
+- `qwen3.5-32b-q4_k_m.gguf` — Qwen3-32B Q4_K_M (~18.4 GB; source `Qwen/Qwen3-32B-GGUF`), **32 GB tier**, `keep_alive=-1`
 
 `keep_alive=0` on the 8 GB tier is not a tuning preference: the Main Brain must
 release its memory immediately so a specialist can be loaded beside it.
@@ -91,7 +91,7 @@ cognition helpers are reached via router/meta_orchestrator imports instead.
 
 ### Filenames
 
-- `qwen3.5-coder-7b-q4.gguf` — coder
+- `qwen3.5-coder-7b-q4.gguf` — coder (Qwen2.5-Coder-7B-Instruct Q4_K_M)
 - `phi-4-mini-3.8b-q4.gguf` — debugger
 - `qwen2.5-coder-3b-q4.gguf` — diagram
 - `skywork-or1-math-7b-q4.gguf` — math
@@ -101,7 +101,7 @@ cognition helpers are reached via router/meta_orchestrator imports instead.
 - `qwen3.5-2b-vision-q4.gguf` — vision
 - `paddleocr-vl-0.9b-q4.gguf` — ocr
 - `lfm2.5-vl-3b-q4.gguf` — gui
-- `yolov11-nano.onnx` — yolo
+- `yolov11-nano.onnx` — yolo (YOLO11n int8 ONNX, AGPL-3.0)
 - `speechbrain-ecapa.onnx` — biometric
 - `hy-mt3-1.8b-q5_k_m.gguf` — translate
 - `granite-4.2-8b-q4.gguf` — citation_rag
@@ -109,7 +109,7 @@ cognition helpers are reached via router/meta_orchestrator imports instead.
 - `llama-guard-3-1b-q4.gguf` — safety
 - `graft-1b-agentic-q6.gguf` — agentic
 - `granite-4.2-3b-q4.gguf` — json
-- `knowledge-moe-32b-q4.gguf` — knowledge_moe
+- `knowledge-moe-32b-q4.gguf` — knowledge_moe (Qwen3-30B-A3B Q4_K_M)
 
 `memory_daemon` has no model of its own: it runs on the Main Brain slot.
 

@@ -91,10 +91,20 @@ def test_main_refuses_bad_file_and_accepts_good_file(tmp_path):
     assert m.main([str(good)]) == 0
 
 
-def test_real_proposal_from_sandbox_is_refused_not_accepted():
-    """The sandbox pins.proposed.json (all BLOCKED, no hashes) must refuse."""
+def test_blocked_proposal_is_refused_not_accepted(tmp_path):
+    """A proposal with BLOCKED rows (no hashes) must refuse."""
     m = _load()
-    proposed = MACUBUNTU.parent / "models" / "pins.proposed.json"
-    if not proposed.exists():
-        pytest.skip("no sandbox proposal present on this checkout")
-    assert m.main([str(proposed)]) == 1
+    blocked = [
+        {
+            "filename": name,
+            "status": "BLOCKED",
+            "reason": "URLError: test fixture",
+            "revision": None,
+            "sha256": None,
+            "license": "NOT VERIFIED",
+        }
+        for name in m.MANIFEST
+    ]
+    proposal = tmp_path / "pins.proposed.json"
+    proposal.write_text(json.dumps(blocked), encoding="utf-8")
+    assert m.main([str(proposal)]) == 1

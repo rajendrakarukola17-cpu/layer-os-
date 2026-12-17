@@ -49,9 +49,11 @@ def test_download_models_verify_sha_aborts_on_mismatch(tmp_path, monkeypatch):
     monkeypatch.setitem(
         download_models.MANIFEST,
         "bekko-embedding-a8m.onnx",
-        ("example/repo", "bekko-embedding-a8m.onnx", "0" * 64, 123),
+        ("example/repo", "bekko-embedding-a8m.onnx", None, "0" * 64, 123),
     )
-    rc = download_models.download_all(tmp_path, verify_sha=True)
+    rc = download_models.download_all(
+        tmp_path, verify_sha=True, only=["bekko-embedding-a8m.onnx"]
+    )
     assert rc == 1
 
 

@@ -30,6 +30,32 @@ from celina_pkg.download_models import MANIFEST  # noqa: E402
 API = "https://huggingface.co/api/models"
 TIMEOUT = 30
 
+# Reviewed overrides for repos whose HF card is empty but whose upstream
+# licence is published elsewhere. The source is cited so it can be re-checked -
+# never a guess.
+_LICENCE_OVERRIDES = {
+    "lmstudio-community/Skywork-OR1-Math-7B-GGUF": "apache-2.0 (upstream GitHub SkyworkAI/Skywork-OR1 declares Apache-2.0)",
+    "brittlewis12/Llama-3.2-3B-Instruct-GGUF": "llama3.2 (upstream meta-llama/Llama-3.2-3B-Instruct licence; GGUF card omits it)",
+}
+
+
+def _licence_for(repo: str, info: dict) -> str:
+    """cardData licence, else the declared base model's, else an override."""
+    licence = (info.get("cardData") or {}).get("license")
+    if licence:
+        return str(licence)
+    for tag in info.get("tags") or []:
+        if isinstance(tag, str) and tag.startswith("base_model:"):
+            base = tag.split(":", 1)[1]
+            try:
+                base_info = _get_json(f"{API}/{base}")
+            except Exception:
+                continue
+            base_licence = (base_info.get("cardData") or {}).get("license")
+            if base_licence:
+                return f"{base_licence} (inherited from {base})"
+    return _LICENCE_OVERRIDES.get(repo, "NOT PUBLISHED IN MODEL CARD")
+
 
 def _get_json(url: str) -> dict | list:
     req = urllib.request.Request(url, headers={"Accept": "application/json"})
@@ -46,12 +72,12 @@ def resolve(repo: str, hf_path: str) -> dict:
     if entry is None:
         raise ValueError(f"path {hf_path} not present in repo tree")
     lfs = entry.get("lfs") or {}
-    licence = (info.get("cardData") or {}).get("license") if isinstance(info, dict) else None
+    licence = _licence_for(repo, info) if isinstance(info, dict) else "NOT PUBLISHED IN MODEL CARD"
     return {
         "revision": info["sha"],
         "sha256": lfs.get("oid"),
         "size": entry.get("size") or lfs.get("size"),
-        "license": licence or "NOT PUBLISHED IN MODEL CARD",
+        "license": licence,
         "source": f"{API}/{repo} (sha) + {API}/{repo}/tree/main (lfs.oid)",
     }
 
