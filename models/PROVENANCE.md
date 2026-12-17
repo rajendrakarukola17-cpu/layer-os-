@@ -29,7 +29,7 @@ BLOCKED means the value could not be fetched and confirmed — it was NOT guesse
 | paddleocr-vl-0.9b-q4.gguf | PaddlePaddle/PaddleOCR-VL-1.8-GGUF/PaddleOCR-VL-1.8-GGUF.gguf | 160d75aebaf1c56c6bd3b8b195e14d2a2b9b52a2 | 01583c92c074f87c87b6b79f40097848fdc79c752eb312dd77dfed4af61414ac | apache-2.0 | RESOLVED |
 | lfm2.5-vl-3b-q4.gguf | LiquidAI/LFM2.5-VL-3B-GGUF/LFM2.5-VL-3B-Q4_K_M.gguf | 6f730e9a2c454e8af9adc29db58e638e01e5957f | 2436cf4bbac9a16e5dfc7799a140e583c2bc15958f4b24a391f8a8b10ecb8884 | other | RESOLVED |
 | yolov11-nano.onnx | ultralytics/yolo11/yolo11n.onnx | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
-| speechbrain-ecapa.onnx | speechbrain/spkrec-ecapa-voxceleb/ecapa-tdnn.onnx | BLOCKED | BLOCKED | NOT VERIFIED | BLOCKED |
+| speechbrain-ecapa.onnx | vedk00/ecapa-voxceleb-speaker-embedding-onnx/model/ecapa-speaker-v1.onnx | a9cb9321b07b4ee5b0ea47fdd25242d9cacd824a | f46380bbaeddb929fb3a10ab63a4b1877a50e3d1e5fdd55a1b618d5651d3f64e | apache-2.0 | RESOLVED |
 | hy-mt3-1.8b-q5_k_m.gguf | tencent/Hy-MT3-1.8B-GGUF/Hy-MT3-1.8B-Q4_K_M.gguf | 02969629feae5b30a9c084179517a5de188f8862 | bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942 | apache-2.0 | RESOLVED |
 | granite-4.2-8b-q4.gguf | ibm-granite/granite-4.2-8b-GGUF/granite-4.2-8b-Q4_K_M.gguf | 40810e10af3567962da08f06a982d795f4238bd5 | 16a9369d0805f80b7377d25d87f937a90c05dc04ad79173a52001e42c9aab311 | apache-2.0 | RESOLVED |
 | readerlm-v2-1.5b-q5.gguf | mradermacher/ReaderLM-v2-GGUF/ReaderLM-v2.Q5_K_M.gguf | 08a86568ae97ff37fbc22688ac919be29f5bca3e | 464d571cec681b609e85b256ffd017b95a5fbe780af0f36787ecad8cd91a5708 | cc-by-nc-4.0 | RESOLVED |

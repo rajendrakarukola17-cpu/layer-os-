@@ -226,11 +226,11 @@ MANIFEST: dict[str, tuple[str, str, str | None, str | None, int]] = {
     ),
     # UNVERIFIED URL
     "speechbrain-ecapa.onnx": (
-        "speechbrain/spkrec-ecapa-voxceleb",
-        "ecapa-tdnn.onnx",
-        None,
-        None,  # TODO: pin SHA-256 after verifying on a networked host
-        85000000,
+        "vedk00/ecapa-voxceleb-speaker-embedding-onnx",
+        "model/ecapa-speaker-v1.onnx",
+        "a9cb9321b07b4ee5b0ea47fdd25242d9cacd824a",
+        "f46380bbaeddb929fb3a10ab63a4b1877a50e3d1e5fdd55a1b618d5651d3f64e",
+        83476039,
     ),
     # UNVERIFIED URL
     "hy-mt3-1.8b-q5_k_m.gguf": (

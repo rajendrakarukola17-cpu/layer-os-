@@ -164,10 +164,13 @@ def test_concurrent_downloads_share_one_transaction_lock(tmp_path, monkeypatch):
 def test_unverified_filenames_complete():
     expected = {n for n, spec in download_models.MANIFEST.items() if spec[3] is None}
     assert set(download_models.UNVERIFIED_FILENAMES) == expected
-    # 18 clear-licence (MIT/Apache-2.0) pins are landed in MANIFEST with
-    # verified SHA-256 + exact sizes. The remaining 14 stay unpinned:
-    # 6 BLOCKED (no such repo/file on HF) + 8 resolved-but-flagged
-    # (licence "other"/NOT PUBLISHED/cc-by-nc/llama3.2 — owner review).
+    # 19 pins are landed in MANIFEST with verified SHA-256 + exact sizes:
+    # 18 clear-licence (MIT/Apache-2.0) + speechbrain-ecapa (Apache-2.0 ONNX
+    # export of the exact upstream speechbrain/spkrec-ecapa-voxceleb model,
+    # see models/LICENSE_REVIEW.md). The remaining 13 stay unpinned:
+    # 5 BLOCKED (no such repo/file on HF) + 8 resolved-but-restricted
+    # (licence other/RESEARCH/NOT PUBLISHED/cc-by-nc/llama3.2 - see
+    # models/LICENSE_REVIEW.md for the per-entry verdict).
     assert expected == {
         "arch-router-1.5b-q3_k_m.gguf",
         "gliner2-edge-multi.int8.onnx",
@@ -181,7 +184,6 @@ def test_unverified_filenames_complete():
         "qwen3.5-coder-7b-q4.gguf",
         "readerlm-v2-1.5b-q5.gguf",
         "skywork-or1-math-7b-q4.gguf",
-        "speechbrain-ecapa.onnx",
         "yolov11-nano.onnx",
     }
 
