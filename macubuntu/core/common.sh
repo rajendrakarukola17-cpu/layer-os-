@@ -334,7 +334,7 @@ init_defaults() {
 # ownership, and SHA-256 are recorded in a manifest.json.
 
 SNAPSHOT_ROOT="${SNAPSHOT_ROOT:-/var/lib/macubuntu/snapshots}"
-SNAPSHOT_MAX="${SNAPSHOT_MAX:-20}"
+SNAPSHOT_MAX="${SNAPSHOT_MAX:-50}"  # D-06: ~2 years of monthly installs; prune with uninstall.sh --prune-snapshots
 export SNAPSHOT_ROOT SNAPSHOT_MAX
 
 snapshot_file() {
@@ -428,9 +428,15 @@ with open(mfile, "w") as fh:
     json.dump(m, fh, indent=2)
 PYEOF
     echo "      Snapshotted $src (snap $snap_id)"
+    _snapshot_prune
 }
 
+# Retention policy (D-06 spec, option A): keep the newest SNAPSHOT_MAX
+# snapshots. Receipts are consulted by uninstall.sh, so pruning must never be
+# silent: old installs lose their receipts once pruned. `uninstall.sh
+# --prune-snapshots` prunes on demand as well.
 _snapshot_prune() {
+    [[ "${DRY_RUN:-0}" == "1" ]] && return 0
     run sudo bash -c "ls -1dt '$SNAPSHOT_ROOT'/* 2>/dev/null | tail -n +$((SNAPSHOT_MAX+1)) | xargs -r rm -rf"
 }
 
