@@ -76,6 +76,11 @@ class RequestTelemetryLogger:
             items = list(self._recent)
         return items[-max(1, int(limit)) :]
 
+    @property
+    def log_path(self) -> Path:
+        """Where request records are persisted (read-only access for doctor)."""
+        return self._log_path
+
 
 _DEFAULT_TELEMETRY: RequestTelemetryLogger | None = None
 

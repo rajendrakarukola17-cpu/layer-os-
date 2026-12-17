@@ -187,7 +187,14 @@ ULAUNCHER_SEL="false"
 
 echo ""
 echo "--- Built-In Celina & Launcher Commands ---"
-check_cmd ollama           "Ollama Local LLM"    true  "$CELINA_SEL" "ollama --version"
+# On <= 8 GB, llama.cpp (llama_server.py) is the primary local engine and
+# Ollama is optional; requiring it would fail a supported configuration.
+_RAM_MB_NOW="$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)"
+_OLLAMA_REQUIRED="$CELINA_SEL"
+if (( _RAM_MB_NOW > 0 && _RAM_MB_NOW <= 8192 )); then
+    _OLLAMA_REQUIRED=false
+fi
+check_cmd ollama           "Ollama Local LLM"    "$_OLLAMA_REQUIRED"  "$CELINA_SEL" "ollama --version"
 check_cmd rofi             "Rofi Spotlight"      true  "$CELINA_SEL"
 check_cmd bwrap            "Bubblewrap Sandbox"  true  "$CELINA_SEL" "bwrap --version"
 check_cmd tesseract        "Tesseract OCR"       false "$CELINA_SEL"
@@ -218,7 +225,7 @@ check_service systemd-zram-setup@zram0.service system "ZRAM Generator"          
 check_service systemd-oomd                     system "systemd-oomd Guard"       false true
 check_service power-profiles-daemon            system "Power Profiles Daemon"    false "$PPD_SEL"
 check_service tlp                              system "TLP Power Manager"        false "$TLP_SEL"
-check_service ollama                           system "Ollama Service"           true  "$CELINA_SEL"
+check_service ollama                           system "Ollama Service"           "$_OLLAMA_REQUIRED"  "$CELINA_SEL"
 check_service celina-eventd.service            user   "Celina OS Event Daemon"   false "$CELINA_SEL"
 check_service shairport-sync-user.service      user   "AirPlay Audio Service"    false true
 check_service uxplay-user.service              user   "AirPlay 2 Video Service"  false "$UXPLAY_SEL"
@@ -346,7 +353,8 @@ if [[ "${VERIFY_MODELS:-0}" == "1" ]]; then
     elif ! command -v ollama >/dev/null 2>&1; then
         report_status "NOT INSTALLED" "Ollama CLI" "(ollama not on PATH)" true
     else
-        while IFS='|' read -r mtag expected_dig; do
+        # The lock file uses sha256sum format: "<digest>  <model-tag>".
+        while read -r expected_dig mtag; do
             [[ -z "$mtag" || "$mtag" == \#* ]] && continue
             actual_dig="$(ollama show "$mtag" --modelfile 2>/dev/null | grep -oE 'sha256-[0-9a-f]{64}' | head -1 || true)"
             if [[ -z "$actual_dig" ]]; then
@@ -1058,15 +1066,43 @@ assert_sysctl() {
     fi
 }
 
-assert_sysctl vm.swappiness        "${SWAPPINESS:-}"        "swappiness"
-assert_sysctl vm.dirty_background_bytes "${DIRTY_BG_BYTES:-}" "dirty_background_bytes"
-assert_sysctl vm.dirty_bytes       "${DIRTY_BYTES:-}"       "dirty_bytes"
-assert_sysctl vm.vfs_cache_pressure "${VFS_CACHE_PRESSURE:-}" "vfs_cache_pressure"
-assert_sysctl vm.page_cluster      "${VM_PAGE_CLUSTER:-}"   "page_cluster"
+# Stage 35 deploys the profile-scaled values only when ENABLE_VM_TUNING is on;
+# otherwise the shipped sysctl template is deployed verbatim, so the template
+# is the expected state (asserting profile values there failed every real
+# install with three mismatches).
+_SYSCTL_TPL="$REPO_DIR/system/sysctl/99-macubuntu-vm.conf"
+_tpl_sysctl() {
+    [[ -r "$_SYSCTL_TPL" ]] || return 0
+    sed -nE "s/^$1[[:space:]]*=[[:space:]]*([^#[:space:]]+).*/\1/p" "$_SYSCTL_TPL" 2>/dev/null | head -n1 || true
+}
+if is_true "${ENABLE_VM_TUNING:-false}" || [[ ! -r "$_SYSCTL_TPL" ]]; then
+    _exp_swappiness="${SWAPPINESS:-}";       _exp_dirty_bg="${DIRTY_BG_BYTES:-}"
+    _exp_dirty_bytes="${DIRTY_BYTES:-}";     _exp_vfs="${VFS_CACHE_PRESSURE:-}"
+    _exp_page_cluster="${VM_PAGE_CLUSTER:-}"
+else
+    _exp_swappiness="$(_tpl_sysctl 'vm\.swappiness')"
+    _exp_dirty_bg="$(_tpl_sysctl 'vm\.dirty_background_bytes')"
+    _exp_dirty_bytes="$(_tpl_sysctl 'vm\.dirty_bytes')"
+    _exp_vfs="$(_tpl_sysctl 'vm\.vfs_cache_pressure')"
+    _exp_page_cluster="$(_tpl_sysctl 'vm\.page-cluster')"
+fi
+assert_sysctl vm.swappiness        "${_exp_swappiness}"     "swappiness"
+assert_sysctl vm.dirty_background_bytes "${_exp_dirty_bg}"  "dirty_background_bytes"
+assert_sysctl vm.dirty_bytes       "${_exp_dirty_bytes}"    "dirty_bytes"
+assert_sysctl vm.vfs_cache_pressure "${_exp_vfs}"           "vfs_cache_pressure"
+assert_sysctl vm.page_cluster      "${_exp_page_cluster}"   "page_cluster"
 
 # 2. ZRAM size must match ZRAM_SIZE_EXPR evaluated against detected RAM
 if [[ -f /etc/systemd/zram-generator.conf ]]; then
-    ZRAM_CFG_SIZE="$(grep -oP 'zram-size = \K[0-9]+' /etc/systemd/zram-generator.conf 2>/dev/null || echo 0)"
+    # zram-generator accepts an expression ("ram", "ram / 2") or a bare
+    # number in MiB; evaluate the former against detected RAM.
+    ZRAM_CFG_RAW="$(grep -m1 '^zram-size' /etc/systemd/zram-generator.conf 2>/dev/null \
+        | sed -e 's/^zram-size[[:space:]]*=[[:space:]]*//' -e 's/[[:space:]]*#.*$//' -e 's/[[:space:]]*$//')"
+    if [[ "$ZRAM_CFG_RAW" =~ ^[0-9]+$ ]]; then
+        ZRAM_CFG_SIZE="$ZRAM_CFG_RAW"
+    else
+        ZRAM_CFG_SIZE="$(eval_zram_expr "${ZRAM_CFG_RAW:-0}" "$HW_RAM_MB" 2>/dev/null || echo 0)"
+    fi
     ZRAM_EXPECTED="$(eval_zram_expr "${ZRAM_SIZE_EXPR:-ram / 2}" "$HW_RAM_MB")"
     if [[ "$ZRAM_CFG_SIZE" -eq "$ZRAM_EXPECTED" ]]; then
         report_status "HEALTHY" "ZRAM size (ram_tier=$HW_RAM_TIER)" "${ZRAM_CFG_SIZE}M (expr=${ZRAM_SIZE_EXPR:-<not profiled>} -> ${ZRAM_EXPECTED}M)" "$HW_ASSERT"

@@ -21,6 +21,7 @@ VirtualBox, GNOME 50.1 Wayland, systemd 259. CPU only (llvmpipe; no GPU).
 | V9 persistent cleanup latch across process restarts | **PASS (process-restart)** — real `gear05` latch + `gear05-latch` CLI; guest reboot NOT performed |
 | V2 stage-00 hard gates (ext4 / 8 GB / Secure Boot off) | **PARTIAL PASS** — `install.sh --dry-run --only 00` exit 0 on bare `/usr/bin/python3`: gates `ubuntu=26.04 arch=x86_64 ram=8GB disk=98GB fs=ext4`, 106-tool 7-way parity gate green, fake HOME byte-empty; btrfs/16-32 GB/Secure-Boot-on and live install NOT run |
 | V12 / G4-6 D-Bus cross-UID | **PARTIAL PASS** — same-UID `GetStatus` valid JSON; throwaway UID got `EACCES` at `/run/user/1000` (mode 0700) with zero service-journal entries; Tier-2 `AskPrompt` denied while the approval broker was stopped; service-level UID check and D-04 island live run NOT verified |
+| Live install / upgrade (`--upgrade --profile default-8gb`) | **PARTIAL PASS** — every stage passed in upgrade mode; final `--only 35,99` = VERIFICATION HEALTHY, 0 required failures; `--doctor` 21 healthy / 7 warnings / 0 failures; ZRAM swap active and compression measured under load; Ollama + `qwen3:1.7b` installed with a verified digest. No single uninterrupted run reached exit 0 (stage 70 needs Celina services stopped; long runs were interrupted by server restarts). See `docs/real-pc-campaign-2026-12/vm-evidence-2026-12-16/VM_EVIDENCE_LIVE_INSTALL.md`. Not verified: post-reboot state, GPU/VRAM, LUKS/TPM/Secure Boot variants |
 
 Artifacts: `docs/real-pc-campaign-2026-12/vm-evidence-2026-12-16/`.
 Installer bugs found+fixed by this live run (commits `12b9583`, `434aeb2`):
@@ -293,3 +294,18 @@ in older notes as rollback.
 | G01/G08 GPU memory release | Emulated VMSVGA / llvmpipe — no Vulkan device; needs a real GPU host |
 
 **Release verdict: NOT RELEASE-VERIFIED — NO-GO** (per repo docs; blocked on RY-03 and G4)
+
+---
+
+## WSL full suite at `5e5dc80` (2026-12-16)
+
+**Checkout:** clean clone of `main` in WSL2 (disposable copy), no dirty tracked entries.
+**Environment:** WSL Ubuntu 26.04, Python 3.14.4 (`/root/venv`), Node v22.22.1 (official tarball, SHA-256 verified), Bandit 1.9.4 (isolated `--target`), native `celina_gear0_ffi.so` built from `celina_rust` (SHA-256 `ed3492d25870a60b73381f550d853014982c8cbe0898dc1036f32a804f0308ab`).
+
+| Item | Result |
+|---|---|
+| `pytest macubuntu/tests -o addopts='' -p no:cacheprovider -q` | **7211 passed, 8 skipped, 0 failed**, 4 subtests, 245.08 s, `PYTEST_RC=0` |
+| Remaining skips | 5 voice real-model, 1 orchestrator real-model, 1 connector ALLOW branch (trusted issuer absent), 1 superseded wiring test |
+| Archived log | `/home/tester/work/TEST_RESULTS-5e5dc80.log` |
+
+This is a WSL-host run, not the 8 GB guest or real hardware.

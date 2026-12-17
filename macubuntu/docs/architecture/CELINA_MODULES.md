@@ -7,7 +7,7 @@
 
 ## Why this file exists
 
-`celina_pkg` is 301 modules. Nothing said which of them the
+`celina_pkg` is 327 modules. Nothing said which of them the
 daemon actually needs. Without that, an experimental subsystem can become a
 hard dependency of startup and no test notices.
 
@@ -17,9 +17,9 @@ hard dependency of startup and no test notices.
 | --- | --- | --- |
 | core | 47 | reachable from a daemon entry point without
  passing through an experimental module |
-| optional | 136 | only reachable from a feature entry point;
+| optional | 155 | only reachable from a feature entry point;
  safe to be absent |
-| experimental | 118 | default-off subsystem |
+| experimental | 125 | default-off subsystem |
 
 Daemon entry points: `celina_pkg.dbus_service`, `celina_pkg.router`, `celina_pkg.cli_bridge`.
 
@@ -37,24 +37,25 @@ Ordered by inbound imports (how much of the package depends on them).
 
 | Module | Inbound |
 | --- | --- |
-| `celina_pkg` | 110 |
+| `celina_pkg` | 111 |
 | `celina_pkg.sqlite_utils` | 15 |
 | `celina_pkg.approval_broker` | 10 |
 | `celina_pkg.approval` | 9 |
+| `celina_pkg.resource_headroom` | 9 |
 | `celina_pkg.approval_transport` | 7 |
 | `celina_pkg.connectors.base` | 7 |
 | `celina_pkg.gear05` | 5 |
 | `celina_pkg.model_integrity` | 5 |
 | `celina_pkg.model_selector` | 4 |
-| `celina_pkg.resource_headroom` | 4 |
+| `celina_pkg.llama_server` | 3 |
 | `celina_pkg.world_model` | 3 |
 | `celina_pkg.approval_audit` | 2 |
 | `celina_pkg.approval_broker_client` | 2 |
 | `celina_pkg.harness` | 2 |
 | `celina_pkg.l0_cache` | 2 |
-| `celina_pkg.llama_server` | 2 |
 | `celina_pkg.memory` | 2 |
 | `celina_pkg.proc_binding` | 2 |
+| `celina_pkg.request_telemetry` | 2 |
 | `celina_pkg.router` | 2 |
 | `celina_pkg.router_receipts` | 2 |
 | `celina_pkg.writer_gate` | 2 |
@@ -76,7 +77,6 @@ Ordered by inbound imports (how much of the package depends on them).
 | `celina_pkg.narrative` | 1 |
 | `celina_pkg.net_policy` | 1 |
 | `celina_pkg.prompt_transpiler` | 1 |
-| `celina_pkg.request_telemetry` | 1 |
 | `celina_pkg.router_gear0` | 1 |
 | `celina_pkg.router_providers` | 1 |
 | `celina_pkg.self_model` | 1 |
@@ -139,9 +139,16 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.planner.task_graph`
 - `celina_pkg.planner.tree_planner`
 - `celina_pkg.plugins`
+- `celina_pkg.plugins.compatibility`
 - `celina_pkg.plugins.data_oracle`
+- `celina_pkg.plugins.discovery`
 - `celina_pkg.plugins.habit_engine`
+- `celina_pkg.plugins.installer`
+- `celina_pkg.plugins.lifecycle`
+- `celina_pkg.plugins.manifest`
 - `celina_pkg.plugins.os_shim`
+- `celina_pkg.plugins.permissions`
+- `celina_pkg.plugins.registry`
 - `celina_pkg.plugins.self_heal`
 - `celina_pkg.plugins.sniffer_plugin`
 - `celina_pkg.proactive`
@@ -221,23 +228,39 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.security` (inbound 5)
 - `celina_pkg.tools.safety` (inbound 4)
 - `celina_pkg.evidence` (inbound 3)
+- `celina_pkg.resource_manager` (inbound 3)
+- `celina_pkg.task_scheduler.priority` (inbound 3)
+- `celina_pkg.task_scheduler.task_queue` (inbound 3)
 - `celina_pkg.tools.apps` (inbound 3)
 - `celina_pkg.tools.clipboard` (inbound 3)
 - `celina_pkg.tools.media` (inbound 3)
 - `celina_pkg.landlock_policy` (inbound 2)
 - `celina_pkg.main_brain` (inbound 2)
 - `celina_pkg.shortcuts.engine` (inbound 2)
+- `celina_pkg.task_scheduler.cancellation` (inbound 2)
+- `celina_pkg.task_scheduler.retry` (inbound 2)
 - `celina_pkg.tools.system` (inbound 2)
 - `celina_pkg.approval_coordinator` (inbound 1)
 - `celina_pkg.automation` (inbound 1)
 - `celina_pkg.command_runner` (inbound 1)
+- `celina_pkg.doctor` (inbound 1)
 - `celina_pkg.download_models` (inbound 1)
 - `celina_pkg.ebpf_sensor` (inbound 1)
 - `celina_pkg.events` (inbound 1)
 - `celina_pkg.privacy` (inbound 1)
 - `celina_pkg.provider_profiles` (inbound 1)
+- `celina_pkg.resource_manager.cpu_scheduler` (inbound 1)
+- `celina_pkg.resource_manager.model_residency` (inbound 1)
+- `celina_pkg.resource_manager.pressure_monitor` (inbound 1)
+- `celina_pkg.resource_manager.ram_manager` (inbound 1)
+- `celina_pkg.resource_manager.resource_monitor` (inbound 1)
+- `celina_pkg.resource_manager.resource_policy` (inbound 1)
+- `celina_pkg.resource_manager.task_admission` (inbound 1)
+- `celina_pkg.resource_manager.vram_manager` (inbound 1)
 - `celina_pkg.specialist_registry` (inbound 1)
 - `celina_pkg.tail` (inbound 1)
+- `celina_pkg.task_scheduler.deadline` (inbound 1)
+- `celina_pkg.task_scheduler.task_worker` (inbound 1)
 - `celina_pkg.telemetry` (inbound 1)
 - `celina_pkg.tools` (inbound 1)
 - `celina_pkg.tools.files` (inbound 1)
@@ -276,7 +299,6 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.db_cutover` (inbound 0)
 - `celina_pkg.db_migration` (inbound 0)
 - `celina_pkg.dispatch` (inbound 0)
-- `celina_pkg.doctor` (inbound 0)
 - `celina_pkg.documents` (inbound 0)
 - `celina_pkg.edge0_inference` (inbound 0)
 - `celina_pkg.edge_glow` (inbound 0)
@@ -286,12 +308,14 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.everyday_agents` (inbound 0)
 - `celina_pkg.everyday_trainer` (inbound 0)
 - `celina_pkg.evolution_daemon` (inbound 0)
+- `celina_pkg.faiss_backend` (inbound 0)
 - `celina_pkg.frontier_escalation` (inbound 0)
 - `celina_pkg.gear0` (inbound 0)
 - `celina_pkg.governance` (inbound 0)
 - `celina_pkg.graph_store` (inbound 0)
 - `celina_pkg.guardrails` (inbound 0)
 - `celina_pkg.inference_adaptive` (inbound 0)
+- `celina_pkg.inference_engine` (inbound 0)
 - `celina_pkg.install_coordinator` (inbound 0)
 - `celina_pkg.ios_ancs` (inbound 0)
 - `celina_pkg.island_ui` (inbound 0)
@@ -343,6 +367,8 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.skilspector_tool` (inbound 0)
 - `celina_pkg.spotlight_index` (inbound 0)
 - `celina_pkg.state_ops` (inbound 0)
+- `celina_pkg.task_scheduler` (inbound 0)
+- `celina_pkg.task_scheduler.persistence` (inbound 0)
 - `celina_pkg.token_speed` (inbound 0)
 - `celina_pkg.tools.visual_intelligence` (inbound 0)
 - `celina_pkg.tools.web_watch` (inbound 0)

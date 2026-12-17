@@ -600,9 +600,14 @@ for slice in celina-ai celina-sandbox; do
     if [ "$DRY_RUN" = true ]; then
         log "[dry-run] would install systemd slice: ${slice}.slice from ${src}"
     else
-        # --no-clobber: never overwrite a profile-scaled slice rendered by
-        # Stage 35 (runs before Stage 70); the static file is the fallback.
-        install -C -m 644 "$src" "${SYSTEMD_DIR}/${slice}.slice" || { fail "Failed to install ${slice}.slice; earlier installation changes may be partial"; exit 1; }
+        # Never overwrite a profile-scaled slice rendered by Stage 35 (runs
+        # before Stage 70); the static file is only a fallback. A plain
+        # existence check is used instead of `install -n` because uutils
+        # coreutils' install does not implement --no-clobber, and `-C`
+        # (compare) would overwrite whenever the contents differ.
+        if [[ ! -e "${SYSTEMD_DIR}/${slice}.slice" && ! -L "${SYSTEMD_DIR}/${slice}.slice" ]]; then
+            install -m 644 "$src" "${SYSTEMD_DIR}/${slice}.slice" || { fail "Failed to install ${slice}.slice; earlier installation changes may be partial"; exit 1; }
+        fi
     fi
 done
 

@@ -17,6 +17,7 @@ user resolves (pinned in the fixture).
 """
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -176,6 +177,10 @@ def test_stage35_dry_run_defaults(stage_env):
     result = _run("35-memory-zram.sh", env)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "[dry-run] would write /etc/systemd/zram-generator.conf" in result.stdout
+    # zram-generator reads bare numbers as MiB and "M" as SI mega, so a
+    # "${size}M" value became an 8 PB device and the kernel rejected it with
+    # ENOMEM. The size must stay a bare integer for every RAM tier.
+    assert re.search(r"zram-generator\.conf zram-size=\d+ tier=", result.stdout), result.stdout
     assert "[dry-run] would source profile" in result.stdout
     assert "[dry-run] would write /etc/udev/rules.d/60-macubuntu-iosched.rules" in result.stdout
     assert "[dry-run] sudo rm -f /etc/sysctl.d/99-mac-vm.conf" in result.stdout

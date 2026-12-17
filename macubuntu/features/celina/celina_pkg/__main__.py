@@ -45,6 +45,10 @@ def main() -> None:
         from .tail import main as tail_main
 
         tail_main(sys.argv[2:])
+    elif len(sys.argv) > 1 and sys.argv[1] == "doctor":
+        from .doctor import main as doctor_main
+
+        raise SystemExit(doctor_main())
     elif len(sys.argv) > 1 and sys.argv[1] == "gear05-latch":
         from .gear05 import main as latch_main
 

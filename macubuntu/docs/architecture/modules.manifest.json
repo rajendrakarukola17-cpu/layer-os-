@@ -4,10 +4,10 @@
   "package": "celina_pkg",
   "root": "features/celina/celina_pkg",
   "counts": {
-    "total": 301,
+    "total": 327,
     "core": 47,
-    "optional": 136,
-    "experimental": 118
+    "optional": 155,
+    "experimental": 125
   },
   "core_roots": [
     "celina_pkg.dbus_service",
@@ -31,7 +31,7 @@
   "modules": {
     "celina_pkg": {
       "class": "core",
-      "inbound": 110
+      "inbound": 111
     },
     "celina_pkg.__main__": {
       "class": "optional",
@@ -271,7 +271,7 @@
     },
     "celina_pkg.doctor": {
       "class": "optional",
-      "inbound": 0
+      "inbound": 1
     },
     "celina_pkg.documents": {
       "class": "optional",
@@ -322,6 +322,10 @@
       "inbound": 3
     },
     "celina_pkg.evolution_daemon": {
+      "class": "optional",
+      "inbound": 0
+    },
+    "celina_pkg.faiss_backend": {
       "class": "optional",
       "inbound": 0
     },
@@ -469,6 +473,10 @@
       "class": "optional",
       "inbound": 0
     },
+    "celina_pkg.inference_engine": {
+      "class": "optional",
+      "inbound": 0
+    },
     "celina_pkg.install_coordinator": {
       "class": "optional",
       "inbound": 0
@@ -515,7 +523,7 @@
     },
     "celina_pkg.llama_server": {
       "class": "core",
-      "inbound": 2
+      "inbound": 3
     },
     "celina_pkg.llm": {
       "class": "core",
@@ -681,15 +689,43 @@
       "class": "experimental",
       "inbound": 1
     },
+    "celina_pkg.plugins.compatibility": {
+      "class": "experimental",
+      "inbound": 1
+    },
     "celina_pkg.plugins.data_oracle": {
       "class": "experimental",
       "inbound": 0
+    },
+    "celina_pkg.plugins.discovery": {
+      "class": "experimental",
+      "inbound": 1
     },
     "celina_pkg.plugins.habit_engine": {
       "class": "experimental",
       "inbound": 0
     },
+    "celina_pkg.plugins.installer": {
+      "class": "experimental",
+      "inbound": 0
+    },
+    "celina_pkg.plugins.lifecycle": {
+      "class": "experimental",
+      "inbound": 1
+    },
+    "celina_pkg.plugins.manifest": {
+      "class": "experimental",
+      "inbound": 3
+    },
     "celina_pkg.plugins.os_shim": {
+      "class": "experimental",
+      "inbound": 0
+    },
+    "celina_pkg.plugins.permissions": {
+      "class": "experimental",
+      "inbound": 1
+    },
+    "celina_pkg.plugins.registry": {
       "class": "experimental",
       "inbound": 0
     },
@@ -771,11 +807,47 @@
     },
     "celina_pkg.request_telemetry": {
       "class": "core",
-      "inbound": 1
+      "inbound": 2
     },
     "celina_pkg.resource_headroom": {
       "class": "core",
-      "inbound": 4
+      "inbound": 9
+    },
+    "celina_pkg.resource_manager": {
+      "class": "optional",
+      "inbound": 3
+    },
+    "celina_pkg.resource_manager.cpu_scheduler": {
+      "class": "optional",
+      "inbound": 1
+    },
+    "celina_pkg.resource_manager.model_residency": {
+      "class": "optional",
+      "inbound": 1
+    },
+    "celina_pkg.resource_manager.pressure_monitor": {
+      "class": "optional",
+      "inbound": 1
+    },
+    "celina_pkg.resource_manager.ram_manager": {
+      "class": "optional",
+      "inbound": 1
+    },
+    "celina_pkg.resource_manager.resource_monitor": {
+      "class": "optional",
+      "inbound": 1
+    },
+    "celina_pkg.resource_manager.resource_policy": {
+      "class": "optional",
+      "inbound": 1
+    },
+    "celina_pkg.resource_manager.task_admission": {
+      "class": "optional",
+      "inbound": 1
+    },
+    "celina_pkg.resource_manager.vram_manager": {
+      "class": "optional",
+      "inbound": 1
     },
     "celina_pkg.router": {
       "class": "core",
@@ -1118,6 +1190,38 @@
       "inbound": 1
     },
     "celina_pkg.tail": {
+      "class": "optional",
+      "inbound": 1
+    },
+    "celina_pkg.task_scheduler": {
+      "class": "optional",
+      "inbound": 0
+    },
+    "celina_pkg.task_scheduler.cancellation": {
+      "class": "optional",
+      "inbound": 2
+    },
+    "celina_pkg.task_scheduler.deadline": {
+      "class": "optional",
+      "inbound": 1
+    },
+    "celina_pkg.task_scheduler.persistence": {
+      "class": "optional",
+      "inbound": 0
+    },
+    "celina_pkg.task_scheduler.priority": {
+      "class": "optional",
+      "inbound": 3
+    },
+    "celina_pkg.task_scheduler.retry": {
+      "class": "optional",
+      "inbound": 2
+    },
+    "celina_pkg.task_scheduler.task_queue": {
+      "class": "optional",
+      "inbound": 3
+    },
+    "celina_pkg.task_scheduler.task_worker": {
       "class": "optional",
       "inbound": 1
     },
