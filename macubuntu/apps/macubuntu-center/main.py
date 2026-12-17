@@ -45,6 +45,7 @@ from backend import (  # noqa: E402
     list_local_models,
     load_access_policy,
     read_system_snapshot,
+    read_task_graph,
     save_access_policy,
     store_api_key_async,
     unload_all_llama_models,
@@ -90,6 +91,135 @@ NAV_SECTIONS = [
         ],
     ),
 ]
+
+
+class TaskGraphView(Gtk.DrawingArea):
+    """Read-only DAG rendering of the autonomy task graph (tasks.db).
+
+    Nodes are laid out by dependency depth (roots on top); each node is
+    coloured by its real status. Purely a view: it never writes.
+    """
+
+    NODE_W = 170
+    NODE_H = 36
+    GAP_X = 18
+    GAP_Y = 56
+    PAD = 10
+
+    STATUS_COLORS = {
+        "done": (0.20, 0.78, 0.35),
+        "running": (0.24, 0.62, 0.96),
+        "failed": (0.90, 0.30, 0.30),
+        "blocked": (0.95, 0.65, 0.15),
+        "pending": (0.55, 0.55, 0.60),
+        "cancelled": (0.40, 0.40, 0.45),
+        "observed": (0.55, 0.75, 0.90),
+    }
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.tasks: list[dict] = []
+        self._pos: dict[str, tuple[int, int]] = {}
+        self.set_draw_func(self._draw)
+        self.set_content_height(140)
+        self.set_hexpand(True)
+
+    def set_tasks(self, tasks: list[dict]) -> None:
+        self.tasks = tasks
+        self._layout()
+        self.queue_draw()
+
+    def _layout(self) -> None:
+        ids = {t["id"] for t in self.tasks}
+        children: dict[str | None, list[dict]] = {}
+        for t in self.tasks:
+            parent = t.get("parent_id") if t.get("parent_id") in ids else None
+            children.setdefault(parent, []).append(t)
+        for siblings in children.values():
+            siblings.sort(
+                key=lambda t: (t.get("order_index") or 0, t.get("created_at") or "")
+            )
+        self._pos = {}
+        depth_count: dict[int, int] = {}
+        queue = [(root, 0) for root in children.get(None, [])]
+        while queue:
+            node, depth = queue.pop(0)
+            col = depth_count.get(depth, 0)
+            depth_count[depth] = col + 1
+            self._pos[node["id"]] = (col, depth)
+            for child in children.get(node["id"], []):
+                queue.append((child, depth + 1))
+        rows = (max(depth_count) + 1) if depth_count else 0
+        cols = max(depth_count.values()) if depth_count else 0
+        self.set_content_height(max(120, rows * self.GAP_Y + self.PAD * 2))
+        self.set_content_width(
+            max(300, cols * (self.NODE_W + self.GAP_X) + self.PAD * 2)
+        )
+
+    @staticmethod
+    def _rounded(cr, x: float, y: float, w: float, h: float, r: float) -> None:
+        import math as _math
+
+        cr.new_sub_path()
+        cr.arc(x + w - r, y + r, r, -_math.pi / 2, 0)
+        cr.arc(x + w - r, y + h - r, r, 0, _math.pi / 2)
+        cr.arc(x + r, y + h - r, r, _math.pi / 2, _math.pi)
+        cr.arc(x + r, y + r, r, _math.pi, 3 * _math.pi / 2)
+        cr.close_path()
+
+    def _draw(self, _area: Gtk.DrawingArea, cr, width: int, height: int) -> None:
+        if not self.tasks:
+            cr.set_source_rgb(0.6, 0.6, 0.65)
+            cr.select_font_face("Sans", 0, 0)
+            cr.set_font_size(13)
+            cr.move_to(self.PAD, 24)
+            cr.show_text(
+                "No task graph yet - tasks appear here after autonomy runs."
+            )
+            return
+        # edges
+        cr.set_line_width(1.4)
+        cr.set_source_rgba(0.55, 0.6, 0.7, 0.7)
+        for t in self.tasks:
+            pid = t.get("parent_id")
+            if pid in self._pos and t["id"] in self._pos:
+                pc, pr = self._pos[pid]
+                cc, crr = self._pos[t["id"]]
+                x1 = self.PAD + pc * (self.NODE_W + self.GAP_X) + self.NODE_W / 2
+                y1 = self.PAD + pr * self.GAP_Y + self.NODE_H
+                x2 = self.PAD + cc * (self.NODE_W + self.GAP_X) + self.NODE_W / 2
+                y2 = self.PAD + crr * self.GAP_Y
+                cr.move_to(x1, y1)
+                cr.curve_to(x1, (y1 + y2) / 2, x2, (y1 + y2) / 2, x2, y2)
+                cr.stroke()
+        # nodes
+        cr.select_font_face("Sans", 0, 0)
+        cr.set_font_size(11)
+        for t in self.tasks:
+            pos = self._pos.get(t["id"])
+            if pos is None:
+                continue
+            col, depth = pos
+            x = self.PAD + col * (self.NODE_W + self.GAP_X)
+            y = self.PAD + depth * self.GAP_Y
+            r, g, b = self.STATUS_COLORS.get(
+                t.get("status") or "", (0.5, 0.5, 0.5)
+            )
+            self._rounded(cr, x, y, self.NODE_W, self.NODE_H, 8)
+            cr.set_source_rgba(r, g, b, 0.22)
+            cr.fill_preserve()
+            cr.set_source_rgba(r, g, b, 0.9)
+            cr.set_line_width(1.2)
+            cr.stroke()
+            cr.set_source_rgb(0.92, 0.92, 0.95)
+            goal = (t.get("goal") or t["id"])[:24]
+            cr.move_to(x + 8, y + 15)
+            cr.show_text(goal)
+            cr.set_source_rgba(r, g, b, 1.0)
+            cr.set_font_size(9)
+            cr.move_to(x + 8, y + 28)
+            cr.show_text(str(t.get("status") or "?"))
+            cr.set_font_size(11)
 
 
 class MacubuntuCenterWindow(Adw.ApplicationWindow):
@@ -1058,25 +1188,31 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
     def _page_agents(self) -> Gtk.Widget:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
 
-        # TaskGraph DAGs
+        # TaskGraph DAGs - a read-only view of the real autonomy task graph.
         tg_grp = Adw.PreferencesGroup(
             title="Live TaskGraph DAGs",
             description=(
-                "Directed acyclic graphs for multi-step agent workflows. "
-                "Visual execution with dependency tracking."
+                "Directed acyclic graphs for multi-step agent workflows, read "
+                "from ~/.local/share/celina/tasks.db (never written here)."
             ),
         )
-        self._agents_taskgraph_row = Adw.SwitchRow(
-            title="TaskGraph DAGs",
-            subtitle="Live multi-step agent workflow visualization",
-            active=self._agents_taskgraph,
-        )
-        self._agents_taskgraph_row.connect(
-            "notify::active", self._on_agents_taskgraph_toggled
-        )
-        self._mark_not_implemented(self._agents_taskgraph_row)
-        tg_grp.add(self._agents_taskgraph_row)
+        self._taskgraph_status = Adw.ActionRow(title="Graph Status")
+        refresh_btn = Gtk.Button(label="Refresh", valign=Gtk.Align.CENTER)
+        refresh_btn.connect("clicked", self._on_agents_taskgraph_refresh)
+        self._taskgraph_status.add_suffix(refresh_btn)
+        tg_grp.add(self._taskgraph_status)
         box.append(tg_grp)
+
+        tg_frame = Gtk.Frame()
+        tg_frame.add_css_class("view")
+        self._taskgraph_view = TaskGraphView()
+        tg_scroll = Gtk.ScrolledWindow()
+        tg_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        tg_scroll.set_child(self._taskgraph_view)
+        tg_scroll.set_min_content_height(160)
+        tg_frame.set_child(tg_scroll)
+        box.append(tg_frame)
+        self._on_agents_taskgraph_refresh(None)
 
         # Saga rollback
         saga_grp = Adw.PreferencesGroup(
@@ -3208,11 +3344,26 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
             self._toast("Failed to save the Whisper model.", level="error")
 
     # -- Agents Screen Handlers -- #
-    def _on_agents_taskgraph_toggled(self, sw: Adw.SwitchRow, _pspec) -> None:
-        self._agents_taskgraph = sw.get_active()
-        self._toast(
-            f"TaskGraph DAGs {'enabled' if self._agents_taskgraph else 'disabled'}"
-        )
+    def _on_agents_taskgraph_refresh(self, _btn) -> None:
+        """Reload the real autonomy task graph into the DAG view."""
+        data = read_task_graph()
+        tasks = data.get("tasks", [])
+        self._taskgraph_view.set_tasks(tasks)
+        if not data.get("exists"):
+            self._taskgraph_status.set_subtitle(
+                "tasks.db not found - no autonomy runs yet"
+            )
+        elif data.get("error"):
+            self._taskgraph_status.set_subtitle(
+                f"tasks.db unreadable: {data['error']}"
+            )
+        else:
+            running = sum(1 for t in tasks if t.get("status") == "running")
+            done = sum(1 for t in tasks if t.get("status") == "done")
+            failed = sum(1 for t in tasks if t.get("status") == "failed")
+            self._taskgraph_status.set_subtitle(
+                f"{len(tasks)} task(s) · {running} running · {done} done · {failed} failed"
+            )
 
     def _on_agents_saga_toggled(self, sw: Adw.SwitchRow, _pspec) -> None:
         self._agents_saga_rollback = sw.get_active()
