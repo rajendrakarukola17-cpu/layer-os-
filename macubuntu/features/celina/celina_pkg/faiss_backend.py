@@ -85,7 +85,7 @@ class FaissVectorIndex:
         if q.shape[1] != self.dim:
             raise ValueError(f"query must have {self.dim} dimensions")
         scores, ids = self._index.search(q, min(int(k), len(self)))
-        return [(int(i), float(s)) for i, s in zip(ids[0], scores[0], strict=False) if i >= 0]
+        return [(int(i), float(s)) for i, s in zip(ids[0], scores[0], strict=True) if i >= 0]
 
     def save(self, path: str | Path) -> None:
         faiss.write_index(self._index, str(path))

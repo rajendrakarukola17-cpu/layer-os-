@@ -41,7 +41,6 @@
     "mem_available_after_mb": 4000.35546875,
     "port_free_after_settle": true
   },
-  "mem_released_to_baseline_pct": 98.2
+  "mem_released_to_baseline_pct": 98.2,
+  "campaign_result": "PASS"
 }
-
-==== V5 owned-lifecycle result: PASS ====
