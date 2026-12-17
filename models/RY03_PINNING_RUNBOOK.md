@@ -1,7 +1,12 @@
 # RY-03 — Owner runbook: pin the 32 model hashes (do this on a networked machine)
 
-Status: **BLOCKED from the CI/sandbox environment** (huggingface.co is
-unreachable there — TLS connection closed). Nothing in `MANIFEST` may be
+Status: **COMPLETE as of 2026-12-17** — all 32 entries are pinned in
+`MANIFEST` (revision + SHA-256 + exact size) and `check_pins_file.py` accepts
+the proposal. This runbook is kept as the procedure for re-pinning or adding
+entries. Per-entry licence verdicts: `models/LICENSE_REVIEW.md`.
+
+Original blocker note: the CI/sandbox environment cannot reach
+huggingface.co (TLS connection closed). Nothing in `MANIFEST` may be
 pinned from memory or guesswork; every value below comes from the Hugging
 Face API responses the tool records. This runbook is the exact procedure.
 
