@@ -133,14 +133,18 @@ def rank_vector_blobs(
     q_dim = len(q_unit)
 
     if _np is not None:
+        # Keep only views into SQLite's packed BLOBs until the final matrix is
+        # allocated. The previous implementation converted every float16 row
+        # to a separate float32 array and then copied all rows again in vstack,
+        # causing multiple corpus-sized temporary allocations on each lookup.
         keys: list[str] = []
-        rows: list[Any] = []
+        vectors: list[Any] = []
         for k, blob in candidates:
             if not blob or len(blob) < 8:
                 continue
             magic, payload = blob[:4], blob[4:]
             if magic == _BLOB_MAGIC_F16:
-                v = _np.frombuffer(payload, dtype=_np.float16).astype(_np.float32)
+                v = _np.frombuffer(payload, dtype=_np.float16)
             elif magic == _BLOB_MAGIC_F32:
                 v = _np.frombuffer(payload, dtype=_np.float32)
             else:
@@ -148,10 +152,12 @@ def rank_vector_blobs(
             if v.shape[0] != q_dim:
                 continue
             keys.append(k)
-            rows.append(v)
-        if not rows:
+            vectors.append(v)
+        if not vectors:
             return []
-        mat = _np.vstack(rows)
+        mat = _np.empty((len(vectors), q_dim), dtype=_np.float32)
+        for row_idx, vector in enumerate(vectors):
+            mat[row_idx] = vector
         qv = _np.asarray(q_unit, dtype=_np.float32)
         sims = mat @ qv
         scored = [
@@ -252,9 +258,11 @@ class EmbeddingEngine:
         self._m2v_unavailable: bool = False
         self._active_backend: str = "custom" if embed_fn is not None else "none"
         self._tls = threading.local()
-        # Bounded ~16 KB per-turn LRU/TTL micro-cache: eliminates duplicate embeds across
-        # cache.get -> memory.recall -> kg.recall -> semantic_tool_router -> cache.set!
-        self._one_cache: collections.OrderedDict[str, tuple[float, list[float]]] = (
+        # Bounded LRU/TTL cache: compact float32 arrays avoid the much larger
+        # per-float Python-object overhead of retaining lists of embedding values.
+        # It eliminates duplicate embeds across cache.get -> memory.recall -> kg.recall
+        # -> semantic_tool_router -> cache.set.
+        self._one_cache: collections.OrderedDict[str, tuple[float, array.array[float]]] = (
             collections.OrderedDict()
         )
         self._one_cache_max = 32
@@ -428,7 +436,7 @@ class EmbeddingEngine:
         vec_out = res[0] if (res and len(res) == 1) else None
         if vec_out is not None:
             with self._lock:
-                self._one_cache[clean] = (time.time(), list(vec_out))
+                self._one_cache[clean] = (time.time(), array.array("f", vec_out))
                 self._one_cache.move_to_end(clean)
                 while len(self._one_cache) > self._one_cache_max:
                     self._one_cache.popitem(last=False)
