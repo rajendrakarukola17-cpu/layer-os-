@@ -32,6 +32,13 @@ updates:
 
   - package-ecosystem: "pip"
     directory: "/macubuntu"
+    # Dependabot's pip fetcher descends one level into subdirectories; exclude
+    # subdirectories already tracked by their own entries above to avoid
+    # duplicate PRs (e.g. macubuntu/tools/requirements-*.txt).
+    exclude-paths:
+      - "macubuntu/features/**"
+      - "macubuntu/tests/**"
+      - "macubuntu/tools/**"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
@@ -47,6 +54,14 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "ubuntu"
+        # Dockerfile.test installs python3.12/python3.12-venv, which are absent
+        # from Ubuntu 26.04's archive (Python 3.14 only). Upgrade the base LTS
+        # tag manually together with a verified `docker build -f Dockerfile.test`.
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
 
   - package-ecosystem: "github-actions"
     directory: "/"
