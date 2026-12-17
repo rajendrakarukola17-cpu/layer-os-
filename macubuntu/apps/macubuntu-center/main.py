@@ -2657,17 +2657,21 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
             "celina-memory.service",
             "celina-self-improve.timer",
         ]
-        stopped = 0
-        for svc in services:
-            r = subprocess.run(
-                ["systemctl", "--user", "stop", svc],
-                check=False, capture_output=True,
+        def worker() -> None:
+            stopped = 0
+            for svc in services:
+                r = subprocess.run(
+                    ["systemctl", "--user", "stop", svc],
+                    check=False, capture_output=True, timeout=30,
+                )
+                if r.returncode == 0:
+                    stopped += 1
+            GLib.idle_add(
+                self._toast,
+                f"Emergency pause: {stopped}/{len(services)} Celina service(s) stopped.",
             )
-            if r.returncode == 0:
-                stopped += 1
-        self._toast(
-            f"Emergency pause: {stopped}/{len(services)} Celina service(s) stopped."
-        )
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def _on_unload_models(self, _btn: Gtk.Button) -> None:
         def worker() -> None:
@@ -2839,6 +2843,8 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         sock_path = f"/run/user/{uid}/celina/app_nap.sock"
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                # Never block the UI thread on a stalled peer.
+                s.settimeout(2.0)
                 s.connect(sock_path)
                 s.sendall(json.dumps(request).encode())
                 data = s.recv(65536)
@@ -2934,6 +2940,8 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         sock_path = f"/run/user/{self._get_uid()}/celina/snapshot.sock"
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                # Never block the UI thread on a stalled peer.
+                s.settimeout(2.0)
                 s.connect(sock_path)
                 s.sendall(json.dumps(request).encode())
                 data = s.recv(65536)
