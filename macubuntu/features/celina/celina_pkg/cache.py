@@ -309,29 +309,35 @@ class SmartCache:
             q_vec = self._embed_prompt_cached(prompt_body)
             if q_vec:
                 with self._lock:
-                    rows = self._conn.execute(
-                        """
-                        SELECT cache_key, value, meta, expires_at, prompt_vec
-                        FROM cache_entries
-                        WHERE namespace = ? AND lang_prefix = ? AND expires_at > ? AND prompt_vec IS NOT NULL
-                        ORDER BY last_hit_at DESC
-                        LIMIT 200
-                        """,
-                        (namespace, lang_prefix, now),
-                    ).fetchall()
-                    if rows:
-                        pairs = [(str(r["cache_key"]), bytes(r["prompt_vec"])) for r in rows]
+                    candidates = [
+                        (str(row["cache_key"]), bytes(row["prompt_vec"]))
+                        for row in self._conn.execute(
+                            """
+                            SELECT cache_key, prompt_vec
+                            FROM cache_entries
+                            WHERE namespace = ? AND lang_prefix = ? AND expires_at > ? AND prompt_vec IS NOT NULL
+                            ORDER BY last_hit_at DESC
+                            LIMIT 200
+                            """,
+                            (namespace, lang_prefix, now),
+                        )
+                    ]
+                    if candidates:
                         best = embeddings.rank_vector_blobs(
                             q_vec,
-                            pairs,
+                            candidates,
                             top_k=1,
                             min_sim=config.SEMANTIC_CACHE_THRESHOLD,
                         )
                         if best:
                             best_key, best_sim = best[0]
-                            hit_row = next(
-                                (r for r in rows if str(r["cache_key"]) == best_key), None
-                            )
+                            hit_row = self._conn.execute(
+                                """
+                                SELECT value, meta, expires_at FROM cache_entries
+                                WHERE cache_key = ? AND expires_at > ?
+                                """,
+                                (best_key, now),
+                            ).fetchone()
                             if hit_row is not None:
                                 with self._conn:
                                     self._conn.execute(
@@ -482,18 +488,32 @@ class SmartCache:
                 ).fetchone()[0],
             )
             if total_bytes > self._max_size_bytes:
-                rows = self._conn.execute(
-                    "SELECT cache_key, size_bytes FROM cache_entries ORDER BY last_hit_at ASC",
-                ).fetchall()
-                to_drop: list[tuple[str]] = []
-                for r in rows:
-                    to_drop.append((str(r["cache_key"]),))
-                    total_bytes -= int(r["size_bytes"])
-                    if total_bytes <= int(self._max_size_bytes * 0.8):
-                        break
-                if to_drop:
-                    self._conn.executemany("DELETE FROM cache_entries WHERE cache_key = ?", to_drop)
-                    lru_evicted += len(to_drop)
+                # Let SQLite select the oldest rows needed to reach the 80% target.
+                # The former fetchall() plus Python deletion list duplicated the
+                # entire cache index in memory during maintenance.
+                bytes_to_remove = total_bytes - int(self._max_size_bytes * 0.8)
+                self._conn.execute(
+                    """
+                    WITH ordered AS (
+                        SELECT cache_key,
+                               COALESCE(size_bytes, 0) AS size_bytes,
+                               SUM(COALESCE(size_bytes, 0)) OVER (
+                                   ORDER BY last_hit_at ASC, cache_key ASC
+                                   ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+                               ) AS cumulative_bytes
+                        FROM cache_entries
+                    )
+                    DELETE FROM cache_entries
+                    WHERE cache_key IN (
+                        SELECT cache_key FROM ordered
+                        WHERE cumulative_bytes - size_bytes < ?
+                    )
+                    """,
+                    (bytes_to_remove,),
+                )
+                # sqlite3 reports rowcount=-1 for CTE statements; changes() is
+                # the connection-local count for the completed DELETE.
+                lru_evicted += int(self._conn.execute("SELECT changes()").fetchone()[0])
 
         # Run incremental_vacuum outside Python self._lock with guaranteed handle close
         if force_vacuum or expired_deleted > 0 or lru_evicted > 0:
