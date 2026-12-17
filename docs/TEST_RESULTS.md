@@ -283,7 +283,7 @@ in older notes as rollback.
 
 | Item | Reason |
 |---|---|
-| RY-03 full pinning | 26/32 RESOLVED. Remaining 6 BLOCKED: gliner2 (multi-file pipeline), qwen3.5-32b/qwen3.5-coder-7b/knowledge-moe-32b (no GGUF repo exists), yolov11 (`.pt` only), speechbrain-ecapa (`.ckpt` only) — owner substitution decisions; plus step-3 review of unofficial-publisher pins and flagged licences |
+| RY-03 full pinning | 27/32 RESOLVED (2026-12-17, live HF API); 19 pinned in MANIFEST with revisions. Remaining 5 BLOCKED: gliner2 (no single-file int8 ONNX; multi-file pipeline), qwen3.5-32b/qwen3.5-coder-7b/knowledge-moe-32b (no GGUF repo exists), yolov11 (`.pt` only, AGPL weights) — owner substitution decisions; plus 8 resolved entries held for licence review (see `models/LICENSE_REVIEW.md`) |
 | G4-2 Reboot persistence | Requires VM reboot + snapshot |
 | G4-3 Voice E2E | Requires real audio hardware + Ollama model |
 | G4-4 Memory pressure | **PARTIAL PASS** — `celina-eventd` 60-min idle soak passed (RSS slope 0.21 MB/h ≤ 2.0, 0 restarts, 0 D-Bus drops, 0 journal warnings, MemoryPeak 96 MB). Remaining: concurrent model-load pressure (Gate 1), 16/32 GB profiles, real GPU VRAM release, fresh-user clean-HOME check |

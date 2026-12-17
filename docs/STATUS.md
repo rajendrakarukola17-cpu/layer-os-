@@ -3,8 +3,10 @@
 **Single source of truth for release gates and the evidence behind them.**
 **Overall Release Verdict:** **`NOT RELEASE-VERIFIED` / `NO-GO`** for `0.1.0-rc1` and `1.0.0` GA.
 **Repository assessed:** `rajendrakarukola17-cpu/rayanos-phase1`
-**Baseline commit assessed:** `1654679550bbcd963a2cacb41e8fe151204667bd` (`1654679`, `origin/main`)
-**Assessment date:** 2026-12-13 (UTC)
+**Baseline commit assessed:** `0e14584` (`origin/main`), the forensic sections below were written against earlier baselines and are kept as history
+**Assessment date:** 2026-12-17 (UTC)
+
+> **Update 2026-12-17:** `main` CI is green again (`lint` repaired in PR #28) and branch protection is active. `RY-03` is partially verified: 27/32 entries resolved from the live HF API, 19 pinned in `MANIFEST` with immutable revisions (see §3). G4's software path was executed on Ubuntu 26.04 WSL2 with `--verify` HEALTHY (0 required failures), rollback, uninstall/purge and approval-broker socket activation 12/12 (`docs/evidence-wsl-g4-2026-12-17/`); the hardware/desktop-only G4 steps remain `NOT VERIFIED`. The verdict is unchanged.
 
 ---
 
@@ -225,35 +227,46 @@ Status vocabulary: **PASS** (evidence observed) · **FAIL** (observed failure) �
 | **G1 — static analysis, types, tests** | **PASS on merged `main` @ `4a675c5`** | `Celina CI` (lint + test) and `ops-layer` both `success`: ruff, format, bandit, mypy, shellcheck, unit hardening, Groups A+B, P0 regressions, lazy-import gate, runtime import sweep, full `pytest`. |
 | **G2 — adversarial security / red-team** | **PASS on merged `main`, offline scope** | The 48-test acceptance suite passed **remotely** for the first time (`Celina CI / test`, run 49194275567), and locally (§5). Scope caveat: this is the offline/adversarial suite, not a penetration test. |
 | **G3 — installer abuse / upgrade / rollback (offline dry-run)** | **PASS on merged `main` + local** | `ops-layer / install / rollback / health layer` `success` on `fd2ba71` (run 49194275546), and `./ops/bin/verify_layer.sh` passes locally. |
-| **G4 — live Ubuntu 26.04 VM / 8 GB hardware** | **NOT VERIFIED** | No live VM or hardware run exists, and none can be produced from a CI runner or from this non-Ubuntu sandbox. **CI is not evidence for G4**, and no amount of green above changes this. |
+| **G4 — live Ubuntu 26.04 VM / 8 GB hardware** | **NOT VERIFIED (software path PASSED on Ubuntu 26.04 WSL2)** | No live 8 GB desktop run exists, and none can be produced from a CI runner. 2026-12-17: install (19 stages) + `--verify` HEALTHY with 0 required failures, rollback, uninstall/purge and broker socket activation 12/12 were executed on Ubuntu 26.04.1 LTS (WSL2, systemd) — `docs/evidence-wsl-g4-2026-12-17/`. The hardware/desktop-only steps (live GNOME 46-49 card, live foreign-UID D-Bus rejection, voice, 8 GB pressure soak, exact 8 GB cap) remain **NOT VERIFIED**. **CI is not evidence for G4.** |
 
 **Verdict: `NOT RELEASE-VERIFIED` / `NO-GO`.** The reason has changed, and it matters. It is no
 longer "CI is red" — CI is green on `fd2ba71`, with run IDs. It is now:
 
-1. **`RY-03` is `NOT VERIFIED`** (§3) — 32/32 model pins `BLOCKED`, no hashes. G0 cannot
-   close while this is open, and CI green does not touch it.
-2. **`G4` is `NOT VERIFIED`** — no live Ubuntu 26.04 / 8 GB hardware run exists. CI is not
+1. **`RY-03` is partially verified** (§3) — 27/32 entries resolved on a networked host and
+   19 pinned in `MANIFEST` with immutable revisions + SHA-256 + exact size. Still open:
+   5 entries with no usable upstream and 8 entries with restricted/unverified licences
+   awaiting owner decisions. G0 cannot close while this is open.
+2. **`G4` is `NOT VERIFIED`** for the hardware/desktop-only steps — the software path now
+   passes on Ubuntu 26.04 WSL2, but no live 8 GB desktop run exists. CI is not
    evidence for it.
 
 The merge is done and `main` is green; those two were never in CI's scope.
 
 ---
 
-## 3. RY-03 — model pinning: `NOT VERIFIED`
+## 3. RY-03 — model pinning: partially verified (2026-12-17)
 
-- `models/pins.proposed.json` contains **32 entries, all `status: BLOCKED`** with
-  `sha256: null`, `revision: null`.
-- `macubuntu/tools/check_pins_file.py` refuses the file (**REFUSED: 128 problem(s)**).
-- `python3 macubuntu/tools/pin_models.py --only bekko-embedding-a8m.onnx` was re-run on
-  2026-12-13 and reproduced the blocker:
-  `[BLOCKED] ... URLError: <urlopen error TLS/SSL connection has been closed (EOF)>`.
-- **This is a verification blocker, not a pass and not a failure of the models.** The
-  sandbox has no route to `huggingface.co`. No hash was produced, guessed, or fabricated,
-  and `--allow-unpinned` was not used.
+- `models/pins.proposed.json` was regenerated from the live Hugging Face API on 2026-12-17:
+  **27/32 entries `RESOLVED`**, 5 `BLOCKED` with their exact upstream errors.
+- **19/32 entries are pinned in `MANIFEST`** (`macubuntu/features/celina/celina_pkg/download_models.py`)
+  with a pinned HF revision, SHA-256 and exact size, and downloads resolve from the
+  immutable revision (`resolve/{revision}/...`) instead of `main`. `speechbrain-ecapa.onnx`
+  points at an Apache-2.0 ONNX export of the exact upstream
+  `speechbrain/spkrec-ecapa-voxceleb` model.
+- **Still `BLOCKED` (owner substitution decisions):** `gliner2-edge-multi.int8.onnx` (no
+  single-file int8 ONNX exists; `gear0.py` loads one file), `qwen3.5-32b-q4_k_m.gguf`,
+  `qwen3.5-coder-7b-q4.gguf`, `knowledge-moe-32b-q4.gguf` (no such model on HF anywhere),
+  `yolov11-nano.onnx` (Ultralytics hosts `.pt` only; the weights are AGPL-3.0).
+- **Held unpinned (licence review):** 8 resolved entries with restricted or unverified
+  licences (Katanemo community, LFM Open, Qwen Research, Llama 3.2, CC-BY-NC-4.0 and two
+  unpublished). Details and evidence: `models/LICENSE_REVIEW.md`.
+- `check_pins_file.py` still refuses the proposal while any entry is `BLOCKED` or has an
+  unpublished licence. This is a verification blocker, not a pass and not a failure of the
+  models; no hash was guessed and `--allow-unpinned` was not used to pretend otherwise.
 
-**To close:** run `python3 macubuntu/tools/pin_models.py` on a host with Hugging Face
-access, review per `models/RY03_PINNING_RUNBOOK.md`, land the pins in `MANIFEST`, then
-validate with `check_pins_file.py`.
+**To close:** owner decides the 5 substitutions and the 8 licences, then the remaining pins are
+applied to `MANIFEST` per `models/RY03_PINNING_RUNBOOK.md` and validated with
+`check_pins_file.py`.
 
 ---
 
