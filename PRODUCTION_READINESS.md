@@ -50,7 +50,9 @@ data-loss risks under a documented support policy.
   [review and proposed plan](docs/RAYANOS_REPOSITORY_REVIEW.md). New isolated
   probes reproduced non-finite dispatch input bypass, unstable Gear 0 synthetic
   token IDs, and Gear 0.5 model-identity/cleanup shortcomings with fake servers;
-  an opt-in n8n unit also uses an unversioned `npx` command. Dispatch RAM input
+  an opt-in n8n unit also uses an unversioned `npx` command (subsequently pinned
+  to `n8n@2.50.14` with its tarball SHA-256 recorded in `download-locks.sha256`;
+  still default-off, and `npx` integrity/live execution remain **NOT VERIFIED**). Dispatch RAM input
   validation was subsequently fixed and fixture-tested; the rerank half of the
   Gear 0 finding now uses a lexical fallback. Other findings remain open, and
   none is validated on real hardware. Inventory and syntax

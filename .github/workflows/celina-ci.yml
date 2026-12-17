@@ -8,7 +8,6 @@ on:
 
 permissions:
   contents: read
-  security-events: write   # required by CodeQL to upload SARIF results
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -36,7 +35,7 @@ jobs:
             exit 1
           fi
       - name: Install lint tools
-        run: pip install ruff==0.17.6 bandit==1.8.0
+        run: pip install ruff==0.17.6 bandit==1.9.4
       - name: Ruff config must parse before it is trusted
         # ruff==0.8.4 could not parse pyproject.toml (`UP045` is unknown to it;
         # 0b985510 fixed the pin), so this step failed with a TOML error while
@@ -89,6 +88,9 @@ jobs:
 
   security:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write   # required by CodeQL to upload SARIF results
     steps:
       # fetch-depth: 0 is required by gitleaks, not an optimisation. The action
       # runs `gitleaks detect` in history mode with
@@ -105,7 +107,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install pip-audit
-        run: pip install pip-audit==2.7.3
+        run: pip install pip-audit==2.10.1
       - name: Run pip-audit
         # Gate on real vulnerabilities; do not mask with `|| true`.
         #
@@ -131,17 +133,17 @@ jobs:
           fi
           exit 1
       - name: Run gitleaks
-        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
-          # v2 requires the token to read the PR/branch context.
+          # Required to read the PR/branch context.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_COMMENTS: false
       - name: Run CodeQL
-        uses: github/codeql-action/init@945b7d9e1ef2ede408e4a42d45f0579c33fc53ec # v3
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           languages: python
-      - uses: github/codeql-action/autobuild@945b7d9e1ef2ede408e4a42d45f0579c33fc53ec # v3
-      - uses: github/codeql-action/analyze@945b7d9e1ef2ede408e4a42d45f0579c33fc53ec # v3
+      - uses: github/codeql-action/autobuild@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
 
   release:
     runs-on: ubuntu-latest
@@ -164,7 +166,7 @@ jobs:
           sha256sum ./*.deb > SHA256SUMS
           cat SHA256SUMS
       - name: Create release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           # Paths are relative to the workspace root, not working-directory.
           files: |

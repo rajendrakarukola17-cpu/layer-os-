@@ -147,3 +147,27 @@ def test_installer_refuses_disallowed_file_and_symlink(tmp_path) -> None:
     os.symlink("/etc/passwd", src2 / "link.txt")
     with pytest.raises(ManifestError, match="symlink"):
         install_plugin(src2, tmp_path / "dest2")
+
+
+def test_installer_cleans_staging_dir_on_copy_failure(tmp_path, monkeypatch) -> None:
+    from celina_pkg.plugins import installer
+
+    src = _write_plugin(tmp_path / "src", "fail.copy")
+    nested = src / "sub" / "deep"
+    nested.mkdir(parents=True)
+    (nested / "notes.txt").write_text("hi", encoding="utf-8")
+    dest_root = tmp_path / "dest"
+
+    orig_copy2 = installer.shutil.copy2
+    calls = {"n": 0}
+
+    def flaky_copy2(s, d):
+        calls["n"] += 1
+        if calls["n"] >= 2:
+            raise OSError("disk full")
+        return orig_copy2(s, d)
+
+    monkeypatch.setattr(installer.shutil, "copy2", flaky_copy2)
+    with pytest.raises(OSError, match="disk full"):
+        install_plugin(src, dest_root)
+    assert list(dest_root.iterdir()) == []

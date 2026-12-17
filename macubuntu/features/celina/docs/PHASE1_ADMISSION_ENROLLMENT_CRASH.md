@@ -147,7 +147,7 @@ Host scripts under `/usr/share/macubuntu` or `/usr/lib/macubuntu`:
 `celina-auto-theme.service` (+ `.timer`), `celina-borg-backup.service`
 (+ `.timer`), `macubuntu-ram-change.service`, `macubuntu-hw-probe.service`.
 External binaries (not Celina Python writers, but activation/coordination
-neighbours): `celina-mcp-n8n.service` (`env npx -y n8n`, unversioned),
+neighbours): `celina-mcp-n8n.service` (`env npx -y n8n@2.50.14`, default-off),
 `deskflow-user.service`, `shairport-sync-user.service`, `uxplay-user.service`,
 `ydotoold.service`. Resource slices with no `ExecStart`:
 `celina-ai.slice`, `celina-sandbox.slice`, `local-inference.slice`.

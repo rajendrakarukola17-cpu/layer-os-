@@ -69,6 +69,17 @@ def main() -> int:
                 f"{pkg}: features/celina/requirements.txt={pin} "
                 f"!= requirements.lock={lock.get(pkg, 'missing')}"
             )
+    tier_b_req = ROOT / "macubuntu/tools/requirements-tier-b.txt"
+    tier_b_lock = ROOT / "macubuntu/tools/requirements-tier-b.lock"
+    if tier_b_req.is_file() and tier_b_lock.is_file():
+        tier_b = parse_pins(tier_b_req.read_text(encoding="utf-8"))
+        tier_b_locked = parse_pins(tier_b_lock.read_text(encoding="utf-8"))
+        for pkg, pin in sorted(tier_b.items()):
+            if tier_b_locked.get(pkg) != pin:
+                errors.append(
+                    f"{pkg}: tools/requirements-tier-b.txt={pin} "
+                    f"!= requirements-tier-b.lock={tier_b_locked.get(pkg, 'missing')}"
+                )
     for pkg in sorted(set(dev) & set(runtime)):
         if dev[pkg] != runtime[pkg]:
             errors.append(

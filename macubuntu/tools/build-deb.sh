@@ -277,16 +277,34 @@ for doc in README.md ARCHITECTURE.md COMPATIBILITY.md LIMITATIONS.md CHANGELOG.m
 done
 cat > "$STAGE/usr/share/doc/macubuntu/copyright" <<'EOF'
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
-Upstream-Name: macubuntu
-Source: https://github.com/macubuntu/macubuntu
+Upstream-Name: rayanos
+Source: https://github.com/rajendrakarukola17-cpu/rayanos-phase1
 
 Files: *
-Copyright: 2024-2026 macubuntu Contributors
-License: MIT
+Copyright: 2024-2026 RayanOS / macubuntu Contributors
+License: Apache-2.0
+ On Debian and Ubuntu systems, the full text of the Apache License version 2.0
+ can be found in `/usr/share/common-licenses/Apache-2.0'.
 
 Files: system/ebpf/celina_sensor.bpf.c
-Copyright: 2024-2026 macubuntu Contributors
+Copyright: 2024-2026 RayanOS / macubuntu Contributors
 License: GPL-2.0 or MIT
+ Dual-licensed under GPL-2.0-only OR MIT (see SPDX-License-Identifier header).
+ On Debian and Ubuntu systems, the full text of the GNU General Public License
+ version 2 can be found in `/usr/share/common-licenses/GPL-2'.
+
+Files: features/celina/celina_pkg/ponytail_skill.py
+Copyright: DietrichGebert
+License: MIT
+ Upstream source: https://github.com/DietrichGebert/ponytail
+
+Files: system/gnome/extensions/celina-island@macubuntu.org/*
+Copyright: Unestablished (see docs/decisions/LICENSE_PROVENANCE.md); 2024-2026 RayanOS Contributors
+License: GPL-2.0+
+ Conservatively licensed under GPL-2.0-or-later (see the directory LICENSE file
+ and docs/decisions/LICENSE_PROVENANCE.md). On Debian and Ubuntu systems, the
+ full text of the GNU General Public License version 2 can be found in
+ `/usr/share/common-licenses/GPL-2'.
 EOF
 chmod 0644 "$STAGE/usr/share/doc/macubuntu/copyright"
 
@@ -306,7 +324,7 @@ Recommends: gnome-shell (>= 48), python3-gi, gir1.2-gtk-3.0, gir1.2-gtk-4.0, gir
 Suggests: clang, bpftool, libbpf-dev, v4l2loopback-dkms
 Conflicts: macubuntu-old
 Replaces: macubuntu-old
-Homepage: https://github.com/macubuntu/macubuntu
+Homepage: https://github.com/rajendrakarukola17-cpu/rayanos-phase1
 Description: AI-Native macOS-style Ubuntu Desktop & Celina OS Control Plane
  macubuntu transforms Ubuntu 24.04–26.04 (GNOME 48/49/50/51, Wayland) into a
  hardened AI-native desktop integrating the Celina assistant directly with
