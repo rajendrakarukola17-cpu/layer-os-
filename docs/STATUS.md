@@ -3,8 +3,10 @@
 **Single source of truth for release gates and the evidence behind them.**
 **Overall Release Verdict:** **`NOT RELEASE-VERIFIED` / `NO-GO`** for `0.1.0-rc1` and `1.0.0` GA.
 **Repository assessed:** `rajendrakarukola17-cpu/rayanos-phase1`
-**Baseline commit assessed:** `1654679550bbcd963a2cacb41e8fe151204667bd` (`1654679`, `origin/main`)
-**Assessment date:** 2026-12-13 (UTC)
+**Baseline commit assessed:** `0e14584` (`origin/main`), the forensic sections below were written against earlier baselines and are kept as history
+**Assessment date:** 2026-12-17 (UTC)
+
+> **Update 2026-12-17:** `main` CI is green again (`lint` repaired in PR #28) and branch protection is active. `RY-03` is **complete in MANIFEST: 32/32 entries pinned** with revisions (see §3). G4's software path was executed on Ubuntu 26.04 WSL2 with `--verify` HEALTHY (0 required failures), rollback, uninstall/purge and approval-broker socket activation 12/12 (`docs/evidence-wsl-g4-2026-12-17/`); the hardware/desktop-only G4 steps remain `NOT VERIFIED`. The verdict is unchanged.
 
 ---
 
@@ -225,35 +227,45 @@ Status vocabulary: **PASS** (evidence observed) · **FAIL** (observed failure) �
 | **G1 — static analysis, types, tests** | **PASS on merged `main` @ `4a675c5`** | `Celina CI` (lint + test) and `ops-layer` both `success`: ruff, format, bandit, mypy, shellcheck, unit hardening, Groups A+B, P0 regressions, lazy-import gate, runtime import sweep, full `pytest`. |
 | **G2 — adversarial security / red-team** | **PASS on merged `main`, offline scope** | The 48-test acceptance suite passed **remotely** for the first time (`Celina CI / test`, run 49194275567), and locally (§5). Scope caveat: this is the offline/adversarial suite, not a penetration test. |
 | **G3 — installer abuse / upgrade / rollback (offline dry-run)** | **PASS on merged `main` + local** | `ops-layer / install / rollback / health layer` `success` on `fd2ba71` (run 49194275546), and `./ops/bin/verify_layer.sh` passes locally. |
-| **G4 — live Ubuntu 26.04 VM / 8 GB hardware** | **NOT VERIFIED** | No live VM or hardware run exists, and none can be produced from a CI runner or from this non-Ubuntu sandbox. **CI is not evidence for G4**, and no amount of green above changes this. |
+| **G4 — live Ubuntu 26.04 VM / 8 GB hardware** | **NOT VERIFIED (software path PASSED on Ubuntu 26.04 WSL2)** | No live 8 GB desktop run exists, and none can be produced from a CI runner. 2026-12-17: install (19 stages) + `--verify` HEALTHY with 0 required failures, rollback, uninstall/purge and broker socket activation 12/12 were executed on Ubuntu 26.04.1 LTS (WSL2, systemd) — `docs/evidence-wsl-g4-2026-12-17/`. The hardware/desktop-only steps (live GNOME 46-49 card, live foreign-UID D-Bus rejection, voice, 8 GB pressure soak, exact 8 GB cap) remain **NOT VERIFIED**. **CI is not evidence for G4.** |
 
 **Verdict: `NOT RELEASE-VERIFIED` / `NO-GO`.** The reason has changed, and it matters. It is no
 longer "CI is red" — CI is green on `fd2ba71`, with run IDs. It is now:
 
-1. **`RY-03` is `NOT VERIFIED`** (§3) — 32/32 model pins `BLOCKED`, no hashes. G0 cannot
-   close while this is open, and CI green does not touch it.
-2. **`G4` is `NOT VERIFIED`** — no live Ubuntu 26.04 / 8 GB hardware run exists. CI is not
+1. **`RY-03` is pinned in `MANIFEST`** (§3) - 32/32 entries carry a revision,
+   SHA-256 and exact size. Licence obligations for the restricted entries are
+   recorded in `models/LICENSE_REVIEW.md` and the G0 release review should
+   read them before shipping.
+2. **`G4` is `NOT VERIFIED`** for the hardware/desktop-only steps - the software path now
+   passes on Ubuntu 26.04 WSL2, but no live 8 GB desktop run exists. CI is not
    evidence for it.
 
 The merge is done and `main` is green; those two were never in CI's scope.
 
 ---
 
-## 3. RY-03 — model pinning: `NOT VERIFIED`
+## 3. RY-03 — model pinning: complete in MANIFEST (2026-12-17)
 
-- `models/pins.proposed.json` contains **32 entries, all `status: BLOCKED`** with
-  `sha256: null`, `revision: null`.
-- `macubuntu/tools/check_pins_file.py` refuses the file (**REFUSED: 128 problem(s)**).
-- `python3 macubuntu/tools/pin_models.py --only bekko-embedding-a8m.onnx` was re-run on
-  2026-12-13 and reproduced the blocker:
-  `[BLOCKED] ... URLError: <urlopen error TLS/SSL connection has been closed (EOF)>`.
-- **This is a verification blocker, not a pass and not a failure of the models.** The
-  sandbox has no route to `huggingface.co`. No hash was produced, guessed, or fabricated,
-  and `--allow-unpinned` was not used.
-
-**To close:** run `python3 macubuntu/tools/pin_models.py` on a host with Hugging Face
-access, review per `models/RY03_PINNING_RUNBOOK.md`, land the pins in `MANIFEST`, then
-validate with `check_pins_file.py`.
+- `models/pins.proposed.json` was regenerated from the live Hugging Face API on 2026-12-17:
+  **32/32 entries `RESOLVED`**, each with a 40-hex revision, 64-hex SHA-256 and exact size.
+  `check_pins_file.py` accepts it: *"OK: 32 pins are well-formed, licensed and complete against
+  MANIFEST."*
+- **32/32 entries are pinned in `MANIFEST`** (`macubuntu/features/celina/celina_pkg/download_models.py`)
+  with a pinned HF revision, SHA-256 and exact size; downloads resolve from the immutable
+  revision (`resolve/{revision}/...`) instead of `main`.
+- **Five substitutions** (owner decision; local filename is an alias, the real source is on
+  the entry): `qwen3.5-32b-q4_k_m.gguf` -> `Qwen/Qwen3-32B-GGUF`; `qwen3.5-coder-7b-q4.gguf` ->
+  `Qwen/Qwen2.5-Coder-7B-Instruct-GGUF`; `knowledge-moe-32b-q4.gguf` -> `Qwen/Qwen3-30B-A3B-GGUF`;
+  `gliner2-edge-multi.int8.onnx` -> `lion-ai/gliner2-multi-v1-onnx` (single-file export; never
+  invoked by `gear0.py` today); `yolov11-nano.onnx` -> `illuni/YOLO11.onnx11.q8`
+  (`yolo11n_q8.onnx`, AGPL-3.0).
+- **Licence obligations** are recorded per entry in `models/LICENSE_REVIEW.md`: several are
+  restricted (Katanemo community, LFM Open, Qwen Research, Llama 3.2), one is non-commercial
+  (CC-BY-NC-4.0), and the YOLO export is AGPL-3.0. A hash pin is an integrity record, not a
+  licence grant; redistribution review still applies.
+- One verified end-to-end check: `SmolLM2-135M-Instruct-Q4_K_M.gguf` downloaded from its pinned
+  revision matched size and SHA-256 exactly.
+- No hash was guessed and `--allow-unpinned` was not used to pretend otherwise.
 
 ---
 

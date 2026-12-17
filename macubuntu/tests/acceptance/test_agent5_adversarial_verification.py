@@ -616,11 +616,14 @@ def test_pass5_105_download_all_verify_sha_fails_closed_on_unpinned_model(
     """#105 (VERIFIED FIXED): verify_sha=True refuses unpinned models without downloading."""
     from celina_pkg import download_models
 
-    unpinned_entry = next(
-        (name for name, spec in download_models.MANIFEST.items() if spec[3] is None),
-        None,
+    # Inject a synthetic unpinned entry: the shipped MANIFEST is fully pinned,
+    # but the fail-closed gate must keep working for any unpinned model.
+    unpinned_entry = "synthetic-unpinned-model.gguf"
+    monkeypatch.setitem(
+        download_models.MANIFEST,
+        unpinned_entry,
+        ("example/repo", unpinned_entry, None, None, 1024),
     )
-    assert unpinned_entry is not None, "Expected at least one unpinned manifest entry for test"
 
     called: list[str] = []
 
@@ -1326,10 +1329,17 @@ def _download_models_supports_pr123_resume() -> bool:
     return hasattr(download_models, "_RestartDownload")
 
 
-def test_r2_123_no_flag_main_fails_closed(tmp_path: Path):
+def test_r2_123_no_flag_main_fails_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """download_models.main() without --allow-unpinned must fail closed on unpinned models."""
     from celina_pkg import download_models
 
+    # The shipped MANIFEST is fully pinned; inject one unpinned entry so the
+    # fail-closed gate itself stays under test.
+    monkeypatch.setitem(
+        download_models.MANIFEST,
+        "synthetic-unpinned-model.gguf",
+        ("example/repo", "synthetic-unpinned-model.gguf", None, None, 1024),
+    )
     mdir = tmp_path / "models"
     rc = download_models.main(["--models-dir", str(mdir)])
     assert rc != 0, "download_models.main() must fail closed when models are unpinned"

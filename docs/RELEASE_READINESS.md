@@ -3,12 +3,13 @@
 - **Overall Verdict:** **`NOT RELEASE-VERIFIED` — `NO-GO`** for `0.1.0-rc1` and `1.0.0` GA.
 - **Repository:** `rajendrakarukola17-cpu/rayanos-phase1`
 - **Baseline assessed SHA:** `1654679550bbcd963a2cacb41e8fe151204667bd` (`1654679`) — the SHA the
-  gate table below was originally assessed on. It is **no longer** `origin/main`; `origin/main`
-  has since advanced through `4a675c5` and `d043036`. Gate conclusions were not re-verified on
-  those newer commits beyond the CI evidence recorded here.
+  gate table below was originally assessed on. `origin/main` has since advanced well past it
+  (`4a675c5`, `d043036`, ... `0e14584` as of 2026-12-17). Gate conclusions were not re-verified
+  on those newer commits beyond the CI evidence recorded here.
 - **Merged:** PR [#12](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/12) → merge commit `4a675c58e37ec3bdf712833c8332d6164e6b3d5d` (`4a675c5`) at 2026-12-14T03:52:59Z. **CI on that merge commit: 12 `success`, 0 `failure`, 1 `skipped`.**
-- **Latest merged:** PR [#13](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/13) → merge commit `d043036` at 2026-12-14T07:41:57Z. **CI on that merge commit: 12 `success`, 0 `failure`, 1 `skipped`** (`release`, path-filtered). Audit cleanup: one real defect fixed (`apt_install_first` returned 0 on total failure), 46 dead files removed; the other four reported bugs did not reproduce (see `docs/STATUS.md` §1a-0). The verdict below is **unchanged** — this cleanup touched neither `RY-03` nor `G4`.
-- **Review date:** 2026-12-13 (UTC)
+- **Latest merged:** PR [#13](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/13) → merge commit `d043036` at 2026-12-14T07:41:57Z. **CI on that merge commit: 12 `success`, 0 `failure`, 1 `skipped`** (`release`, path-filtered). Audit cleanup: one real defect fixed (`apt_install_first` returned 0 on total failure), 46 dead files removed; the other four reported bugs did not reproduce (see `docs/STATUS.md` §1a-0).
+- **Update 2026-12-17:** `main` CI green again after PR #28; branch protection active (7 required checks). `RY-03` complete in MANIFEST (32/32 pinned with revisions - §3) and G4's software path executed on Ubuntu 26.04 WSL2 (`docs/evidence-wsl-g4-2026-12-17/`). Verdict unchanged.
+- **Review date:** 2026-12-17 (UTC)
 - **Live gate table and evidence:** [`docs/STATUS.md`](STATUS.md)
 
 ---
@@ -30,11 +31,11 @@ presented as CI success.
 
 | Gate | Status | Exact evidence | What is missing |
 |---|---|---|---|
-| **G0 — supply chain, secrets, protected core, `RY-03`** | **FAIL** — **CI part now PASS on `fd2ba71`** | At `1654679`: three required workflows red: `Celina CI` [49143095210](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49143095210) `failure`, `macubuntu Security` [49143095284](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49143095284) `failure`, `ops-layer` [49143095174](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49143095174) `failure`. | **Now green on merged `main` `4a675c5`** (§4). **Still needs `RY-03`** (`NOT VERIFIED`, §3 — 32/32 pins `BLOCKED`). CI cannot close `RY-03`, so G0 stays open. |
+| **G0 — supply chain, secrets, protected core, `RY-03`** | **FAIL** — **CI part now PASS on `fd2ba71`** | At `1654679`: three required workflows red: `Celina CI` [49143095210](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49143095210) `failure`, `macubuntu Security` [49143095284](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49143095284) `failure`, `ops-layer` [49143095174](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/actions/runs/49143095174) `failure`. | **Now green on merged `main`** (§4). `RY-03` is pinned in MANIFEST (32/32, §3) with licence obligations in `models/LICENSE_REVIEW.md`; G0's release review must read them before shipping. |
 | **G1 — static analysis, types, flake-free tests** | **PASS on merged `main` `4a675c5`** | At `1654679`: `Celina CI / lint` red (3 × F401), `test` skipped, `ops-layer / Pytest` red. At `4a675c5` (merged): `Celina CI` (lint + test) and `ops-layer` both `success` (§4). | Nothing. Verified on a merged SHA. |
 | **G2 — adversarial security / red-team (offline)** | **PASS (remote + local)** | The 48-test acceptance suite ran **remotely and green** for the first time on `bdfd00d`, and again on `fd2ba71` (`Celina CI / test`, run 49194275567); it had been skipped at `1654679` behind the lint failure. | Nothing for the offline scope. This is not a penetration test. |
 | **G3 — installer abuse / upgrade / rollback (offline / dry-run)** | **PASS (offline)** | `ops-layer / install / rollback / health layer` **success** at `1654679`; `./ops/bin/verify_layer.sh` passes locally. | Nothing for the offline scope. Live install stays under G4. |
-| **G4 — live Ubuntu 26.04 VM / 8 GB hardware** | **NOT VERIFIED** | No live VM or hardware run exists. | All of `G4-1`–`G4-8` on a real host. **CI cannot supply this.** |
+| **G4 — live Ubuntu 26.04 VM / 8 GB hardware** | **NOT VERIFIED** | No live 8 GB desktop run exists. | The hardware/desktop-only steps of `G4-1`–`G4-8` on a real host. **Software path executed on Ubuntu 26.04 WSL2 on 2026-12-17** (install 19 stages + `--verify` HEALTHY, rollback, uninstall/purge, broker socket activation 12/12 - `docs/evidence-wsl-g4-2026-12-17/`), but **CI/WSL is not evidence for the hardware steps**: live GNOME 46-49 card, live foreign-UID rejection, voice E2E, 8 GB pressure soak, exact 8 GB cap. |
 
 ---
 
@@ -42,8 +43,8 @@ presented as CI success.
 
 | Track | Decision | What still blocks it (as of merged `4a675c5`) |
 |---|---|---|
-| **`0.x` Ops + Installer** (`--profile macos-only`, Celina actuation disabled) | **NO-GO** | ~~G0/G1 on a merged SHA~~ — **done**: `4a675c5` is merged and green. Remaining: `G4-1`, `G4-2`, `G4-7`, `G4-8` with archived logs (**NOT RUN**) — and G0 still carries `RY-03`. |
-| **`1.0.0` Celina Core** (live actuation / escalation) | **STRICT NO-GO** | Everything in track 1, plus `RY-03` pinned (**32/32 `BLOCKED`** — needs a networked host), and all eight G4 steps with RSS/swap evidence. G2's remote part is now met. |
+| **`0.x` Ops + Installer** (`--profile macos-only`, Celina actuation disabled) | **NO-GO** | ~~G0/G1 on a merged SHA~~ — **done**. Remaining: the hardware/desktop evidence for `G4-1`, `G4-2` (live GNOME login), plus the live-only G4 items; the software path of `G4-1`/`G4-7`/`G4-8` now passes on Ubuntu 26.04 WSL2 (2026-12-17). `RY-03` is pinned; its restricted licences need a release-review read. |
+| **`1.0.0` Celina Core** (live actuation / escalation) | **STRICT NO-GO** | Everything in track 1, plus all eight G4 steps with RSS/swap evidence. `RY-03` is pinned (32/32). G2's remote part is met. |
 | **Experimental** (autonomy / GUI / Tier-B Apple research / `CELINA_ESCALATION`) | **LAB-ONLY, opt-in, no SLA** | Keep `CELINA_ESCALATION=none`, `CELINA_EMBODIED` unset, `observe_only=True`. |
 
 **The honest headline:** the CI work is finished and merged; the release is not. Of the three
@@ -53,17 +54,17 @@ needs physical Ubuntu 26.04 hardware.
 
 ---
 
-## 3. `RY-03` — model pinning: `NOT VERIFIED` (verification blocker)
+## 3. `RY-03` — model pinning: complete in MANIFEST (2026-12-17)
 
-`models/pins.proposed.json` holds 32 entries, all `BLOCKED`, with null `sha256`/`revision`.
-`macubuntu/tools/check_pins_file.py` refuses it (128 problems). Re-running
-`macubuntu/tools/pin_models.py` on 2026-12-13 reproduced
-`URLError: <urlopen error TLS/SSL connection has been closed (EOF)>` — **this environment
-has no route to `huggingface.co`**.
+`models/pins.proposed.json` was regenerated from the live HF API on a networked host:
+32/32 entries `RESOLVED` with 40-hex revision, 64-hex SHA-256 and exact size.
+`macubuntu/tools/check_pins_file.py` accepts it (*"OK: 32 pins are well-formed, licensed and
+complete against MANIFEST."*), and all 32 are pinned in `MANIFEST` so downloads use the
+immutable revision URL. Five entries were substituted where the original upstream does not
+exist (Qwen3-32B, Qwen2.5-Coder-7B-Instruct, Qwen3-30B-A3B, lion-ai GLiNER2, illuni YOLO11n);
+licence obligations for the restricted entries are in `models/LICENSE_REVIEW.md`.
 
-This is a **blocker to verification**, not a failure of the models and not a pass. No hash
-was guessed or fabricated; `--allow-unpinned` was not used, and the tool was not re-run
-repeatedly against a blocked network.
+No hash was guessed or fabricated; `--allow-unpinned` was not used.
 
 ---
 

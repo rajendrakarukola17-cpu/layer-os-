@@ -19,6 +19,7 @@ Run: python3 apps/macubuntu-center/main.py
 
 from __future__ import annotations
 
+import os
 import secrets
 import subprocess
 import sys
@@ -45,6 +46,7 @@ from backend import (  # noqa: E402
     list_local_models,
     load_access_policy,
     read_system_snapshot,
+    read_task_graph,
     save_access_policy,
     store_api_key_async,
     unload_all_llama_models,
@@ -90,6 +92,135 @@ NAV_SECTIONS = [
         ],
     ),
 ]
+
+
+class TaskGraphView(Gtk.DrawingArea):
+    """Read-only DAG rendering of the autonomy task graph (tasks.db).
+
+    Nodes are laid out by dependency depth (roots on top); each node is
+    coloured by its real status. Purely a view: it never writes.
+    """
+
+    NODE_W = 170
+    NODE_H = 36
+    GAP_X = 18
+    GAP_Y = 56
+    PAD = 10
+
+    STATUS_COLORS = {
+        "done": (0.20, 0.78, 0.35),
+        "running": (0.24, 0.62, 0.96),
+        "failed": (0.90, 0.30, 0.30),
+        "blocked": (0.95, 0.65, 0.15),
+        "pending": (0.55, 0.55, 0.60),
+        "cancelled": (0.40, 0.40, 0.45),
+        "observed": (0.55, 0.75, 0.90),
+    }
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.tasks: list[dict] = []
+        self._pos: dict[str, tuple[int, int]] = {}
+        self.set_draw_func(self._draw)
+        self.set_content_height(140)
+        self.set_hexpand(True)
+
+    def set_tasks(self, tasks: list[dict]) -> None:
+        self.tasks = tasks
+        self._layout()
+        self.queue_draw()
+
+    def _layout(self) -> None:
+        ids = {t["id"] for t in self.tasks}
+        children: dict[str | None, list[dict]] = {}
+        for t in self.tasks:
+            parent = t.get("parent_id") if t.get("parent_id") in ids else None
+            children.setdefault(parent, []).append(t)
+        for siblings in children.values():
+            siblings.sort(
+                key=lambda t: (t.get("order_index") or 0, t.get("created_at") or "")
+            )
+        self._pos = {}
+        depth_count: dict[int, int] = {}
+        queue = [(root, 0) for root in children.get(None, [])]
+        while queue:
+            node, depth = queue.pop(0)
+            col = depth_count.get(depth, 0)
+            depth_count[depth] = col + 1
+            self._pos[node["id"]] = (col, depth)
+            for child in children.get(node["id"], []):
+                queue.append((child, depth + 1))
+        rows = (max(depth_count) + 1) if depth_count else 0
+        cols = max(depth_count.values()) if depth_count else 0
+        self.set_content_height(max(120, rows * self.GAP_Y + self.PAD * 2))
+        self.set_content_width(
+            max(300, cols * (self.NODE_W + self.GAP_X) + self.PAD * 2)
+        )
+
+    @staticmethod
+    def _rounded(cr, x: float, y: float, w: float, h: float, r: float) -> None:
+        import math as _math
+
+        cr.new_sub_path()
+        cr.arc(x + w - r, y + r, r, -_math.pi / 2, 0)
+        cr.arc(x + w - r, y + h - r, r, 0, _math.pi / 2)
+        cr.arc(x + r, y + h - r, r, _math.pi / 2, _math.pi)
+        cr.arc(x + r, y + r, r, _math.pi, 3 * _math.pi / 2)
+        cr.close_path()
+
+    def _draw(self, _area: Gtk.DrawingArea, cr, width: int, height: int) -> None:
+        if not self.tasks:
+            cr.set_source_rgb(0.6, 0.6, 0.65)
+            cr.select_font_face("Sans", 0, 0)
+            cr.set_font_size(13)
+            cr.move_to(self.PAD, 24)
+            cr.show_text(
+                "No task graph yet - tasks appear here after autonomy runs."
+            )
+            return
+        # edges
+        cr.set_line_width(1.4)
+        cr.set_source_rgba(0.55, 0.6, 0.7, 0.7)
+        for t in self.tasks:
+            pid = t.get("parent_id")
+            if pid in self._pos and t["id"] in self._pos:
+                pc, pr = self._pos[pid]
+                cc, crr = self._pos[t["id"]]
+                x1 = self.PAD + pc * (self.NODE_W + self.GAP_X) + self.NODE_W / 2
+                y1 = self.PAD + pr * self.GAP_Y + self.NODE_H
+                x2 = self.PAD + cc * (self.NODE_W + self.GAP_X) + self.NODE_W / 2
+                y2 = self.PAD + crr * self.GAP_Y
+                cr.move_to(x1, y1)
+                cr.curve_to(x1, (y1 + y2) / 2, x2, (y1 + y2) / 2, x2, y2)
+                cr.stroke()
+        # nodes
+        cr.select_font_face("Sans", 0, 0)
+        cr.set_font_size(11)
+        for t in self.tasks:
+            pos = self._pos.get(t["id"])
+            if pos is None:
+                continue
+            col, depth = pos
+            x = self.PAD + col * (self.NODE_W + self.GAP_X)
+            y = self.PAD + depth * self.GAP_Y
+            r, g, b = self.STATUS_COLORS.get(
+                t.get("status") or "", (0.5, 0.5, 0.5)
+            )
+            self._rounded(cr, x, y, self.NODE_W, self.NODE_H, 8)
+            cr.set_source_rgba(r, g, b, 0.22)
+            cr.fill_preserve()
+            cr.set_source_rgba(r, g, b, 0.9)
+            cr.set_line_width(1.2)
+            cr.stroke()
+            cr.set_source_rgb(0.92, 0.92, 0.95)
+            goal = (t.get("goal") or t["id"])[:24]
+            cr.move_to(x + 8, y + 15)
+            cr.show_text(goal)
+            cr.set_source_rgba(r, g, b, 1.0)
+            cr.set_font_size(9)
+            cr.move_to(x + 8, y + 28)
+            cr.show_text(str(t.get("status") or "?"))
+            cr.set_font_size(11)
 
 
 class MacubuntuCenterWindow(Adw.ApplicationWindow):
@@ -220,8 +351,6 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         self._agents_scrapling: bool = False
 
         # Security screen state
-        self._sec_mcp_pin_enabled: bool = True
-        self._sec_never_exposed_paths: bool = True
         self._sec_sha256_manifest: bool = True
         self._sec_tool_count: int = 106
 
@@ -609,6 +738,12 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
     # -- Page: Appearance & Input -- #
     def _page_appearance(self) -> Gtk.Widget:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        # These rows control real desktop state, so read it first.
+        _accent_now = self._gsettings_get("org.gnome.desktop.interface", "accent-color")
+        _font_now = self._gsettings_get("org.gnome.desktop.interface", "text-scaling-factor")
+        _dock_now = self._gsettings_get(
+            "org.gnome.shell.extensions.dash-to-dock", "dock-position"
+        ).lower()
 
         # Liquid Glass
         glass_grp = Adw.PreferencesGroup(
@@ -618,6 +753,14 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
                 "sidebar, and widgets (macOS Liquid Glass parity)."
             ),
         )
+        try:
+            _glass_enabled = subprocess.run(
+                ["gnome-extensions", "list", "--enabled"],
+                capture_output=True, text=True, timeout=5,
+            ).stdout
+        except (subprocess.TimeoutExpired, OSError):
+            _glass_enabled = ""
+        self._appear_glass_enabled = "blur-my-shell@aunetx" in _glass_enabled
         self._appear_glass_row = Adw.SwitchRow(
             title="Enable Liquid Glass",
             subtitle="Blur and vibrancy across shell and apps",
@@ -632,10 +775,11 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         # Accent color
         accent_grp = Adw.PreferencesGroup(title="Accent Color")
         accent_grp.set_description("Shell accent color for buttons, pills, and highlights.")
+        _accent_choices = ["blue", "purple", "pink", "orange", "green", "red"]
         accent_row = self._make_combo_row(
             "Accent",
-            ["blue", "purple", "pink", "orange", "green", "red"],
-            0,
+            _accent_choices,
+            _accent_choices.index(_accent_now) if _accent_now in _accent_choices else 0,
             self._on_appear_accent_changed,
         )
         accent_grp.add(accent_row)
@@ -645,7 +789,10 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         font_grp = Adw.PreferencesGroup(title="Text Scaling")
         font_grp.set_description("System-wide font scale factor (accessibility).")
         font_row = Adw.SpinRow.new_with_range(0.75, 1.5, 0.05)
-        font_row.set_value(self._appear_font_scale)
+        try:
+            font_row.set_value(float(_font_now))
+        except ValueError:
+            font_row.set_value(self._appear_font_scale)
         font_row.set_title("Font Scale")
         font_row.connect("notify::value", self._on_appear_font_changed)
         font_grp.add(font_row)
@@ -654,10 +801,11 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         # Dock position
         dock_grp = Adw.PreferencesGroup(title="Dock Position")
         dock_grp.set_description("Position of the celina dock on screen.")
+        _dock_choices = ["bottom", "left", "right"]
         dock_row = self._make_combo_row(
             "Position",
-            ["bottom", "left", "right"],
-            0,
+            _dock_choices,
+            _dock_choices.index(_dock_now) if _dock_now in _dock_choices else 0,
             self._on_appear_dock_changed,
         )
         dock_grp.add(dock_row)
@@ -1041,24 +1189,31 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
     def _page_agents(self) -> Gtk.Widget:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
 
-        # TaskGraph DAGs
+        # TaskGraph DAGs - a read-only view of the real autonomy task graph.
         tg_grp = Adw.PreferencesGroup(
             title="Live TaskGraph DAGs",
             description=(
-                "Directed acyclic graphs for multi-step agent workflows. "
-                "Visual execution with dependency tracking."
+                "Directed acyclic graphs for multi-step agent workflows, read "
+                "from ~/.local/share/celina/tasks.db (never written here)."
             ),
         )
-        self._agents_taskgraph_row = Adw.SwitchRow(
-            title="TaskGraph DAGs",
-            subtitle="Live multi-step agent workflow visualization",
-            active=self._agents_taskgraph,
-        )
-        self._agents_taskgraph_row.connect(
-            "notify::active", self._on_agents_taskgraph_toggled
-        )
-        tg_grp.add(self._agents_taskgraph_row)
+        self._taskgraph_status = Adw.ActionRow(title="Graph Status")
+        refresh_btn = Gtk.Button(label="Refresh", valign=Gtk.Align.CENTER)
+        refresh_btn.connect("clicked", self._on_agents_taskgraph_refresh)
+        self._taskgraph_status.add_suffix(refresh_btn)
+        tg_grp.add(self._taskgraph_status)
         box.append(tg_grp)
+
+        tg_frame = Gtk.Frame()
+        tg_frame.add_css_class("view")
+        self._taskgraph_view = TaskGraphView()
+        tg_scroll = Gtk.ScrolledWindow()
+        tg_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        tg_scroll.set_child(self._taskgraph_view)
+        tg_scroll.set_min_content_height(160)
+        tg_frame.set_child(tg_scroll)
+        box.append(tg_frame)
+        self._on_agents_taskgraph_refresh(None)
 
         # Saga rollback
         saga_grp = Adw.PreferencesGroup(
@@ -1076,6 +1231,7 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         self._agents_saga_row.connect(
             "notify::active", self._on_agents_saga_toggled
         )
+        self._mark_not_implemented(self._agents_saga_row)
         saga_grp.add(self._agents_saga_row)
         box.append(saga_grp)
 
@@ -1095,6 +1251,7 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         self._agents_crystallizer_row.connect(
             "notify::active", self._on_agents_crystallizer_toggled
         )
+        self._mark_not_implemented(self._agents_crystallizer_row)
         sc_grp.add(self._agents_crystallizer_row)
         box.append(sc_grp)
 
@@ -1106,6 +1263,16 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
                 "when content updates."
             ),
         )
+        # Reflect the real timer state (celina-web-watch@USER.timer).
+        try:
+            _watch_state = subprocess.run(
+                ["systemctl", "is-enabled",
+                 f"celina-web-watch@{os.getenv('USER', '')}.timer"],
+                capture_output=True, text=True, timeout=5,
+            ).stdout.strip()
+        except (subprocess.TimeoutExpired, OSError):
+            _watch_state = ""
+        self._agents_scrapling = _watch_state == "enabled"
         self._agents_scrapling_row = Adw.SwitchRow(
             title="Scrapling Watchers",
             subtitle="Watch pages for changes and trigger agents",
@@ -1171,15 +1338,30 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
                 "enforcement. Zero-cloud privacy — no plaintext secrets leave machine."
             ),
         )
-        self._sec_mcp_pin_row = Adw.SwitchRow(
-            title="SHA-256 Tool Pinning",
-            subtitle="Pin MCP tool manifests by SHA-256 digest",
-            active=self._sec_mcp_pin_enabled,
+        # Real state, not a fake switch: the pin baseline is a file shipped
+        # with the capability manifest, and the servers come from the user's
+        # MCP config. Nothing in this app can turn pinning on or off, so the
+        # rows report instead of pretending.
+        _mcp_servers, _mcp_enabled, _mcp_baseline = self._mcp_status()
+        mcp_row = Adw.ActionRow(
+            title="MCP Servers",
+            subtitle=f"{_mcp_servers} configured · {_mcp_enabled} enabled (mcp-servers.json)",
         )
-        self._sec_mcp_pin_row.connect(
-            "notify::active", self._on_sec_mcp_pin_toggled
+        mcp_grp.add(mcp_row)
+        pin_row = Adw.ActionRow(
+            title="SHA-256 Tool Pin Baseline",
+            subtitle=_mcp_baseline,
         )
-        mcp_grp.add(self._sec_mcp_pin_row)
+        pin_pill = Gtk.Label(
+            label="Pinned" if _mcp_baseline.startswith("present") else "Missing",
+            valign=Gtk.Align.CENTER,
+        )
+        pin_pill.add_css_class("pill")
+        pin_pill.add_css_class(
+            "pill-green" if _mcp_baseline.startswith("present") else "pill-red"
+        )
+        pin_row.add_suffix(pin_pill)
+        mcp_grp.add(pin_row)
         box.append(mcp_grp)
 
         # Never exposed paths
@@ -1190,15 +1372,21 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
                 "by Tier-2 OS/filesystem mutation tools."
             ),
         )
-        self._sec_nexp_row = Adw.SwitchRow(
-            title="Never-Exposed Paths",
-            subtitle="Enforce never_exposed_paths on all tool calls",
-            active=self._sec_never_exposed_paths,
+        _nexp = list(self.policy.get("never_exposed", []))
+        nexp_row = Adw.ActionRow(
+            title="Denied Paths",
+            subtitle=(
+                f"{len(_nexp)} path(s) enforced by the Landlock deny list"
+                if _nexp else "No never_exposed_paths configured"
+            ),
         )
-        self._sec_nexp_row.connect(
-            "notify::active", self._on_sec_nexp_toggled
-        )
-        nexp_grp.add(self._sec_nexp_row)
+        nexp_pill = Gtk.Label(label=str(len(_nexp)), valign=Gtk.Align.CENTER)
+        nexp_pill.add_css_class("pill")
+        nexp_pill.add_css_class("pill-green" if _nexp else "pill-amber")
+        nexp_row.add_suffix(nexp_pill)
+        nexp_grp.add(nexp_row)
+        for _p in _nexp[:6]:
+            nexp_grp.add(Adw.ActionRow(title=str(_p), subtitle="denied"))
         box.append(nexp_grp)
 
         # SHA-256 manifest
@@ -2642,8 +2830,105 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         if row:
             row.get_parent().select_row(row)
 
-    def _toast(self, msg: str) -> None:
-        self.toast_overlay.add_toast(Adw.Toast.new(msg))
+    def _toast(self, msg: str, level: str = "info") -> None:
+        toast = Adw.Toast.new(msg)
+        if level == "error":
+            toast.set_priority(Adw.ToastPriority.HIGH)
+        self.toast_overlay.add_toast(toast)
+
+    def _gsettings_get(self, schema: str, key: str) -> str:
+        """Read a gsettings value ('' when unavailable)."""
+        try:
+            r = subprocess.run(
+                ["gsettings", "get", schema, key],
+                capture_output=True, text=True, timeout=5,
+            )
+            if r.returncode == 0:
+                return r.stdout.strip().strip("'")
+        except (subprocess.TimeoutExpired, OSError):
+            pass
+        return ""
+
+    def _mcp_status(self) -> tuple[int, int, str]:
+        """(servers, enabled, pin baseline) from the real config files."""
+        import json as _json
+
+        servers = enabled = 0
+        baseline = "absent (system/capabilities/mcp_tools.lock.json not found)"
+        try:
+            data = _json.loads(
+                (Path.home() / ".config" / "celina" / "mcp-servers.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            srv = data.get("mcpServers", {})
+            servers = len(srv)
+            enabled = sum(1 for v in srv.values() if isinstance(v, dict) and v.get("enabled"))
+        except (OSError, ValueError):
+            pass
+        lock_candidates = [
+            Path(STAGES_DIR).parent / "system" / "capabilities" / "mcp_tools.lock.json",
+            Path.home() / ".config" / "celina" / "mcp_tools.lock.json",
+        ]
+        for lock in lock_candidates:
+            if lock.is_file():
+                try:
+                    payload = _json.loads(lock.read_text(encoding="utf-8"))
+                    n = len(payload) if isinstance(payload, (dict, list)) else 0
+                    baseline = f"present · {n} pinned entr(ies) · {lock.name}"
+                except ValueError:
+                    baseline = "present but unreadable"
+                break
+        return servers, enabled, baseline
+
+    def _mark_not_implemented(self, row: Adw.ActionRow | Adw.SwitchRow) -> None:
+        """A control with no backend must not pretend to work."""
+        row.set_sensitive(False)
+        sub = row.get_subtitle()
+        row.set_subtitle(f"{sub} · not implemented yet" if sub else "Not implemented yet")
+
+    def _celina_env_write(self, key: str, value: str) -> bool:
+        """Persist a Celina setting in ~/.config/celina/env (0600).
+
+        The runtime reads these keys when its config loads, so the change
+        applies the next time Celina starts.
+        """
+        env_path = Path.home() / ".config" / "celina" / "env"
+        try:
+            lines = (
+                env_path.read_text(encoding="utf-8").splitlines()
+                if env_path.exists() else []
+            )
+            out: list[str] = []
+            replaced = False
+            for line in lines:
+                if line.split("=", 1)[0].strip() == key:
+                    if not replaced:
+                        out.append(f"{key}={value}")
+                        replaced = True
+                else:
+                    out.append(line)
+            if not replaced:
+                out.append(f"{key}={value}")
+            env_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            tmp = env_path.with_name(env_path.name + ".tmp")
+            tmp.write_text("\n".join(out) + "\n", encoding="utf-8")
+            tmp.chmod(0o600)
+            tmp.replace(env_path)
+            return True
+        except OSError:
+            return False
+
+    def _gsettings_set(self, schema: str, key: str, value: str) -> bool:
+        """Write a gsettings value; True on success."""
+        try:
+            r = subprocess.run(
+                ["gsettings", "set", schema, key, value],
+                capture_output=True, text=True, timeout=5,
+            )
+            return r.returncode == 0
+        except (subprocess.TimeoutExpired, OSError):
+            return False
 
     def _refresh_telemetry(self) -> bool:
         if not self.get_visible():
@@ -2876,25 +3161,54 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
     # -- Appearance Screen Handlers -- #
     def _on_appear_glass_toggled(self, sw: Adw.SwitchRow, _pspec) -> None:
         self._appear_glass_enabled = sw.get_active()
-        self._toast(
-            f"Liquid Glass {'enabled' if self._appear_glass_enabled else 'disabled'}"
-        )
+        verb = "enable" if self._appear_glass_enabled else "disable"
+        try:
+            r = subprocess.run(
+                ["gnome-extensions", verb, "blur-my-shell@aunetx"],
+                capture_output=True, text=True, timeout=10,
+            )
+            ok = r.returncode == 0
+        except (subprocess.TimeoutExpired, OSError):
+            ok = False
+        if ok:
+            self._toast(
+                f"Liquid Glass {'enabled' if self._appear_glass_enabled else 'disabled'}"
+            )
+        else:
+            self._toast("Failed to change the blur extension state.", level="error")
 
     def _on_appear_accent_changed(self, row: Adw.ComboRow, _pspec) -> None:
         sel = row.get_selected()
         colors = ["blue", "purple", "pink", "orange", "green", "red"]
         self._appear_accent_color = colors[sel] if sel < len(colors) else "blue"
-        self._toast(f"Accent color: {self._appear_accent_color}")
+        if self._gsettings_set(
+            "org.gnome.desktop.interface", "accent-color", self._appear_accent_color
+        ):
+            self._toast(f"Accent color: {self._appear_accent_color}")
+        else:
+            self._toast("Failed to set the accent color.", level="error")
 
     def _on_appear_font_changed(self, spin: Adw.SpinRow, _pspec) -> None:
         self._appear_font_scale = spin.get_value()
-        self._toast(f"Font scale: {self._appear_font_scale:.2f}x")
+        if self._gsettings_set(
+            "org.gnome.desktop.interface", "text-scaling-factor",
+            f"{self._appear_font_scale:.2f}",
+        ):
+            self._toast(f"Font scale: {self._appear_font_scale:.2f}x")
+        else:
+            self._toast("Failed to set the font scale.", level="error")
 
     def _on_appear_dock_changed(self, row: Adw.ComboRow, _pspec) -> None:
         sel = row.get_selected()
         positions = ["bottom", "left", "right"]
         self._appear_dock_position = positions[sel] if sel < len(positions) else "bottom"
-        self._toast(f"Dock position: {self._appear_dock_position}")
+        if self._gsettings_set(
+            "org.gnome.shell.extensions.dash-to-dock", "dock-position",
+            self._appear_dock_position.upper(),
+        ):
+            self._toast(f"Dock position: {self._appear_dock_position}")
+        else:
+            self._toast("Failed to move the dock.", level="error")
 
     # -- Continuity Screen Handlers -- #
     def _on_cont_local_send_toggled(self, sw: Adw.SwitchRow, _pspec) -> None:
@@ -2905,9 +3219,22 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
 
     def _on_cont_airplay_toggled(self, sw: Adw.SwitchRow, _pspec) -> None:
         self._cont_airplay = sw.get_active()
-        self._toast(
-            f"AirPlay/UxPlay receiver {'enabled' if self._cont_airplay else 'disabled'}"
-        )
+        action = "enable" if self._cont_airplay else "disable"
+        try:
+            r = subprocess.run(
+                ["systemctl", "--user", action, "--now", "shairport-sync-user.service"],
+                capture_output=True, text=True, timeout=30,
+            )
+            ok = r.returncode == 0
+        except (subprocess.TimeoutExpired, OSError):
+            ok = False
+        if ok:
+            self._toast(
+                f"AirPlay receiver {'enabled' if self._cont_airplay else 'disabled'}"
+            )
+        else:
+            sw.set_active(not self._cont_airplay)  # reflect reality
+            self._toast("Failed to change the AirPlay receiver.", level="error")
 
     def _on_cont_deskflow_toggled(self, sw: Adw.SwitchRow, _pspec) -> None:
         self._cont_deskflow = sw.get_active()
@@ -2976,34 +3303,77 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
     # -- Voice Screen Handlers -- #
     def _on_voice_wake_toggled(self, sw: Adw.SwitchRow, _pspec) -> None:
         self._voice_wake_word = sw.get_active()
-        self._toast(
-            f"Wake word {'enabled' if self._voice_wake_word else 'disabled'}"
-        )
+        if self._celina_env_write(
+            "CELINA_WAKE_WORD", "1" if self._voice_wake_word else "0"
+        ):
+            self._toast(
+                f"Wake word {'enabled' if self._voice_wake_word else 'disabled'}"
+                " (applies when Celina restarts)"
+            )
+        else:
+            self._toast("Failed to save the wake-word setting.", level="error")
 
     def _on_voice_always_toggled(self, sw: Adw.SwitchRow, _pspec) -> None:
         self._voice_always_on = sw.get_active()
-        self._toast(
-            f"Always-on microphone {'enabled' if self._voice_always_on else 'disabled'}"
-        )
+        action = "enable" if self._voice_always_on else "disable"
+        try:
+            r = subprocess.run(
+                ["systemctl", "--user", action, "--now", "celina-voice.service"],
+                capture_output=True, text=True, timeout=30,
+            )
+            ok = r.returncode == 0
+        except (subprocess.TimeoutExpired, OSError):
+            ok = False
+        if ok:
+            self._toast(
+                f"Always-on microphone {'enabled' if self._voice_always_on else 'disabled'}"
+            )
+        else:
+            sw.set_active(not self._voice_always_on)  # reflect reality
+            self._toast(
+                "Failed to change celina-voice.service (is it installed?).",
+                level="error",
+            )
 
     def _on_voice_tts_changed(self, row: Adw.ComboRow, _pspec) -> None:
         sel = row.get_selected()
         engines = ["kokoro", "lfm3", "piper"]
         self._voice_tts_engine = engines[sel] if sel < len(engines) else "kokoro"
-        self._toast(f"TTS engine: {self._voice_tts_engine}")
+        if self._celina_env_write("CELINA_TTS_ENGINE", self._voice_tts_engine):
+            self._toast(f"TTS engine: {self._voice_tts_engine} (applies when Celina restarts)")
+        else:
+            self._toast("Failed to save the TTS engine.", level="error")
 
     def _on_voice_whisper_changed(self, row: Adw.ComboRow, _pspec) -> None:
         sel = row.get_selected()
         models = ["tiny", "base", "small", "medium"]
         self._voice_whisper_model = models[sel] if sel < len(models) else "base"
-        self._toast(f"Whisper model: {self._voice_whisper_model}")
+        if self._celina_env_write("CELINA_WHISPER_MODEL", self._voice_whisper_model):
+            self._toast(f"Whisper model: {self._voice_whisper_model} (applies when Celina restarts)")
+        else:
+            self._toast("Failed to save the Whisper model.", level="error")
 
     # -- Agents Screen Handlers -- #
-    def _on_agents_taskgraph_toggled(self, sw: Adw.SwitchRow, _pspec) -> None:
-        self._agents_taskgraph = sw.get_active()
-        self._toast(
-            f"TaskGraph DAGs {'enabled' if self._agents_taskgraph else 'disabled'}"
-        )
+    def _on_agents_taskgraph_refresh(self, _btn) -> None:
+        """Reload the real autonomy task graph into the DAG view."""
+        data = read_task_graph()
+        tasks = data.get("tasks", [])
+        self._taskgraph_view.set_tasks(tasks)
+        if not data.get("exists"):
+            self._taskgraph_status.set_subtitle(
+                "tasks.db not found - no autonomy runs yet"
+            )
+        elif data.get("error"):
+            self._taskgraph_status.set_subtitle(
+                f"tasks.db unreadable: {data['error']}"
+            )
+        else:
+            running = sum(1 for t in tasks if t.get("status") == "running")
+            done = sum(1 for t in tasks if t.get("status") == "done")
+            failed = sum(1 for t in tasks if t.get("status") == "failed")
+            self._taskgraph_status.set_subtitle(
+                f"{len(tasks)} task(s) · {running} running · {done} done · {failed} failed"
+            )
 
     def _on_agents_saga_toggled(self, sw: Adw.SwitchRow, _pspec) -> None:
         self._agents_saga_rollback = sw.get_active()
@@ -3019,23 +3389,27 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
 
     def _on_agents_scrapling_toggled(self, sw: Adw.SwitchRow, _pspec) -> None:
         self._agents_scrapling = sw.get_active()
-        self._toast(
-            f"Scrapling Watchers {'enabled' if self._agents_scrapling else 'disabled'}"
-        )
+        # The watcher is a system-level templated timer (celina-web-watch@USER),
+        # so toggling it needs polkit authorization.
+        timer = f"celina-web-watch@{os.getenv('USER', '')}.timer"
+        action = "enable" if self._agents_scrapling else "disable"
+        try:
+            r = subprocess.run(
+                ["pkexec", "systemctl", action, "--now", timer],
+                capture_output=True, text=True, timeout=120,
+            )
+            ok = r.returncode == 0
+        except (subprocess.TimeoutExpired, OSError):
+            ok = False
+        if ok:
+            self._toast(
+                f"Scrapling Watchers {'enabled' if self._agents_scrapling else 'disabled'}"
+            )
+        else:
+            sw.set_active(not self._agents_scrapling)  # reflect reality
+            self._toast("Failed to change the web watcher timer.", level="error")
 
     # -- Security Screen Handlers -- #
-    def _on_sec_mcp_pin_toggled(self, sw: Adw.SwitchRow, _pspec) -> None:
-        self._sec_mcp_pin_enabled = sw.get_active()
-        self._toast(
-            f"MCP SHA-256 pinning {'enabled' if self._sec_mcp_pin_enabled else 'disabled'}"
-        )
-
-    def _on_sec_nexp_toggled(self, sw: Adw.SwitchRow, _pspec) -> None:
-        self._sec_never_exposed_paths = sw.get_active()
-        self._toast(
-            f"Never-exposed paths {'enabled' if self._sec_never_exposed_paths else 'disabled'}"
-        )
-
     # -- Install Wizard Handlers -- #
     def _on_install_tier_changed(self, dropdown: Gtk.DropDown, _pspec) -> None:
         idx = dropdown.get_selected()

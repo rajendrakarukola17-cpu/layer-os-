@@ -212,7 +212,7 @@ if [[ -z "$UNIT_SRC_DIR" ]]; then
     done
 fi
 if [ "$DRY_RUN" != true ]; then
-    for unit in celina celina-eventd celina-daemon; do
+    for unit in celina celina-eventd celina-daemon celina-voice; do
         src="${UNIT_SRC_DIR}/${unit}.service"
         if [[ ! -f "$src" || ! -r "$src" ]]; then
             fail "Missing systemd unit: ${unit}.service (or not readable; looked in ${UNIT_SRC_DIR})"
@@ -260,7 +260,7 @@ if [ "$DRY_RUN" != true ]; then
     trap on_install_exit EXIT
     # Render all sources before changing the app or venv; never redirect into
     # installed unit files. This is preflight, not a global transaction.
-    for unit in celina celina-eventd celina-daemon; do
+    for unit in celina celina-eventd celina-daemon celina-voice; do
         src="${UNIT_SRC_DIR}/${unit}.service"
         sed -e 's|%h/.local/share/celina/venv/bin/python3 -m celina_pkg.dbus_service|%h/.local/bin/celina-dbus|g' \
             -e 's|%h/.local/share/celina/venv/bin/python3 -m celina_pkg.os_events|%h/.local/bin/celina-eventd|g' \
@@ -572,7 +572,7 @@ SYSTEMD_DIR="${HOME}/.config/systemd/user"
 run mkdir -p "${SYSTEMD_DIR}" || { fail "Failed to create user systemd directory; earlier installation changes may be partial"; exit 1; }
 
 log "Installing systemd user units (hardened: NoNewPrivileges, UMask=0077, seccomp)..."
-for unit in celina celina-eventd celina-daemon; do
+for unit in celina celina-eventd celina-daemon celina-voice; do
     src="${UNIT_SRC_DIR}/${unit}.service"
     if [ "$DRY_RUN" = true ]; then
         if [[ -f "$src" ]]; then
@@ -740,7 +740,7 @@ fi
 log "Celina installation complete."
 log "Ven: ${CELINA_VENV}"
 log "App: ${CELINA_APP}"
-log "Services: ${SYSTEMD_DIR}/celina.service, ${SYSTEMD_DIR}/celina-eventd.service, ${SYSTEMD_DIR}/celina-daemon.service"
+log "Services: ${SYSTEMD_DIR}/celina.service, ${SYSTEMD_DIR}/celina-eventd.service, ${SYSTEMD_DIR}/celina-daemon.service, ${SYSTEMD_DIR}/celina-voice.service"
 log "Helper scripts: ${CELINA_BIN}/celina-{island,dbus,eventd,npu-runner,kg-promoter,self-improve,web-watch,memory,autonomy,writing-tools,live-text,voice,spotlight,train,turbo,login-save,ocr}, ${CELINA_BIN}/celly"
 log "Config: ${CELINA_CONFIG_DIR}/ (0700), configs 0600"
 log ""

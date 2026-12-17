@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import subprocess
 import tarfile
 from dataclasses import dataclass
@@ -434,6 +435,36 @@ def inspect_update_bundle(bundle_path: Path) -> dict[str, Any]:
 
 
 ACCESS_POLICY_FILE = Path.home() / ".config" / "celina" / "access_policy.json"
+
+
+def read_task_graph(db_path: Path | None = None) -> dict[str, Any]:
+    """Read the autonomy task DAG without creating or mutating anything.
+
+    Returns {"exists": bool, "tasks": [...], optional "error": str}.
+    The database is opened in read-only URI mode, so a missing or locked
+    tasks.db is reported instead of being initialized as a side effect.
+    """
+    path = (
+        db_path
+        if db_path is not None
+        else Path.home() / ".local" / "share" / "celina" / "tasks.db"
+    )
+    if not path.is_file():
+        return {"exists": False, "tasks": []}
+    try:
+        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5.0)
+        conn.row_factory = sqlite3.Row
+        try:
+            rows = conn.execute(
+                "SELECT id, parent_id, goal, status, node_type, control_kind, "
+                "priority, order_index, created_at, updated_at, attempts, "
+                "last_error FROM tasks ORDER BY created_at ASC"
+            ).fetchall()
+        finally:
+            conn.close()
+    except sqlite3.Error as exc:
+        return {"exists": True, "error": str(exc), "tasks": []}
+    return {"exists": True, "tasks": [dict(r) for r in rows]}
 
 
 def load_access_policy() -> dict[str, Any]:
