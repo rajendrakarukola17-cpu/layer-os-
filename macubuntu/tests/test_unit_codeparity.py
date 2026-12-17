@@ -135,8 +135,10 @@ def test_flags_passed_to_celina_modules_are_accepted(unit: Path):
 
 def test_voice_unit_targets_a_real_daemon_entry_point():
     text = (UNIT_DIR / "celina-voice.service").read_text(encoding="utf-8")
-    assert "--worker" in text, "celina-voice must run the persistent STT worker"
-    assert "ExecStart=%h/.local/bin/celina-voice --worker" in text
+    # --serve, not --worker: the stdin worker exits immediately under systemd
+    # (stdin is /dev/null), so the service could never stay up.
+    assert "--serve" in text, "celina-voice must run the socket-serving STT worker"
+    assert "ExecStart=%h/.local/bin/celina-voice --serve" in text
     assert "make_wrapper celina-voice celina_pkg.voice" in INSTALLER.read_text()
     assert "--voice-daemon" not in text, "island_ui never implemented --voice-daemon"
 

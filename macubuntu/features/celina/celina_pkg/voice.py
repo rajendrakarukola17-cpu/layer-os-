@@ -1732,15 +1732,84 @@ def _run_persistent_worker() -> None:
         )
 
 
+def _serve_voice_socket() -> None:
+    """Serve the warm-standby STT worker over a Unix socket.
+
+    The stdin worker cannot run under systemd: stdin is /dev/null there, so
+    the loop hits EOF and the service exits right after loading the model.
+    This mode owns $XDG_RUNTIME_DIR/celina/voice.sock (0600), loads the
+    model once, and answers JSON-lines requests per connection - the socket
+    the Center's Voice Socket Status row reports.
+    """
+    import socket
+
+    runtime = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "celina"
+    runtime.mkdir(parents=True, exist_ok=True)
+    sock_path = runtime / "voice.sock"
+    if sock_path.exists() or sock_path.is_symlink():
+        sock_path.unlink()
+
+    model = None
+    load_err: str | None = None
+    try:
+        from faster_whisper import WhisperModel
+
+        model = WhisperModel(config.WHISPER_MODEL, device="cpu", compute_type="int8")
+    except Exception as exc:  # noqa: BLE001 - worker must report, not die
+        load_err = f"faster-whisper load error: {exc}"
+
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    server.bind(str(sock_path))
+    os.chmod(sock_path, 0o600)
+    server.listen(4)
+
+    def answer(line: str) -> str:
+        try:
+            req = json.loads(line)
+        except json.JSONDecodeError:
+            return json.dumps({"text": "", "language": "en", "error": "Invalid JSON request"})
+        if load_err is not None:
+            return json.dumps({"text": "", "language": "en", "error": load_err})
+        text, detected, err = _transcribe_wav_inline(
+            str(req.get("wav", "")), lang_hint=req.get("lang"), model=model
+        )
+        return json.dumps({"text": text, "language": detected, "error": err},
+                          ensure_ascii=False)
+
+    try:
+        while True:
+            conn, _addr = server.accept()
+            with conn:
+                fh = conn.makefile("rw", encoding="utf-8", newline="\n")
+                try:
+                    for raw in fh:
+                        line = raw.strip()
+                        if not line:
+                            continue
+                        fh.write(answer(line) + "\n")
+                        fh.flush()
+                finally:
+                    fh.close()
+    finally:
+        server.close()
+        if sock_path.exists():
+            sock_path.unlink()
+
+
 def _cli() -> None:
     parser = argparse.ArgumentParser(description="Celina Voice Subprocess Worker")
     parser.add_argument("--transcribe", help="WAV file path to transcribe and exit")
     parser.add_argument(
         "--worker", action="store_true", help="Run persistent warm-standby JSON-lines STT worker"
     )
+    parser.add_argument(
+        "--serve", action="store_true", help="Serve the STT worker on $XDG_RUNTIME_DIR/celina/voice.sock"
+    )
     parser.add_argument("--lang", default="auto", help="Optional Whisper language code (en/te/hi)")
     args = parser.parse_args()
-    if args.worker:
+    if args.serve:
+        _serve_voice_socket()
+    elif args.worker:
         _run_persistent_worker()
     elif args.transcribe:
         text, detected, err = _transcribe_wav_inline(args.transcribe, lang_hint=args.lang)

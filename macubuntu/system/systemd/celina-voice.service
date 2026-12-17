@@ -19,7 +19,7 @@ ExecStartPre=-/bin/sh -c '[ "${CELINA_ENABLE_SCX_LAVD:-0}" = "1" ] && command -v
 # Persistent warm-standby STT worker (voice.py:_cli --worker), NOT the island UI:
 # celina-island only understands --toggle/--voice/--quit/--auth-anim, and
 # --voice is a one-shot IPC nudge, not a service entry point.
-ExecStart=%h/.local/bin/celina-voice --worker
+ExecStart=%h/.local/bin/celina-voice --serve
 # Only revert scx_lavd -> EEVDF if we opted into scx_lavd on start.
 # Never kill system-wide scx_bpfland on normal stop/restart!
 ExecStopPost=-/bin/sh -c '[ "${CELINA_ENABLE_SCX_LAVD:-0}" = "1" ] && command -v scxctl >/dev/null 2>&1 && scxctl stop || true'

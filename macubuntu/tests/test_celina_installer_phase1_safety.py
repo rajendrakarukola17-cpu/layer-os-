@@ -217,10 +217,10 @@ def test_explicit_unit_source_override_is_respected(simulated_install, tmp_path)
         timeout=30,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    # The 3 long-standing units must be rendered from the override source.
-    # celina-voice.service is validated by the installer preflight but its
-    # publication is not asserted here (not established as unconditional).
-    for name in ("celina", "celina-eventd", "celina-daemon"):
+    # Every unit staged in the override source is rendered from it. The
+    # fixture stages celina-voice.service too, so its publication is asserted
+    # like the long-standing three.
+    for name in ("celina", "celina-eventd", "celina-daemon", "celina-voice"):
         assert "%h/custom" in (home / f".config/systemd/user/{name}.service").read_text()
 
 

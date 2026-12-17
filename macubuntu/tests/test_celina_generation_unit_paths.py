@@ -19,7 +19,7 @@ UNITS = ROOT / "system/systemd"
         ("celina.service", "%h/.local/bin/celina-dbus --daemon"),
         ("celina-daemon.service", "%h/.local/bin/celina-dbus --daemon"),
         ("celina-eventd.service", "%h/.local/bin/celina-eventd --daemon"),
-        ("celina-voice.service", "%h/.local/bin/celina-voice --worker"),
+        ("celina-voice.service", "%h/.local/bin/celina-voice --serve"),
         ("celina-memory.service", "%h/.local/bin/celina-kg-promoter --daemon"),
         ("celina-self-improve.service", "%h/.local/bin/celina-self-improve"),
         ("celina-web-watch@.service", "/home/%i/.local/bin/celina-web-watch --run-once"),
@@ -104,6 +104,7 @@ def test_real_installer_publishes_current_core_unit_templates(simulated_install)
         "celina": "%h/.local/bin/celina-dbus --daemon",
         "celina-daemon": "%h/.local/bin/celina-dbus --daemon",
         "celina-eventd": "%h/.local/bin/celina-eventd --daemon",
+        "celina-voice": "%h/.local/bin/celina-voice --serve",
     }
     for name in expected:
         shutil.copy2(UNITS / f"{name}.service", units / f"{name}.service")
