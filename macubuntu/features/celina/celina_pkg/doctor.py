@@ -254,19 +254,37 @@ def print_runtime_view(view: dict[str, Any]) -> None:
     print("============================================================")
     print("  🩺 Celina Runtime View (sources: /proc, cgroup, request telemetry, state.json)")
     print("============================================================")
-    print(f"  Gear / model:      {last.get('gear', 'unavailable')} / {last.get('model', 'unavailable')}")
+    print(
+        f"  Gear / model:      {last.get('gear', 'unavailable')} / {last.get('model', 'unavailable')}"
+    )
     print("  Model loading:     unavailable (no source)")
-    print(f"  RAM:               {view.get('ram_total_mb', '?')} MiB total, {view.get('ram_available_mb', '?')} MiB available")
-    print(f"  Cgroup headroom:   {view.get('cgroup_headroom_mb')} MiB (effective estimate {view.get('effective_available_mb')} MiB)")
-    print(f"  VRAM:              {view.get('vram_mb') if view.get('vram_mb') is not None else 'unavailable'}")
+    print(
+        f"  RAM:               {view.get('ram_total_mb', '?')} MiB total, {view.get('ram_available_mb', '?')} MiB available"
+    )
+    print(
+        f"  Cgroup headroom:   {view.get('cgroup_headroom_mb')} MiB (effective estimate {view.get('effective_available_mb')} MiB)"
+    )
+    print(
+        f"  VRAM:              {view.get('vram_mb') if view.get('vram_mb') is not None else 'unavailable'}"
+    )
     print(f"  CPU:               {view.get('cpu_count')} cores, loadavg {view.get('loadavg')}")
-    print(f"  Last request:      latency {latency if latency is not None else 'unavailable'} ms, "
-          f"tokens in/out {last.get('tokens_in', '?')}/{tokens_out if tokens_out is not None else '?'}, status {last.get('status', 'unavailable')}")
-    print(f"  Tokens/sec:        {tps if tps is not None else 'unavailable'}   TTFT: unavailable (not recorded)")
-    print(f"  Recent failures:   {view.get('failed_recent')} of {view.get('recent_requests')} requests")
-    print(f"  Avg latency (ok):  {view.get('avg_latency_ms') if view.get('avg_latency_ms') is not None else 'unavailable'} ms")
+    print(
+        f"  Last request:      latency {latency if latency is not None else 'unavailable'} ms, "
+        f"tokens in/out {last.get('tokens_in', '?')}/{tokens_out if tokens_out is not None else '?'}, status {last.get('status', 'unavailable')}"
+    )
+    print(
+        f"  Tokens/sec:        {tps if tps is not None else 'unavailable'}   TTFT: unavailable (not recorded)"
+    )
+    print(
+        f"  Recent failures:   {view.get('failed_recent')} of {view.get('recent_requests')} requests"
+    )
+    print(
+        f"  Avg latency (ok):  {view.get('avg_latency_ms') if view.get('avg_latency_ms') is not None else 'unavailable'} ms"
+    )
     print(f"  Providers:         {', '.join(view.get('providers') or []) or 'none configured'}")
-    print(f"  Pending approvals: {view.get('pending_approvals') if view.get('pending_approvals') is not None else 'unavailable'}")
+    print(
+        f"  Pending approvals: {view.get('pending_approvals') if view.get('pending_approvals') is not None else 'unavailable'}"
+    )
     print("  Agent queue / retrieval latency: unavailable (no source)")
     print("============================================================")
 

@@ -36,7 +36,7 @@ jobs:
             exit 1
           fi
       - name: Install lint tools
-        run: pip install ruff==0.17.6 bandit==1.8.0
+        run: pip install ruff==0.17.6 bandit==1.9.4
       - name: Ruff config must parse before it is trusted
         # ruff==0.8.4 could not parse pyproject.toml (`UP045` is unknown to it;
         # 0b985510 fixed the pin), so this step failed with a TOML error while
@@ -105,7 +105,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install pip-audit
-        run: pip install pip-audit==2.7.3
+        run: pip install pip-audit==2.10.1
       - name: Run pip-audit
         # Gate on real vulnerabilities; do not mask with `|| true`.
         #

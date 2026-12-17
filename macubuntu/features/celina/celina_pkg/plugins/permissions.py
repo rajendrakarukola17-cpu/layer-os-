@@ -44,9 +44,7 @@ class PermissionGate:
             clean[str(key)] = str(value)
         return clean
 
-    def request_privileged(
-        self, action: str, approval_cb: Callable[[str], bool] | None
-    ) -> bool:
+    def request_privileged(self, action: str, approval_cb: Callable[[str], bool] | None) -> bool:
         """Privileged actions require an explicit host approval callback."""
         if approval_cb is None:
             return False

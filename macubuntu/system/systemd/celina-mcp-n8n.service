@@ -12,7 +12,10 @@ Type=simple
 EnvironmentFile=-%h/.config/celina/env
 Environment=N8N_HOST=127.0.0.1
 Environment=N8N_PORT=5678
-ExecStart=/usr/bin/env npx -y n8n
+# Pinned to exact version (tarball SHA-256 recorded in system/download-locks.sha256
+# as 'mcp-n8n'; requires Node >= 24.0.0; Sustainable Use License, non-OSI).
+# Note: npx itself does not verify tarball integrity; live runtime is NOT VERIFIED.
+ExecStart=/usr/bin/env npx -y n8n@2.50.14
 Restart=on-failure
 RestartSec=10
 UMask=0077

@@ -17,9 +17,10 @@
 # codacy/analysis-cli-action), which runs tools natively — no Docker,
 # no Codacy account — with the committed local configuration in
 # .codacy/codacy.config.json (created with `codacy-analysis init
-# --auto`). The run is restricted to the two security-relevant tools
-# for this repo's stack: Bandit (Python) and ShellCheck (shell
-# installers/stages).
+# --auto`). The run covers the security-relevant CLI tools configured in
+# `.codacy/codacy.config.json` for this repo's stack: Bandit (Python),
+# ShellCheck (shell installers/stages), and Trivy (vulnerabilities &
+# secrets).
 #
 # Fail-closed by design: the verify step below rejects a missing or
 # empty SARIF, so a tool that fails to run fails the job. Nothing is
@@ -57,15 +58,15 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
-      # Execute Codacy Analysis CLI (Bandit + ShellCheck) and generate
+      # Execute Codacy Analysis CLI (Bandit + ShellCheck + Trivy) and generate
       # a SARIF output with the security issues identified.
-      - name: Run Codacy Analysis CLI (Bandit + ShellCheck)
+      - name: Run Codacy Analysis CLI (Bandit + ShellCheck + Trivy)
         uses: codacy/analysis-cli-action@5232ed30dc14ee9c2ebce29ebf47b60836b878a8 # v1.0.0
         with:
           # Committed local configuration; no Codacy account/token needed
           config-source: local
           config-file: .codacy/codacy.config.json
-          tool: Bandit, shellcheck
+          tool: Bandit, shellcheck, Trivy
           format: sarif
           output: results.sarif
           # Pinned for reproducible runs (verified locally end-to-end)

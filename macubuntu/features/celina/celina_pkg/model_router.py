@@ -133,9 +133,7 @@ def select_best_model(
     # by cgroup limits) decides whether even the lightest local model can be
     # admitted. 1024 MiB is the smallest declared active_ram_gb in MODEL_TIERS.
     if available_mb < 1024 and (has_edge0 or has_ollama):
-        log.warning(
-            "Only %s MiB available; refusing all local models", available_mb
-        )
+        log.warning("Only %s MiB available; refusing all local models", available_mb)
         return ModelSelection(
             model_id="openrouter/free",
             model_name="OpenRouter/free",

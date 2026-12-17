@@ -38,7 +38,9 @@ class LoadDecision:
     reason: str
 
 
-def can_load(model_mb: int, *, total_mb: int | None = None, available_mb: int | None = None) -> LoadDecision:
+def can_load(
+    model_mb: int, *, total_mb: int | None = None, available_mb: int | None = None
+) -> LoadDecision:
     """Refuse when the model exceeds the planned budget or live headroom."""
     if model_mb <= 0:
         return LoadDecision(True, "no positive footprint requested")
