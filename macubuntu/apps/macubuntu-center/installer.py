@@ -748,8 +748,13 @@ class SystemWiper:
         ("Restore default GRUB", []),
     ]
 
-    # Systemd services to stop/disable during wipe
+    # Systemd services to stop/disable during wipe. celina.service and
+    # celina-eventd.service are the units a real install runs (the others are
+    # optional subsystems); leaving them running keeps their files busy and
+    # lets them recreate state mid-wipe.
     WIPE_SERVICES = [
+        "celina.service",
+        "celina-eventd.service",
         "celina-daemon.service",
         "celina-router.service",
         "celina-voice.service",
@@ -779,26 +784,51 @@ class SystemWiper:
         """Execute the full wipe sequence. Returns True only if all targets succeeded."""
         total = len(self.WIPE_TARGETS)
         all_ok = True
+
+        # Stop the services BEFORE removing files: removing a running
+        # service's data leaves busy files behind and the unit keeps
+        # recreating state while the wipe runs.
+        if self._callback:
+            self._callback("Stop Celina services", 0.0, "Stopping user units...")
+        for svc in self.WIPE_SERVICES:
+            subprocess.run(
+                ["systemctl", "--user", "stop", svc],
+                check=False, capture_output=True, timeout=30,
+            )
+
         for i, (title, targets) in enumerate(self.WIPE_TARGETS, 1):
             if self._callback:
                 self._callback(title, (i - 1) / total, "Starting...")
 
-            ok = self._execute_wipe_target(title, targets)
+            if "packages" in title:
+                # Package names are not filesystem paths; the path remover
+                # skipped them silently.
+                ok = self._purge_packages(targets)
+            else:
+                ok = self._execute_wipe_target(title, targets)
             all_ok = all_ok and ok
 
             if self._callback:
                 self._callback(title, i / total,
                                "Done" if ok else "Partially completed")
 
-        # Stop systemd services (never rmtree by name)
-        for svc in self.WIPE_SERVICES:
-            subprocess.run(
-                ["systemctl", "--user", "stop", svc],
-                check=False, capture_output=True,
-            )
-
         self.completed = True
         return all_ok
+
+    def _purge_packages(self, packages: list[str]) -> bool:
+        """Purge system packages via pkexec apt-get (needs polkit auth)."""
+        if not packages:
+            return True
+        if shutil.which("pkexec") is None:
+            return False
+        try:
+            result = subprocess.run(
+                ["pkexec", "apt-get", "purge", "-y", *packages],
+                check=False, capture_output=True, timeout=900,
+            )
+            return result.returncode == 0
+        except (subprocess.TimeoutExpired, OSError):
+            return False
 
     def _is_safe_absolute_path(self, path_str: str) -> bool:
         """Return True if path_str expands to an absolute path under /."""

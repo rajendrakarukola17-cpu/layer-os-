@@ -66,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
 
     rows: list[dict] = []
     blocked = 0
-    for filename, (repo, hf_path, pinned, _approx) in MANIFEST.items():
+    for filename, (repo, hf_path, _revision, pinned, _approx) in MANIFEST.items():
         if args.only and filename not in args.only:
             continue
         row: dict = {

@@ -1,0 +1,17 @@
+PASS: socket unit active
+PASS: service NOT started before first connection
+PASS: cmd socket exists
+PASS: ui socket exists
+PASS: cmd socket mode 0600 (got 600)
+  -> HEALTH_OK
+PASS: health reply via socket-activated daemon
+PASS: service active after activation
+  -> DENIED
+PASS: request denied fail-closed
+  -> command channel: CMD_REFUSED
+PASS: revoke_all refused on command channel
+  -> ui channel: REVOKE_OK
+PASS: revoke_all accepted over trusted UI channel
+PASS: audit log records revoke
+PASS: cleanup: socket inactive and units removed
+RESULT: 12 passed, 0 failed

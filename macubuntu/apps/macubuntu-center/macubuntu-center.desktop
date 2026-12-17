@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=macubuntu Center
+GenericName=Control Center
+Comment=Native control plane for macubuntu and Celina AI OS
+Exec=macubuntu-center
+Icon=macubuntu-center
+Terminal=false
+Type=Application
+Categories=System;Settings;
+Keywords=macubuntu;celina;settings;control;center;
+StartupWMClass=org.macubuntu.Center

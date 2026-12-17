@@ -1,0 +1,151 @@
+
+================================================================
+  macubuntu Rollback & Uninstall (DRY_RUN=1 | PURGE_DATA=0)
+================================================================
+  --> Stopping & disabling macubuntu user services...
+      [dry-run] systemctl --user disable --now shairport-sync-user.service
+      [dry-run] rm -f /home/owner/.config/systemd/user/shairport-sync-user.service
+      [dry-run] systemctl --user disable --now uxplay-user.service
+      [dry-run] rm -f /home/owner/.config/systemd/user/uxplay-user.service
+      [dry-run] systemctl --user disable --now celina-eventd.service
+      [dry-run] rm -f /home/owner/.config/systemd/user/celina-eventd.service
+      [dry-run] systemctl --user disable --now ydotoold.service
+      [dry-run] rm -f /home/owner/.config/systemd/user/ydotoold.service
+      [dry-run] systemctl --user disable --now celina.service
+      [dry-run] rm -f /home/owner/.config/systemd/user/celina.service
+      [dry-run] systemctl --user disable --now celina-daemon.service
+      [dry-run] rm -f /home/owner/.config/systemd/user/celina-daemon.service
+      [dry-run] systemctl --user disable --now celina-router.service
+      [dry-run] rm -f /home/owner/.config/systemd/user/celina-router.service
+      [dry-run] systemctl --user disable --now celina-voice.service
+      [dry-run] rm -f /home/owner/.config/systemd/user/celina-voice.service
+      [dry-run] systemctl --user disable --now celina-memory.service
+      [dry-run] rm -f /home/owner/.config/systemd/user/celina-memory.service
+      [dry-run] systemctl --user disable --now celina-npu-inference.service
+      [dry-run] rm -f /home/owner/.config/systemd/user/celina-npu-inference.service
+      [dry-run] systemctl --user disable --now celina-autonomy.service
+      [dry-run] rm -f /home/owner/.config/systemd/user/celina-autonomy.service
+      [dry-run] systemctl --user disable --now celina-proactive.service
+      [dry-run] rm -f /home/owner/.config/systemd/user/celina-proactive.service
+      [dry-run] systemctl --user disable --now celina-self-improve.service
+      [dry-run] rm -f /home/owner/.config/systemd/user/celina-self-improve.service
+      [dry-run] systemctl --user disable --now celina-self-improve.timer
+      [dry-run] rm -f /home/owner/.config/systemd/user/celina-self-improve.timer
+      [dry-run] systemctl --user disable --now celina-auto-theme.service
+      [dry-run] rm -f /home/owner/.config/systemd/user/celina-auto-theme.service
+      [dry-run] systemctl --user disable --now celina-auto-theme.timer
+      [dry-run] rm -f /home/owner/.config/systemd/user/celina-auto-theme.timer
+      [dry-run] systemctl --user disable --now celina-borg-backup.service
+      [dry-run] rm -f /home/owner/.config/systemd/user/celina-borg-backup.service
+      [dry-run] systemctl --user disable --now celina-borg-backup.timer
+      [dry-run] rm -f /home/owner/.config/systemd/user/celina-borg-backup.timer
+      [dry-run] systemctl --user disable --now celina-vmtouch.service
+      [dry-run] rm -f /home/owner/.config/systemd/user/celina-vmtouch.service
+      [dry-run] systemctl --user disable --now celina-vmtouch.timer
+      [dry-run] rm -f /home/owner/.config/systemd/user/celina-vmtouch.timer
+      [dry-run] systemctl --user disable --now celina-mcp-n8n.service
+      [dry-run] rm -f /home/owner/.config/systemd/user/celina-mcp-n8n.service
+      [dry-run] systemctl --user disable --now deskflow-user.service
+      [dry-run] rm -f /home/owner/.config/systemd/user/deskflow-user.service
+      [dry-run] systemctl --user disable --now celina-approval-broker.service
+      [dry-run] rm -f /home/owner/.config/systemd/user/celina-approval-broker.service
+      [dry-run] systemctl --user disable --now celina-web-watch@.service
+      [dry-run] rm -f /home/owner/.config/systemd/user/celina-web-watch@.service
+      [dry-run] systemctl --user disable --now celina-web-watch@.timer
+      [dry-run] rm -f /home/owner/.config/systemd/user/celina-web-watch@.timer
+      [dry-run] systemctl --user disable --now celina-npu@.service
+      [dry-run] rm -f /home/owner/.config/systemd/user/celina-npu@.service
+      [dry-run] systemctl --user disable --now celina-ai.slice
+      [dry-run] rm -f /home/owner/.config/systemd/user/celina-ai.slice
+      [dry-run] systemctl --user disable --now celina-sandbox.slice
+      [dry-run] rm -f /home/owner/.config/systemd/user/celina-sandbox.slice
+      [dry-run] systemctl --user disable --now local-inference.slice
+      [dry-run] rm -f /home/owner/.config/systemd/user/local-inference.slice
+      [dry-run] rm -rf /home/owner/.config/systemd/user/celina-core.service.d
+      [dry-run] rm -rf /home/owner/.config/systemd/user/celina-daemon.service.d
+  --> Removing autostart entries, WirePlumber/PipeWire audio tuning, Nautilus Quick Actions & Celina launchers...
+      [dry-run] rm -f /home/owner/.config/autostart/celina-island.desktop
+      [dry-run] rm -f /home/owner/.config/autostart/org.localsend.localsend_app.desktop
+      [dry-run] rm -f /home/owner/.config/environment.d/90-macubuntu-smooth.conf
+      [dry-run] rm -f /home/owner/.config/keyd/app.conf
+      [dry-run] rm -f /home/owner/.config/rofi-spotlight.rasi
+      [dry-run] rm -f /home/owner/.config/wireplumber/wireplumber.conf.d/51-macubuntu-bluetooth.conf
+      [dry-run] rm -f /home/owner/.config/pipewire/pipewire.conf.d/99-macubuntu-audio.conf
+      [dry-run] rm -f /home/owner/.local/share/nautilus-python/extensions/celina_quick_actions.py
+      [dry-run] rm -f /home/owner/.local/bin/celina-cli
+      [dry-run] rm -f /home/owner/.local/bin/celina
+      [dry-run] rm -f /home/owner/.local/bin/celly
+      [dry-run] rm -f /home/owner/.local/bin/celina-dbus
+      [dry-run] rm -f /home/owner/.local/bin/celina-train
+      [dry-run] rm -f /home/owner/.local/bin/celina-turbo
+      [dry-run] rm -f /home/owner/.local/bin/celina-login-save
+      [dry-run] rm -f /home/owner/.local/bin/celina-autonomy
+      [dry-run] rm -f /home/owner/.local/bin/celina-vmtouch-ctl
+      [dry-run] rm -f /home/owner/.local/bin/celina-visual-intelligence
+      [dry-run] rm -f /home/owner/.local/bin/celina-island
+      [dry-run] rm -f /home/owner/.local/bin/celina-voice
+      [dry-run] rm -f /home/owner/.local/bin/celina-spotlight
+      [dry-run] rm -f /home/owner/.local/bin/celina-writing-tools
+      [dry-run] rm -f /home/owner/.local/bin/celina-live-text
+      [dry-run] gnome-extensions uninstall celina-island@macubuntu.org (if installed)
+      [dry-run] gnome-extensions enable tiling-assistant@ubuntu.com ubuntu-dock@ubuntu.com (if present)
+  --> Removing macubuntu system drop-ins (sysctl, zram, oomd, ollama, v4l2loopback, mDNS, safe-sleep, boot, udev)...
+      [dry-run] sudo rm -f /etc/sysctl.d/99-macubuntu-vm.conf
+      [dry-run] sudo rm -f /etc/sysctl.d/99-macubuntu-net.conf
+      [dry-run] sudo rm -f /etc/sysctl.d/99-rt.conf
+      [dry-run] sudo rm -f /etc/systemd/zram-generator.conf
+      [dry-run] sudo rm -f /etc/systemd/oomd.conf.d/99-macubuntu.conf
+      [dry-run] sudo rm -f /etc/systemd/journald.conf.d/90-macubuntu.conf
+      [dry-run] sudo rm -f /etc/systemd/resolved.conf.d/99-macubuntu-mdns.conf
+      [dry-run] sudo rm -f /etc/systemd/resolved.conf.d/90-macubuntu-dnscache.conf
+      [dry-run] sudo rm -f /etc/systemd/sleep.conf.d/99-macubuntu-safesleep.conf
+      [dry-run] sudo rm -f /etc/systemd/sleep.conf.d/99-macubuntu-s0ix.conf
+      [dry-run] sudo rm -f /etc/systemd/sleep.conf.d/99-macubuntu-lid.conf
+      [dry-run] sudo rm -f /etc/systemd/system/ollama.service.d/90-macubuntu-qos.conf
+      [dry-run] sudo rm -f /etc/systemd/system/ollama.service.d/hardening.conf
+      [dry-run] sudo rm -f /etc/modules-load.d/99-macubuntu-v4l2loopback.conf
+      [dry-run] sudo rm -f /etc/modprobe.d/99-macubuntu-v4l2loopback.conf
+      [dry-run] sudo rm -f /etc/default/grub.d/99-macubuntu-boot.cfg
+      [dry-run] sudo rm -f /etc/default/grub.d/99-celina-rt.cfg
+      [dry-run] sudo rm -f /etc/udev/rules.d/60-macubuntu-io-scheduler.rules
+      [dry-run] sudo rm -f /etc/udev/rules.d/90-macubuntu-wifi.conf
+      [dry-run] sudo rm -f /etc/udev/rules.d/91-macubuntu-epp.rules
+      [dry-run] sudo rm -f /etc/udev/rules.d/90-battery-charge-limit.rules
+      [dry-run] sudo rm -f /etc/udev/rules.d/80-uinput.rules
+      [dry-run] sudo rm -f /etc/keyd/macubuntu.conf
+      [dry-run] sudo rm -f /etc/keyd/app.conf
+      [dry-run] sudo rm -f /etc/apparmor.d/bwrap-celina
+      [dry-run] sudo rm -f /etc/polkit-1/rules.d/99-scx-loader.rules
+      [dry-run] sudo rm -f /etc/dbus-1/system.d/org.scx.Loader.conf
+      [dry-run] sudo rm -f /etc/scx_loader/config.toml
+      [dry-run] sudo rm -f /etc/apt/preferences.d/99-macubuntu-block-snapd
+      [dry-run] sudo rm -f /etc/apt/preferences.d/99-macubuntu-mozilla-firefox
+      [dry-run] sudo rm -f /etc/apt/preferences.d/99-macubuntu-snapper
+      [dry-run] sudo rm -f /etc/systemd/system/macubuntu-hw-probe.service
+      [dry-run] sudo rm -f /etc/systemd/system/macubuntu-ram-change.service
+      [dry-run] sudo rm -f /etc/systemd/system/celina-ebpf-sensor.service
+      [dry-run] sudo rm -rf /etc/macubuntu
+      [dry-run] sudo rm -f /etc/dbus-1/session.d/org.macubuntu.Celina.conf
+      [dry-run] sudo rm -f /etc/dbus-1/session.d/org.macubuntu.Celina.TierB.conf
+      [dry-run] sudo rm -f /usr/share/dbus-1/services/org.macubuntu.Celina.service
+      [dry-run] sudo rm -f /usr/share/polkit-1/actions/org.macubuntu.center.policy
+      [dry-run] sudo rm -f /usr/share/polkit-1/rules.d/99-scx-loader.rules
+      [dry-run] sudo rm -f /usr/local/libexec/macubuntu-updater-helper
+      [dry-run] sudo rm -f /usr/local/libexec/macubuntu-remove-helper
+      [dry-run] rm -f /home/owner/.local/share/dbus-1/services/org.macubuntu.Celina.service
+      [dry-run] restart keyd/systemd-resolved if active; update-grub if boot drop-in removed; reload sysctl & systemd
+  --> Reverting Safari Firefox theme, compass icon & desktop overrides (if installed)...
+      [dry-run] remove /home/owner/.local/share/icons/hicolor/scalable/apps/macubuntu-safari.svg
+      [dry-run] remove macubuntu desktop override /home/owner/.local/share/applications/firefox_firefox.desktop (if present)
+      [dry-run] remove macubuntu desktop override /home/owner/.local/share/applications/firefox.desktop (if present)
+      [dry-run] remove macubuntu desktop override /home/owner/.local/share/applications/org.mozilla.firefox.desktop (if present)
+      [dry-run] sudo rm -f /etc/firefox/syspref.js/99-macubuntu-vaapi.conf /etc/chromium-browser/customizations/00-chromium-flags.conf
+      [dry-run] rm -f /home/owner/.local/share/applications/libreoffice-uno.desktop
+  --> Resetting GNOME interface themes & keybindings to Ubuntu defaults...
+      [dry-run] gsettings reset gtk-theme, icon-theme, cursor-theme, button-layout, switch-input-source
+      [dry-run] unmask Tracker3/LocalSearch user units
+  --> Removing Celina runtime code, research venv & theme cache...
+      [dry-run] rm -rf /home/owner/.local/share/celina/app /home/owner/.local/share/celina/venv /home/owner/.local/share/celina/apple-research/venv /home/owner/.cache/macubuntu_themes
+      Preserved ~/.config/celina and ~/.local/share/celina (pass --purge-data to delete).
+
+✅ macubuntu rollback complete (DRY_RUN=1).
