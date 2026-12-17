@@ -105,6 +105,7 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         self._wiper: Optional[SystemWiper] = None
         self._install_in_progress: bool = False
         self._wipe_in_progress: bool = False
+        self._finish_refresh_pending: bool = False
         self._install_offline_mode: bool = False
         self._install_staged_bundles: list[Path] = []
         self._install_selected_stages: list[str] = []
@@ -2471,24 +2472,33 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         )
 
     def _on_stack_visible_child(self, stack: Gtk.Stack, _pspec) -> None:
-        """Rebuild the finish page when it becomes visible (avoids stale values)."""
+        """Rebuild the finish page when it becomes visible (avoids stale values).
+
+        The refresh is deferred to an idle callback behind a pending flag:
+        doing it synchronously here re-entered this handler (the refresh
+        removes/re-adds the visible child and re-selects it), which looped
+        forever and froze the window on the Install Summary page.
+        """
         child = stack.get_visible_child()
-        if child is None:
+        if child is None or self._finish_refresh_pending:
             return
         # Check if the visible child is the finish page wrapper
         finish_child = stack.get_child_by_name("finish")
         if child is finish_child:
-            self._refresh_finish_page()
+            self._finish_refresh_pending = True
+            GLib.idle_add(self._refresh_finish_page)
 
-    def _refresh_finish_page(self) -> None:
-        """Rebuild the finish page with current install settings."""
+    def _refresh_finish_page(self) -> bool:
+        """Rebuild the finish page with current install settings (idle task)."""
+        self._finish_refresh_pending = False
         old_child = self.stack.get_child_by_name("finish")
         if old_child is None:
-            return
+            return GLib.SOURCE_REMOVE
         self.stack.remove(old_child)
         new_child = self._page_finish()
         self.stack.add_named(new_child, "finish")
         self.stack.set_visible_child_name("finish")
+        return GLib.SOURCE_REMOVE
 
     # -- Page: Reset to Ubuntu (System Wipe) -- #
     def _page_reset(self) -> Gtk.Widget:
