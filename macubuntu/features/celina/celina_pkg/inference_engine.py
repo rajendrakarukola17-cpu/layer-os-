@@ -68,7 +68,9 @@ class LlamaServerEngine(InferenceEngine):
 
     def health(self) -> EngineHealth:
         path = Path(self.model_path)
-        return EngineHealth(path.is_file(), f"model file {'present' if path.is_file() else 'missing'}: {path.name}")
+        return EngineHealth(
+            path.is_file(), f"model file {'present' if path.is_file() else 'missing'}: {path.name}"
+        )
 
 
 class OllamaEngine(InferenceEngine):
