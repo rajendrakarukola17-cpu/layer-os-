@@ -78,6 +78,24 @@ VM descriptor, without concurrent model-load pressure, without ZRAM active,
 without the 16/32 GB tiers, and without GPU/VRAM measurements. Archived as
 `docs/real-pc-campaign-2026-12/vm-evidence-2026-12-16/v14_eventd_soak.json`.
 
+## ZRAM boot verification (2026-12-17, after a real guest reboot)
+
+After the VM rebooted, `systemd-zram-setup@zram0.service` is **active
+(exited)** and `/dev/zram0` is mounted as 8 GB zstd swap at priority 100
+(`zram-size = ram`). This confirms the boot-time activation that the
+earlier EBUSY/ENOMEM failures prevented, and that the stage-35 fixes
+(bare-MiB size, reset-before-restart) hold across a real boot.
+
+## macubuntu Center CPU (2026-12-17)
+
+The pre-fix Center instance burned ~92% CPU continuously (double
+animation on every page switch + the finish-page refresh recursion);
+after the fixes a fresh instance measures **0.0-0.1% steady-state CPU**.
+GNOME Shell itself remains at ~55-140% on this VM because llvmpipe
+composites every frame in software (no extension was responsible; the
+baseline with all extensions disabled is ~57%). Animations disabled via
+`org.gnome.desktop.interface enable-animations=false` (reversible).
+
 ## Still needed for G08 PASS
 
 - GPU memory-release / VRAM measurements on a discrete-GPU host (V5/V9/V14)
