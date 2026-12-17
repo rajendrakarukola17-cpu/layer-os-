@@ -1007,6 +1007,9 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         self._voice_always_row.connect(
             "notify::active", self._on_voice_always_toggled
         )
+        # No backend consumes an always-on setting yet (celina-voice.service
+        # does not exist on this system) - do not offer a fake switch.
+        self._mark_not_implemented(self._voice_always_row)
         always_grp.add(self._voice_always_row)
         box.append(always_grp)
 
@@ -1076,6 +1079,7 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         self._agents_taskgraph_row.connect(
             "notify::active", self._on_agents_taskgraph_toggled
         )
+        self._mark_not_implemented(self._agents_taskgraph_row)
         tg_grp.add(self._agents_taskgraph_row)
         box.append(tg_grp)
 
@@ -1095,6 +1099,7 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         self._agents_saga_row.connect(
             "notify::active", self._on_agents_saga_toggled
         )
+        self._mark_not_implemented(self._agents_saga_row)
         saga_grp.add(self._agents_saga_row)
         box.append(saga_grp)
 
@@ -1114,6 +1119,7 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         self._agents_crystallizer_row.connect(
             "notify::active", self._on_agents_crystallizer_toggled
         )
+        self._mark_not_implemented(self._agents_crystallizer_row)
         sc_grp.add(self._agents_crystallizer_row)
         box.append(sc_grp)
 
@@ -1133,6 +1139,7 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         self._agents_scrapling_row.connect(
             "notify::active", self._on_agents_scrapling_toggled
         )
+        self._mark_not_implemented(self._agents_scrapling_row)
         scrap_grp.add(self._agents_scrapling_row)
         box.append(scrap_grp)
 
@@ -2680,6 +2687,44 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
             pass
         return ""
 
+    def _mark_not_implemented(self, row: Adw.ActionRow | Adw.SwitchRow) -> None:
+        """A control with no backend must not pretend to work."""
+        row.set_sensitive(False)
+        sub = row.get_subtitle()
+        row.set_subtitle(f"{sub} · not implemented yet" if sub else "Not implemented yet")
+
+    def _celina_env_write(self, key: str, value: str) -> bool:
+        """Persist a Celina setting in ~/.config/celina/env (0600).
+
+        The runtime reads these keys when its config loads, so the change
+        applies the next time Celina starts.
+        """
+        env_path = Path.home() / ".config" / "celina" / "env"
+        try:
+            lines = (
+                env_path.read_text(encoding="utf-8").splitlines()
+                if env_path.exists() else []
+            )
+            out: list[str] = []
+            replaced = False
+            for line in lines:
+                if line.split("=", 1)[0].strip() == key:
+                    if not replaced:
+                        out.append(f"{key}={value}")
+                        replaced = True
+                else:
+                    out.append(line)
+            if not replaced:
+                out.append(f"{key}={value}")
+            env_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            tmp = env_path.with_name(env_path.name + ".tmp")
+            tmp.write_text("\n".join(out) + "\n", encoding="utf-8")
+            tmp.chmod(0o600)
+            tmp.replace(env_path)
+            return True
+        except OSError:
+            return False
+
     def _gsettings_set(self, schema: str, key: str, value: str) -> bool:
         """Write a gsettings value; True on success."""
         try:
@@ -2980,9 +3025,22 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
 
     def _on_cont_airplay_toggled(self, sw: Adw.SwitchRow, _pspec) -> None:
         self._cont_airplay = sw.get_active()
-        self._toast(
-            f"AirPlay/UxPlay receiver {'enabled' if self._cont_airplay else 'disabled'}"
-        )
+        action = "enable" if self._cont_airplay else "disable"
+        try:
+            r = subprocess.run(
+                ["systemctl", "--user", action, "--now", "shairport-sync-user.service"],
+                capture_output=True, text=True, timeout=30,
+            )
+            ok = r.returncode == 0
+        except (subprocess.TimeoutExpired, OSError):
+            ok = False
+        if ok:
+            self._toast(
+                f"AirPlay receiver {'enabled' if self._cont_airplay else 'disabled'}"
+            )
+        else:
+            sw.set_active(not self._cont_airplay)  # reflect reality
+            self._toast("Failed to change the AirPlay receiver.", level="error")
 
     def _on_cont_deskflow_toggled(self, sw: Adw.SwitchRow, _pspec) -> None:
         self._cont_deskflow = sw.get_active()
@@ -3051,9 +3109,15 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
     # -- Voice Screen Handlers -- #
     def _on_voice_wake_toggled(self, sw: Adw.SwitchRow, _pspec) -> None:
         self._voice_wake_word = sw.get_active()
-        self._toast(
-            f"Wake word {'enabled' if self._voice_wake_word else 'disabled'}"
-        )
+        if self._celina_env_write(
+            "CELINA_WAKE_WORD", "1" if self._voice_wake_word else "0"
+        ):
+            self._toast(
+                f"Wake word {'enabled' if self._voice_wake_word else 'disabled'}"
+                " (applies when Celina restarts)"
+            )
+        else:
+            self._toast("Failed to save the wake-word setting.", level="error")
 
     def _on_voice_always_toggled(self, sw: Adw.SwitchRow, _pspec) -> None:
         self._voice_always_on = sw.get_active()
@@ -3065,13 +3129,19 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         sel = row.get_selected()
         engines = ["kokoro", "lfm3", "piper"]
         self._voice_tts_engine = engines[sel] if sel < len(engines) else "kokoro"
-        self._toast(f"TTS engine: {self._voice_tts_engine}")
+        if self._celina_env_write("CELINA_TTS_ENGINE", self._voice_tts_engine):
+            self._toast(f"TTS engine: {self._voice_tts_engine} (applies when Celina restarts)")
+        else:
+            self._toast("Failed to save the TTS engine.", level="error")
 
     def _on_voice_whisper_changed(self, row: Adw.ComboRow, _pspec) -> None:
         sel = row.get_selected()
         models = ["tiny", "base", "small", "medium"]
         self._voice_whisper_model = models[sel] if sel < len(models) else "base"
-        self._toast(f"Whisper model: {self._voice_whisper_model}")
+        if self._celina_env_write("CELINA_WHISPER_MODEL", self._voice_whisper_model):
+            self._toast(f"Whisper model: {self._voice_whisper_model} (applies when Celina restarts)")
+        else:
+            self._toast("Failed to save the Whisper model.", level="error")
 
     # -- Agents Screen Handlers -- #
     def _on_agents_taskgraph_toggled(self, sw: Adw.SwitchRow, _pspec) -> None:
