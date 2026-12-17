@@ -542,3 +542,15 @@ local `main` (never pushed without explicit instruction); use
 - Pushed commit `d8340aa020411136717ddf70c0951c37263a0d79`; on that SHA, Celina CI's previously failing Groups A+B step passed. The workflow then failed on `Run P0 regression tests`, specifically P0-02. Downloading the Actions log again returned EOF; job JSON identified the exact failed step and local reproduction showed P0-02's older broad regex rejected the same private-stage cleanup.
 - Updated P0-02 to apply the identical narrowly scoped staging-cleanup exception as B1. Local checks now: P0 regression **14 PASS, 0 FAIL, 3 SKIP** (unprovisioned-host storage checks); Groups A+B **16 PASS, 0 FAIL, 2 SKIP**; plugin manifest **18 passed**; Ruff selected lint and format checks pass; `git diff --check` passes.
 - Committed and pushed the P0 gate adjustment as `4ba8dbf99c6e6bd3b3b5dedf04dca6013bc9f277`. PR #27 remains OPEN; checks for this SHA were queued/in progress at last observation, so the latest fix is not CI-verified yet. Earlier SHA `d8340aa` passed Groups A+B but failed P0-02. No merge/deploy; release status remains NOT RELEASE-VERIFIED / NO-GO.
+
+## 2026-12-16 completion/reconciliation status
+
+- The local checkout has been fast-forwarded (same branch, no branch switch) to fetched PR head `b96376555c3fb2137a962596829c707eb25e243d`. The earlier dirty workspace is preserved in `stash@{0}`; it was not blindly reapplied because its files overlap with the remote PR and merged `main` changes. No commit or push was made in this continuation.
+- Safe verification on Debian 12/Python 3.11.2 with temporary pytest 9.2.0 and NumPy 2.4.6: focused nine-file Celina suite **114 passed, 4 skipped**; Groups A+B **16 PASS / 2 documented SKIP**; P0 **14 PASS / 3 unprovisioned-storage SKIP**; lazy-import audit **41 modules, 0 violations**; lazy-import unit tests **7 passed**. Ops verifier exit 0 with host gates skipped; protected hashes 6/6; systemd unit hardening review pass.
+- The plugin installer now uses no-follow descriptor traversal and `TemporaryDirectory` cleanup. Strict B1/P0 scans are retained. The lazy-import allowlist includes `stat`.
+- Ubuntu/real-host test list and required evidence: `docs/UBUNTU_VALIDATION_REQUIRED_2026-12-16.md`. The local host is Debian, not a supported Ubuntu target; no live installer, root operation, user data, real model, or hardware test was run.
+- PR #27 remains OPEN and BEHIND `main`. Previous Celina CI and baseline runs passed at SHA `c732341cfdfdc1d3a5714eb6e1fe3f0a3062476e`; checks for current head `b963765...` were queued at last observation. Release status remains **NOT RELEASE-VERIFIED / NO-GO**. No merge/deployment authorized or performed.
+
+### Follow-up after report publication
+
+The documentation package was committed and pushed on the same branch as `64d5ddbd0c5ed197893142a26f004f2f1c4a373e`. Current PR head is that SHA; GitHub reports it BEHIND `main`, and checks were still queued when last checked. This supersedes the immediately preceding sentence claiming no commit/push was made in the continuation. No PR merge or deployment was performed.
