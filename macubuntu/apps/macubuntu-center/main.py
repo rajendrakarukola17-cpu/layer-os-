@@ -609,6 +609,12 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
     # -- Page: Appearance & Input -- #
     def _page_appearance(self) -> Gtk.Widget:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        # These rows control real desktop state, so read it first.
+        _accent_now = self._gsettings_get("org.gnome.desktop.interface", "accent-color")
+        _font_now = self._gsettings_get("org.gnome.desktop.interface", "text-scaling-factor")
+        _dock_now = self._gsettings_get(
+            "org.gnome.shell.extensions.dash-to-dock", "dock-position"
+        ).lower()
 
         # Liquid Glass
         glass_grp = Adw.PreferencesGroup(
@@ -618,6 +624,14 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
                 "sidebar, and widgets (macOS Liquid Glass parity)."
             ),
         )
+        try:
+            _glass_enabled = subprocess.run(
+                ["gnome-extensions", "list", "--enabled"],
+                capture_output=True, text=True, timeout=5,
+            ).stdout
+        except (subprocess.TimeoutExpired, OSError):
+            _glass_enabled = ""
+        self._appear_glass_enabled = "blur-my-shell@aunetx" in _glass_enabled
         self._appear_glass_row = Adw.SwitchRow(
             title="Enable Liquid Glass",
             subtitle="Blur and vibrancy across shell and apps",
@@ -632,10 +646,11 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         # Accent color
         accent_grp = Adw.PreferencesGroup(title="Accent Color")
         accent_grp.set_description("Shell accent color for buttons, pills, and highlights.")
+        _accent_choices = ["blue", "purple", "pink", "orange", "green", "red"]
         accent_row = self._make_combo_row(
             "Accent",
-            ["blue", "purple", "pink", "orange", "green", "red"],
-            0,
+            _accent_choices,
+            _accent_choices.index(_accent_now) if _accent_now in _accent_choices else 0,
             self._on_appear_accent_changed,
         )
         accent_grp.add(accent_row)
@@ -645,7 +660,10 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         font_grp = Adw.PreferencesGroup(title="Text Scaling")
         font_grp.set_description("System-wide font scale factor (accessibility).")
         font_row = Adw.SpinRow.new_with_range(0.75, 1.5, 0.05)
-        font_row.set_value(self._appear_font_scale)
+        try:
+            font_row.set_value(float(_font_now))
+        except ValueError:
+            font_row.set_value(self._appear_font_scale)
         font_row.set_title("Font Scale")
         font_row.connect("notify::value", self._on_appear_font_changed)
         font_grp.add(font_row)
@@ -654,10 +672,11 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         # Dock position
         dock_grp = Adw.PreferencesGroup(title="Dock Position")
         dock_grp.set_description("Position of the celina dock on screen.")
+        _dock_choices = ["bottom", "left", "right"]
         dock_row = self._make_combo_row(
             "Position",
-            ["bottom", "left", "right"],
-            0,
+            _dock_choices,
+            _dock_choices.index(_dock_now) if _dock_now in _dock_choices else 0,
             self._on_appear_dock_changed,
         )
         dock_grp.add(dock_row)
@@ -2642,8 +2661,35 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         if row:
             row.get_parent().select_row(row)
 
-    def _toast(self, msg: str) -> None:
-        self.toast_overlay.add_toast(Adw.Toast.new(msg))
+    def _toast(self, msg: str, level: str = "info") -> None:
+        toast = Adw.Toast.new(msg)
+        if level == "error":
+            toast.set_priority(Adw.ToastPriority.HIGH)
+        self.toast_overlay.add_toast(toast)
+
+    def _gsettings_get(self, schema: str, key: str) -> str:
+        """Read a gsettings value ('' when unavailable)."""
+        try:
+            r = subprocess.run(
+                ["gsettings", "get", schema, key],
+                capture_output=True, text=True, timeout=5,
+            )
+            if r.returncode == 0:
+                return r.stdout.strip().strip("'")
+        except (subprocess.TimeoutExpired, OSError):
+            pass
+        return ""
+
+    def _gsettings_set(self, schema: str, key: str, value: str) -> bool:
+        """Write a gsettings value; True on success."""
+        try:
+            r = subprocess.run(
+                ["gsettings", "set", schema, key, value],
+                capture_output=True, text=True, timeout=5,
+            )
+            return r.returncode == 0
+        except (subprocess.TimeoutExpired, OSError):
+            return False
 
     def _refresh_telemetry(self) -> bool:
         if not self.get_visible():
@@ -2876,25 +2922,54 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
     # -- Appearance Screen Handlers -- #
     def _on_appear_glass_toggled(self, sw: Adw.SwitchRow, _pspec) -> None:
         self._appear_glass_enabled = sw.get_active()
-        self._toast(
-            f"Liquid Glass {'enabled' if self._appear_glass_enabled else 'disabled'}"
-        )
+        verb = "enable" if self._appear_glass_enabled else "disable"
+        try:
+            r = subprocess.run(
+                ["gnome-extensions", verb, "blur-my-shell@aunetx"],
+                capture_output=True, text=True, timeout=10,
+            )
+            ok = r.returncode == 0
+        except (subprocess.TimeoutExpired, OSError):
+            ok = False
+        if ok:
+            self._toast(
+                f"Liquid Glass {'enabled' if self._appear_glass_enabled else 'disabled'}"
+            )
+        else:
+            self._toast("Failed to change the blur extension state.", level="error")
 
     def _on_appear_accent_changed(self, row: Adw.ComboRow, _pspec) -> None:
         sel = row.get_selected()
         colors = ["blue", "purple", "pink", "orange", "green", "red"]
         self._appear_accent_color = colors[sel] if sel < len(colors) else "blue"
-        self._toast(f"Accent color: {self._appear_accent_color}")
+        if self._gsettings_set(
+            "org.gnome.desktop.interface", "accent-color", self._appear_accent_color
+        ):
+            self._toast(f"Accent color: {self._appear_accent_color}")
+        else:
+            self._toast("Failed to set the accent color.", level="error")
 
     def _on_appear_font_changed(self, spin: Adw.SpinRow, _pspec) -> None:
         self._appear_font_scale = spin.get_value()
-        self._toast(f"Font scale: {self._appear_font_scale:.2f}x")
+        if self._gsettings_set(
+            "org.gnome.desktop.interface", "text-scaling-factor",
+            f"{self._appear_font_scale:.2f}",
+        ):
+            self._toast(f"Font scale: {self._appear_font_scale:.2f}x")
+        else:
+            self._toast("Failed to set the font scale.", level="error")
 
     def _on_appear_dock_changed(self, row: Adw.ComboRow, _pspec) -> None:
         sel = row.get_selected()
         positions = ["bottom", "left", "right"]
         self._appear_dock_position = positions[sel] if sel < len(positions) else "bottom"
-        self._toast(f"Dock position: {self._appear_dock_position}")
+        if self._gsettings_set(
+            "org.gnome.shell.extensions.dash-to-dock", "dock-position",
+            self._appear_dock_position.upper(),
+        ):
+            self._toast(f"Dock position: {self._appear_dock_position}")
+        else:
+            self._toast("Failed to move the dock.", level="error")
 
     # -- Continuity Screen Handlers -- #
     def _on_cont_local_send_toggled(self, sw: Adw.SwitchRow, _pspec) -> None:
