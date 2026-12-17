@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from celina_pkg import faiss_backend as fb
@@ -16,6 +18,24 @@ def test_budget_is_zero_below_reserve() -> None:
     assert fb.max_vectors_for_budget(384, 64) == 0
     assert fb.max_vectors_for_budget(384, 0) == 0
     assert fb.max_vectors_for_budget(384, -10) == 0
+
+
+def test_search_rejects_mismatched_ids_and_scores(monkeypatch) -> None:
+    import numpy as np
+
+    class MismatchedIndex:
+        ntotal = 2
+
+        def search(self, query, k):
+            return [[0.9, 0.8]], [[1]]
+
+    monkeypatch.setattr(fb, "FAISS_AVAILABLE", True)
+    monkeypatch.setattr(fb, "faiss", SimpleNamespace(IndexFlatIP=lambda _dim: MismatchedIndex()))
+    monkeypatch.setattr(fb, "np", np)
+    index = fb.FaissVectorIndex(dim=2)
+
+    with pytest.raises(ValueError):
+        index.search([1.0, 0.0], k=2)
 
 
 def test_constructor_refuses_without_faiss(monkeypatch) -> None:

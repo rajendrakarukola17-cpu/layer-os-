@@ -37,7 +37,6 @@
     "exit": 0,
     "stdout": "{\n  \"corrupt\": false,\n  \"file\": \"/tmp/v9latch-yn7hqd5o/gear05_latch.json\",\n  \"latched_models\": [],\n  \"memory_models\": [],\n  \"persistent_models\": []\n}",
     "stderr": ""
-  }
+  },
+  "campaign_result": "PASS"
 }
-
-==== V9 latch (process-restart) result: PASS ====

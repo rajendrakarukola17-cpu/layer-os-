@@ -7,11 +7,37 @@ historical logs. **Update this file after every increment** (add a row to
 the update log at the bottom and adjust the backlog), and keep
 `../Work_Notes/PHASE_1_PROGRESS.md` as the detailed chronological record.
 
+> **Active Arena checkout — 2026-12-16:** This file's detailed status below was
+> written for a different Windows/local-`main` checkout. Do not use its old
+> paths, branch identity, ahead/dirty counts, or machine-specific test claims as
+> facts about the active workspace. The active repository is
+> `/home/user/rayanos-phase1`, branch `arena/1c7ea201-rayanos-phase1`, based on
+> `9fd817e76860e533e4ac85dd46fc4180e9bb9449`. Current changes include the
+> audit report, handoff clarification, strict-JSON regression and two evidence
+> formatting fixes, plus FAISS strict ID/score pairing with a reproduced
+> regression, two lint-confirmed unused-import removals, and Ruff formatting of
+> six source files. Verification on this checkout: focused FAISS/plugin/resource
+> suites **43 passed, 4 skipped**; evidence JSON test **1 passed, 7 subtests**;
+> strict JSON **39/39**; protected hashes **6/6**; unit-hardening gate passed.
+> Full local suite on Python 3.11.2 with `numpy==2.4.6` (the pinned 2.5.5
+> requires Python >=3.12): **7,244 passed, 38 skipped, 1 failed, 11 subtests
+> passed**. The only failure is stage-00 because the installer correctly refuses
+> Python 3.11; this is not authoritative CI evidence. Ruff `F,E9,B` and format
+> checks passed; Bandit passed; the ops-layer verifier passed with two host gates
+> skipped. Full Python 3.12 runtime imports and ShellCheck remain unavailable. A
+> Python 3.12 standalone bootstrap was blocked by TLS/network; a CPython
+> 3.12.12 source build lacked host development headers for OpenSSL, zlib,
+> SQLite, bz2 and lzma, so it could not run the full suite. Its interpreter
+> core parsed **883/883** tracked Python files, and `check_imports.py --static`
+> passed (**350 modules, 180 third-party imports**); these do not substitute for
+> 3.12 runtime tests. No system packages were installed. See
+> [`docs/PHASE1_EXTERNAL_REFERENCE_AUDIT_PLAN_2026-12-16.md`](docs/PHASE1_EXTERNAL_REFERENCE_AUDIT_PLAN_2026-12-16.md).
+
 **Overall verdict (unchanged): NOT PRODUCTION-READY / NO-GO.** No release
 candidate exists (candidate SHA unassigned, owners unassigned). Fixture
 passes below are *not* full CI, Linux, VM or hardware validation.
 
-## CURRENT STATUS — read this first (updated 2026-12-10, every increment)
+## Historical status snapshot — 2026-12-10 (not this Arena checkout)
 
 **Checkout vs old baseline (distinguish before acting):**
 - **Current checkout:** `C:\Users\USER\Downloads\workspace-01a259ba-d310-7824-9b6a-22760d5464eb\RayanOS`, branch `main` @ `228ec2682b2afb93c7b02d6cbe3108d1e3220d04` (HEAD `228ec26`: handoff correction commit), **65 commits ahead of `origin/main`**, **not pushed**. Working tree dirty: 3 modified tracked + 9 untracked (all docs — no uncommitted code). WSL Ubuntu 26.04 available for full-suite testing at `/home/tester/rayanos-test/macubuntu/` (full suite: 6804 passed, 127 failed, 19 skipped, 8 errors — all pre-existing environment issues from POSIX-only imports in `config.py`; full suite not runnable on Windows). No WSL started for W2.
@@ -427,6 +453,7 @@ selected suite as recorded in `PHASE_1_PROGRESS.md`. Record exclusions
 
 | Date | Agent session | Completed | Evidence |
 |---|---|---|---|
+| 2026-12-16 | Arena branch `arena/1c7ea201-rayanos-phase1` | Fixed archived evidence JSON format; added strict-format regression; applied lint-confirmed unused-import cleanup, explicit FAISS result-length checking with regression, and Ruff formatting. | Evidence regression red→green; FAISS mismatch regression red→green; focused backend/plugin/resource suites 43 passed / 4 optional skips; full local Python 3.11.2 suite 7,244 passed / 38 skipped / 1 expected Python-floor failure / 11 subtests. Ruff F,E9,B + format, Bandit, ops verify, protected hashes and unit-hardening pass; no Python 3.12 CI/hardware validation. Details: `docs/PHASE1_EXTERNAL_REFERENCE_AUDIT_PLAN_2026-12-16.md`. |
 | 2026-12-09 | (this series) | Increments A+B (Gear 0.5 owned lifecycle, Gear 0 embed fallback) | 326 passed, 1 skipped (Windows fixtures) |
 | 2026-12-09 | (this series) | Increment C (release copy re-list check) + Gear 0.5 persistent latch; this handoff file created | 331 passed, 1 skipped (Windows fixtures); release fix compile-only, Linux run pending |
 | 2026-12-09 | (this series) | Increment D (latch in `gear05_status`), E (vector rebuild plan doc), F (feature matrix v1) | 332 passed, 1 skipped (Windows fixtures); E/F are documents, no storage/default changes |
