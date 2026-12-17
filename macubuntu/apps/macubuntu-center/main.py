@@ -235,7 +235,7 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
 
         self.stack = Gtk.Stack(
             transition_type=Gtk.StackTransitionType.CROSSFADE,
-            transition_duration=190,
+            transition_duration=120,
         )
 
         self._build_sidebar()
@@ -350,17 +350,6 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
     # ------------------------------------------------------------------ #
     # Page helpers
     # ------------------------------------------------------------------ #
-    def _spring_reveal(self, widget: Gtk.Widget) -> None:
-        """Crisp Apple-like spring opacity reveal."""
-        widget.set_opacity(0.0)
-        target = Adw.CallbackAnimationTarget.new(
-            lambda v: widget.set_opacity(max(0.0, min(1.0, v)))
-        )
-        anim = Adw.SpringAnimation.new(
-            widget, 0.0, 1.0, Adw.SpringParams.new(0.88, 1.0, 380.0), target
-        )
-        anim.play()
-
     def _wrap_page(self, title: str, subtitle: str, body: Gtk.Widget) -> Gtk.ScrolledWindow:
         outer = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL,
@@ -1488,6 +1477,7 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
     # -- Page 4: API Keys (GNOME Keyring / libsecret Vault) -- #
     def _page_apikeys(self) -> Gtk.Widget:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        pending_key_pills: list[tuple[str, Gtk.Label]] = []
 
         grp = Adw.PreferencesGroup(
             title="Cloud Provider Keys (GNOME Keyring Vault)",
@@ -1504,15 +1494,9 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
             ("custom_lan", "Custom OpenAI-Compatible / LAN RPC"),
         ]:
             entry = Adw.PasswordEntryRow(title=label)
-            configured = has_api_key_sync(provider)
-            status = Gtk.Label(
-                label="Saved" if configured else "Not Set",
-                valign=Gtk.Align.CENTER,
-            )
+            status = Gtk.Label(label="Checking…", valign=Gtk.Align.CENTER)
             status.add_css_class("pill")
-            status.add_css_class(
-                "pill-green" if configured else "pill-amber"
-            )
+            pending_key_pills.append((provider, status))
 
             save_btn = Gtk.Button(label="Save", valign=Gtk.Align.CENTER)
             save_btn.connect("clicked", self._on_save_key, provider, entry, status)
@@ -1528,6 +1512,24 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
             entry.add_suffix(save_btn)
             entry.add_suffix(clear_btn)
             grp.add(entry)
+
+        # Resolve the keyring state off the UI thread: Secret lookups are
+        # blocking D-Bus calls and a locked keyring can stall them for a long
+        # time while the page is being built.
+        def resolve_pills() -> None:
+            for provider, pill in pending_key_pills:
+                configured = has_api_key_sync(provider)
+
+                def apply(pill: Gtk.Label = pill, configured: bool = configured) -> bool:
+                    pill.set_label("Saved" if configured else "Not Set")
+                    for cls in ("pill-green", "pill-amber"):
+                        pill.remove_css_class(cls)
+                    pill.add_css_class("pill-green" if configured else "pill-amber")
+                    return GLib.SOURCE_REMOVE
+
+                GLib.idle_add(apply)
+
+        threading.Thread(target=resolve_pills, daemon=True).start()
 
         box.append(grp)
         return self._wrap_page(
@@ -2629,8 +2631,11 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
                 other.unselect_all()
         child = self.stack.get_child_by_name(row._page_id)
         if child:
+            # Single animation: the stack's own short crossfade. A second
+            # spring-driven opacity animation on the whole page doubled the
+            # compositing work (software rendering) and made switches feel
+            # mushy; if it ever failed to play, the page stayed invisible.
             self.stack.set_visible_child(child)
-            self._spring_reveal(child)
 
     def _jump_to(self, page_id: str) -> None:
         row = self._nav_rows.get(page_id)
