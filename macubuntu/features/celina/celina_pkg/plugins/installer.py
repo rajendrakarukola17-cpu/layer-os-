@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 import stat
 import tempfile
 from pathlib import Path
@@ -164,16 +163,11 @@ def install_plugin(src: Path, dest_root: Path) -> Path:
     target = dest_root / manifest.id
     if target.exists():
         raise FileExistsError(f"plugin already installed: {target}")
-    staging = Path(tempfile.mkdtemp(dir=dest_root, prefix=".plugin-"))
-    try:
+    with tempfile.TemporaryDirectory(dir=dest_root, prefix=".plugin-") as tmp:
+        staging = Path(tmp)
         _copy_source(src, staging)
         copied_manifest = PluginManifest.load(staging / "plugin.json")
         if copied_manifest != manifest:
             raise ManifestError("plugin manifest changed during installation")
         staging.replace(target)
-    except BaseException:
-        # `staging` is the private directory created above under dest_root;
-        # cleanup is scoped to that generated path, never to plugin input.
-        shutil.rmtree(staging, ignore_errors=True)
-        raise
     return target

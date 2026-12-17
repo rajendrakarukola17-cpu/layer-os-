@@ -43,7 +43,7 @@ piper-hi_IN-priyamvada-medium-json|file|https://huggingface.co/rhasspy/piper-voi
 owl|git|https://github.com/seemoo-lab/owl.git|0ee3263f944ea721c355f826aa90d636d012a512|-|2026-11-15|GPL-3.0 (seemoo-lab/owl, PGP-verified commit, archived AWDL research repo)
 opendrop|git|https://github.com/seemoo-lab/opendrop.git|11fe7ba7861093b302bc0637e8cb10adf2d29337|-|2026-11-15|GPL-3.0 (seemoo-lab/opendrop, PGP-verified commit, AirDrop protocol research)
 findmy-py|git|https://github.com/malmeloo/FindMy.py.git|22e4879426f97c9b0a1a33b22dac34ef0cf3d02f|-|2026-11-15|MIT (malmeloo/FindMy.py v0.10.2, SSH-verified commit, Find My BLE research)
-anisette-v3-server|docker|https://hub.docker.com/r/dadoum/anisette-v3-server|latest|d551c75454bcbee68dc262d4247d5f87fa309dfc8f2125644d333c648596e3c7|2026-11-15|MPL-2.0 (dadoum/anisette-v3-server multi-arch OCI manifest index digest)
+anisette-v3-server|docker|https://hub.docker.com/r/dadoum/anisette-v3-server|sha256:d551c75454bc|d551c75454bcbee68dc262d4247d5f87fa309dfc8f2125644d333c648596e3c7|2026-11-15|MPL-2.0 (dadoum/anisette-v3-server multi-arch OCI manifest index digest, resolved from :latest)
 
 # --- Built-In Celina AI Models (GGUF / fasttext / ONNX / safetensors) ---
 # Commit-pinned HuggingFace resolve URLs; SHA-256 MUST be verified before first load.
@@ -53,11 +53,17 @@ anisette-v3-server|docker|https://hub.docker.com/r/dadoum/anisette-v3-server|lat
 # --- MCP Packages via uvx (PyPI wheels, pinned + SHA-256 verified) ---
 mcp-shadow-vision|uvx|https://pypi.org/pypi/shadow-vision/json|0.1.0|2384ab65ea7c597fcd637699df99e76c798b1d0d3270b844132bea4c27ac3781|2026-11-14|MIT (shadow-vision PyPI)
 mcp-kwin|uvx|https://pypi.org/pypi/kwin-mcp/json|0.12.0|105d14641a423d1f613861397eba78757b6efa6e237e498fb92b9b6b2d061976|2026-11-14|MIT (kwin-mcp PyPI)
-mcp-server-git|uvx|https://pypi.org/pypi/mcp-server-git/json|2026.11.18|4a1b5ee4edbc657eddec4b3ba809e458b50a03150f0295c3eaad426c8a19ffc2|2026-11-14|MIT (mcp-server-git PyPI)
+mcp-server-git|uvx|https://pypi.org/pypi/mcp-server-git/json|2026.11.27|8a360969892c06388f6260c46ac1ceff3b6c10ecadfd35c5fc9ca0f8d35a36e3|2026-12-16|MIT (mcp-server-git PyPI)
+mcp-server-fetch|uvx|https://pypi.org/pypi/mcp-server-fetch/json|2026.11.27|5e7aafb9077b5d3528a82d45292ef7d7453b65eb0995286ab5f2cb01582ba4ad|2026-12-16|MIT (mcp-server-fetch PyPI)
 mcp-server-sqlite|uvx|https://pypi.org/pypi/mcp-server-sqlite/json|2025.4.25|5ba5706aa29d249a3cde8226577e021c07792d3198e9db40fd005578d2a0801d|2026-11-14|MIT (mcp-server-sqlite PyPI)
-mcp-server-time|uvx|https://pypi.org/pypi/mcp-server-time/json|2026.11.18|acb3ba2e0faf812ce49989fbe74d363501cf7720c8d7a103debef9815e838a34|2026-11-14|MIT (mcp-server-time PyPI)
+mcp-server-time|uvx|https://pypi.org/pypi/mcp-server-time/json|2026.11.27|2166a84f10d0f0be374f1dd7346a022f68e6229332487a2040aafd9aa2616080|2026-12-16|MIT (mcp-server-time PyPI)
 
 # --- MCP Packages via npm (tarballs, pinned + SHA-256 verified) ---
 mcp-playwright|npm|https://registry.npmjs.org/@playwright/mcp/-/mcp-0.0.86.tgz|0.0.86|a72b824664ebf803f3ae57ad9500a50ede12af44203482e74bcc64f9149d6ea1|2026-11-14|Apache-2.0 (@playwright/mcp npm)
 mcp-context7|npm|https://registry.npmjs.org/@upstash/context7-mcp/-/context7-mcp-4.7.3.tgz|4.7.3|ffa998e5c835fc5eff2ae59770531340e4d7ed42be00740c52893097425548af|2026-11-14|MIT (@upstash/context7-mcp npm)
 mcp-linux-system|npm|https://registry.npmjs.org/linux-system-mcp/-/linux-system-mcp-1.2.1.tgz|1.2.1|86de583a95390b99cc78e308ac7408d77e87a7e09e1e5803bd37f5409dfefc4e|2026-11-14|MIT (linux-system-mcp npm)
+mcp-filesystem|npm|https://registry.npmjs.org/@modelcontextprotocol/server-filesystem/-/server-filesystem-2.4.1.tgz|2.4.1|b8345a2ff1ccab2eb838a923f667e85b390c169898e5392849fce64559cb5d31|2026-12-16|MIT / Apache-2.0 (modelcontextprotocol/servers npm; see upstream LICENSE)
+mcp-memory|npm|https://registry.npmjs.org/@modelcontextprotocol/server-memory/-/server-memory-2.2.2.tgz|2.2.2|5cb71952f73f86d58477dd5fbc78f2168a20b158221d8be201032d2015a182cf|2026-12-16|MIT / Apache-2.0 (modelcontextprotocol/servers npm; see upstream LICENSE)
+mcp-sequential-thinking|npm|https://registry.npmjs.org/@modelcontextprotocol/server-sequential-thinking/-/server-sequential-thinking-2.2.0.tgz|2.2.0|7179c26a1a9fe99769832daeb41477cdd1e80f6e2d0301528c5b39888becd22d|2026-12-16|MIT / Apache-2.0 (modelcontextprotocol/servers npm; see upstream LICENSE)
+mcp-homeassistant|npm|https://registry.npmjs.org/home-assistant-mcp-server/-/home-assistant-mcp-server-1.0.2.tgz|1.0.2|57294b6c93e476ae218a616018b2d59636aa286d6e0bc59a2116951aace80c17|2026-12-16|MIT (home-assistant-mcp-server npm)
+mcp-n8n|npm|https://registry.npmjs.org/n8n/-/n8n-2.50.14.tgz|2.50.14|7a793f1325fa290deacba50e372e22424b918c237f80a33486cd5c85a2de7202|2026-12-16|Sustainable Use License (n8n npm; non-OSI; opt-in disabled by default)

@@ -46,7 +46,7 @@ pyaudio==0.2.14
 psutil==7.2.2
 
 # JSON Schema validation (Gear 0.5 intent validation requires this).
-# Pinned in requirements.txt (4.25.1) — NOT duplicated here. pip-audit fails
+# Pinned in requirements.txt (4.26.0) — NOT duplicated here. pip-audit fails
 # the whole scan when the same package appears in two files it resolves
 # together ("package jsonschema has duplicate requirements"), and two pins for
 # one package are unsatisfiable for `pip install -r core -r optional`.

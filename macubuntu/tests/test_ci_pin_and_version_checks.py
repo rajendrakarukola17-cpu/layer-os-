@@ -164,3 +164,21 @@ class TestOriginalDevVsRuntimeBugStillCaught(unittest.TestCase):
             with self.subTest(lock=lock), tempfile.TemporaryDirectory() as td:
                 code = _run_guard(Path(td), runtime="pypdf==7.2.0\n", lock=lock)
                 self.assertEqual(code, 1)
+
+    def test_tier_b_lock_cannot_drift_from_tier_b_requirements(self):
+        import tempfile
+
+        for lock_txt, expected in (
+            ("cryptography==50.0.2\n", 0),
+            ("cryptography==50.0.0\n", 1),
+            ("", 1),
+        ):
+            with self.subTest(lock_txt=lock_txt), tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                (root / "macubuntu" / "tools").mkdir(parents=True, exist_ok=True)
+                (root / "macubuntu/tools/requirements-tier-b.txt").write_text(
+                    "cryptography==50.0.2\n"
+                )
+                (root / "macubuntu/tools/requirements-tier-b.lock").write_text(lock_txt)
+                code = _run_guard(root)
+                self.assertEqual(code, expected)

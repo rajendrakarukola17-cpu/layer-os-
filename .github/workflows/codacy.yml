@@ -17,9 +17,10 @@
 # codacy/analysis-cli-action), which runs tools natively — no Docker,
 # no Codacy account — with the committed local configuration in
 # .codacy/codacy.config.json (created with `codacy-analysis init
-# --auto`). The run is restricted to the two security-relevant tools
-# for this repo's stack: Bandit (Python) and ShellCheck (shell
-# installers/stages).
+# --auto`). The run covers the security-relevant CLI tools configured in
+# `.codacy/codacy.config.json` for this repo's stack: Bandit (Python),
+# ShellCheck (shell installers/stages), and Trivy (vulnerabilities &
+# secrets).
 #
 # Fail-closed by design: the verify step below rejects a missing or
 # empty SARIF, so a tool that fails to run fails the job. Nothing is
@@ -57,15 +58,15 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
-      # Execute Codacy Analysis CLI (Bandit + ShellCheck) and generate
+      # Execute Codacy Analysis CLI (Bandit + ShellCheck + Trivy) and generate
       # a SARIF output with the security issues identified.
-      - name: Run Codacy Analysis CLI (Bandit + ShellCheck)
+      - name: Run Codacy Analysis CLI (Bandit + ShellCheck + Trivy)
         uses: codacy/analysis-cli-action@5232ed30dc14ee9c2ebce29ebf47b60836b878a8 # v1.0.0
         with:
           # Committed local configuration; no Codacy account/token needed
           config-source: local
           config-file: .codacy/codacy.config.json
-          tool: Bandit, shellcheck
+          tool: Bandit, shellcheck, Trivy
           format: sarif
           output: results.sarif
           # Pinned for reproducible runs (verified locally end-to-end)
@@ -94,12 +95,18 @@ jobs:
               sys.exit("Codacy produced an empty SARIF (0 runs) — no tool "
                        "results to upload. This is a failure, not a clean scan.")
           results = sum(len(run.get("results") or []) for run in runs)
-          print(f"SARIF usable: {len(runs)} run(s), {results} result(s).")
+          tools = sorted(
+              (run.get("tool") or {}).get("driver", {}).get("name", "?") for run in runs
+          )
+          print(
+              f"SARIF usable: {len(runs)} run(s), {results} result(s), "
+              f"tools_with_findings={tools} (Codacy omits 0-finding tools from SARIF runs)."
+          )
           PY
 
       # Upload the SARIF file generated in the previous step
       - name: Upload SARIF results file
-        uses: github/codeql-action/upload-sarif@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           sarif_file: results.sarif
           category: codacy

@@ -190,3 +190,27 @@ def test_installer_refuses_file_swapped_to_symlink_after_validation(tmp_path, mo
     assert outside.read_text(encoding="utf-8") == "private external fixture"
     assert not (tmp_path / "dest/swap.link/main.py").exists()
     assert not list((tmp_path / "dest").glob(".plugin-*"))
+
+
+def test_installer_cleans_staging_dir_on_copy_failure(tmp_path, monkeypatch) -> None:
+    from celina_pkg.plugins import installer
+
+    src = _write_plugin(tmp_path / "src", "fail.copy")
+    nested = src / "sub" / "deep"
+    nested.mkdir(parents=True)
+    (nested / "notes.txt").write_text("hi", encoding="utf-8")
+    dest_root = tmp_path / "dest"
+
+    orig_copy = installer._copy_file_at
+    calls = {"n": 0}
+
+    def flaky_copy(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] >= 2:
+            raise OSError("disk full")
+        return orig_copy(*args, **kwargs)
+
+    monkeypatch.setattr(installer, "_copy_file_at", flaky_copy)
+    with pytest.raises(OSError, match="disk full"):
+        install_plugin(src, dest_root)
+    assert list(dest_root.iterdir()) == []

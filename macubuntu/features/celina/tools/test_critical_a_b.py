@@ -206,31 +206,15 @@ def test_a6_money_not_float():
 
 
 def test_b1_no_rm_rf_in_plugins():
-    """B1: No broad deletion; allow cleanup only of a private generated stage."""
+    """B1: No rm -rf, find -delete, or shutil.rmtree in plugins."""
     destructive = []
     for py_file in sorted((CELINA_PKG / "plugins").glob("*.py")):
         source = py_file.read_text()
-        safe_stage_cleanup = (
-            py_file.name == "installer.py"
-            and re.search(
-                r"staging\s*=\s*Path\(tempfile\.mkdtemp\(dir=dest_root,\s*prefix=",
-                source,
-            )
-            is not None
-            and re.search(r"shutil\.rmtree\(staging,\s*ignore_errors=True\)", source) is not None
-            and "staging.replace(target)" in source
-        )
         for pattern in ("rm -rf", "find .* -delete", "shutil.rmtree"):
             if re.search(pattern, source, re.IGNORECASE):
-                if pattern == "shutil.rmtree" and safe_stage_cleanup:
-                    continue
                 destructive.append((py_file.name, pattern))
     passed = len(destructive) == 0
-    detail = (
-        f"found={destructive}"
-        if destructive
-        else "none found (private generated staging cleanup is narrowly scoped)"
-    )
+    detail = f"found={destructive}" if destructive else "none found"
     record("B1 no_rm_rf_in_plugins", passed, detail)
 
 

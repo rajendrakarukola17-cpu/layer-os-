@@ -103,7 +103,7 @@ macubuntu/
 │   └── detect.sh                      # Ubuntu version, RAM, CPU vendor, root FS (Btrfs/ext4), laptop/hibernate+LUKS+ZRAM swap guard, dual-boot Windows, VA-API vainfo, AMD GPU, Wayland/X11 & PipeWire detection
 │
 ├── system/                            # Declarative OS configs, capability manifest & supply-chain lockfiles
-│   ├── download-locks.sha256          # Exact 40-char commit SHAs, 64-char SHA-256 artifacts & Anisette Docker OCI digest (24 pinned entries; 0 floating URLs)
+│   ├── download-locks.sha256          # Exact 40-char commit SHAs, 64-char SHA-256 artifacts & Anisette Docker OCI digest (38 pinned entries; 0 floating URLs)
 │   ├── capabilities/manifest.sha256   # Legacy per-tool registry (not the capability JSON checksum)
 │   ├── sysctl/99-macubuntu-vm.conf    # Authoritative ZRAM + bounded dirty-bytes + BBR/fq + inotify sysctl profile
 │   ├── environment.d/90-macubuntu-smooth.conf # Native Wayland acceleration (Electron/Firefox/Qt/SDL)

@@ -131,9 +131,9 @@ are fixed and independently reviewed.
 
 ### R05 — Optional n8n unit invokes an unversioned `npx`
 
-**New source observation; activation not checked.**
-[`celina-mcp-n8n.service`](../macubuntu/system/systemd/celina-mcp-n8n.service)
-is labeled opt-in/default-off and has `ExecStart=/usr/bin/env npx -y n8n`, with
+**Partially mitigated (version-pinned); integrity & runtime remain open.**
+At review time [`celina-mcp-n8n.service`](../macubuntu/system/systemd/celina-mcp-n8n.service)
+was labeled opt-in/default-off and had `ExecStart=/usr/bin/env npx -y n8n`, with
 no version or artifact integrity in that command. Depending on the environment,
 `npx` may use a local/cache package or obtain a package at execution time; this
 was not run or installed in this review. It is a supply-chain and repeatability
@@ -141,6 +141,14 @@ risk for this optional path, not evidence that the service is enabled. Inventory
 actual package resolution, credentials, network exposure, licensing and unit
 activation, then design a version- and integrity-controlled, reviewable opt-in
 path or keep it disabled; do not run it to establish readiness.
+
+Subsequent update: `ExecStart` is now version-pinned to
+`npx -y n8n@2.50.14` with its npm tarball SHA-256 recorded in
+[`download-locks.sha256`](../macubuntu/system/download-locks.sha256)
+(`mcp-n8n`; Sustainable Use License, non-OSI; requires Node `>= 24.0.0`). The
+unit remains opt-in and disabled by default; `npx` does not verify tarball
+integrity or transitive npm dependencies at runtime, and live execution remains
+**NOT VERIFIED**.
 
 ### R06 — Writer exclusion, installation and data recovery are incomplete
 
