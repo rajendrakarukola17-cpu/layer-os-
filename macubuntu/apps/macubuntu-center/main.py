@@ -105,6 +105,7 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         self._wiper: Optional[SystemWiper] = None
         self._install_in_progress: bool = False
         self._wipe_in_progress: bool = False
+        self._finish_refresh_pending: bool = False
         self._install_offline_mode: bool = False
         self._install_staged_bundles: list[Path] = []
         self._install_selected_stages: list[str] = []
@@ -234,7 +235,7 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
 
         self.stack = Gtk.Stack(
             transition_type=Gtk.StackTransitionType.CROSSFADE,
-            transition_duration=190,
+            transition_duration=120,
         )
 
         self._build_sidebar()
@@ -349,17 +350,6 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
     # ------------------------------------------------------------------ #
     # Page helpers
     # ------------------------------------------------------------------ #
-    def _spring_reveal(self, widget: Gtk.Widget) -> None:
-        """Crisp Apple-like spring opacity reveal."""
-        widget.set_opacity(0.0)
-        target = Adw.CallbackAnimationTarget.new(
-            lambda v: widget.set_opacity(max(0.0, min(1.0, v)))
-        )
-        anim = Adw.SpringAnimation.new(
-            widget, 0.0, 1.0, Adw.SpringParams.new(0.88, 1.0, 380.0), target
-        )
-        anim.play()
-
     def _wrap_page(self, title: str, subtitle: str, body: Gtk.Widget) -> Gtk.ScrolledWindow:
         outer = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL,
@@ -1487,6 +1477,7 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
     # -- Page 4: API Keys (GNOME Keyring / libsecret Vault) -- #
     def _page_apikeys(self) -> Gtk.Widget:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        pending_key_pills: list[tuple[str, Gtk.Label]] = []
 
         grp = Adw.PreferencesGroup(
             title="Cloud Provider Keys (GNOME Keyring Vault)",
@@ -1503,15 +1494,9 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
             ("custom_lan", "Custom OpenAI-Compatible / LAN RPC"),
         ]:
             entry = Adw.PasswordEntryRow(title=label)
-            configured = has_api_key_sync(provider)
-            status = Gtk.Label(
-                label="Saved" if configured else "Not Set",
-                valign=Gtk.Align.CENTER,
-            )
+            status = Gtk.Label(label="Checking…", valign=Gtk.Align.CENTER)
             status.add_css_class("pill")
-            status.add_css_class(
-                "pill-green" if configured else "pill-amber"
-            )
+            pending_key_pills.append((provider, status))
 
             save_btn = Gtk.Button(label="Save", valign=Gtk.Align.CENTER)
             save_btn.connect("clicked", self._on_save_key, provider, entry, status)
@@ -1527,6 +1512,24 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
             entry.add_suffix(save_btn)
             entry.add_suffix(clear_btn)
             grp.add(entry)
+
+        # Resolve the keyring state off the UI thread: Secret lookups are
+        # blocking D-Bus calls and a locked keyring can stall them for a long
+        # time while the page is being built.
+        def resolve_pills() -> None:
+            for provider, pill in pending_key_pills:
+                configured = has_api_key_sync(provider)
+
+                def apply(pill: Gtk.Label = pill, configured: bool = configured) -> bool:
+                    pill.set_label("Saved" if configured else "Not Set")
+                    for cls in ("pill-green", "pill-amber"):
+                        pill.remove_css_class(cls)
+                    pill.add_css_class("pill-green" if configured else "pill-amber")
+                    return GLib.SOURCE_REMOVE
+
+                GLib.idle_add(apply)
+
+        threading.Thread(target=resolve_pills, daemon=True).start()
 
         box.append(grp)
         return self._wrap_page(
@@ -2471,24 +2474,33 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         )
 
     def _on_stack_visible_child(self, stack: Gtk.Stack, _pspec) -> None:
-        """Rebuild the finish page when it becomes visible (avoids stale values)."""
+        """Rebuild the finish page when it becomes visible (avoids stale values).
+
+        The refresh is deferred to an idle callback behind a pending flag:
+        doing it synchronously here re-entered this handler (the refresh
+        removes/re-adds the visible child and re-selects it), which looped
+        forever and froze the window on the Install Summary page.
+        """
         child = stack.get_visible_child()
-        if child is None:
+        if child is None or self._finish_refresh_pending:
             return
         # Check if the visible child is the finish page wrapper
         finish_child = stack.get_child_by_name("finish")
         if child is finish_child:
-            self._refresh_finish_page()
+            self._finish_refresh_pending = True
+            GLib.idle_add(self._refresh_finish_page)
 
-    def _refresh_finish_page(self) -> None:
-        """Rebuild the finish page with current install settings."""
+    def _refresh_finish_page(self) -> bool:
+        """Rebuild the finish page with current install settings (idle task)."""
+        self._finish_refresh_pending = False
         old_child = self.stack.get_child_by_name("finish")
         if old_child is None:
-            return
+            return GLib.SOURCE_REMOVE
         self.stack.remove(old_child)
         new_child = self._page_finish()
         self.stack.add_named(new_child, "finish")
         self.stack.set_visible_child_name("finish")
+        return GLib.SOURCE_REMOVE
 
     # -- Page: Reset to Ubuntu (System Wipe) -- #
     def _page_reset(self) -> Gtk.Widget:
@@ -2619,8 +2631,11 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
                 other.unselect_all()
         child = self.stack.get_child_by_name(row._page_id)
         if child:
+            # Single animation: the stack's own short crossfade. A second
+            # spring-driven opacity animation on the whole page doubled the
+            # compositing work (software rendering) and made switches feel
+            # mushy; if it ever failed to play, the page stayed invisible.
             self.stack.set_visible_child(child)
-            self._spring_reveal(child)
 
     def _jump_to(self, page_id: str) -> None:
         row = self._nav_rows.get(page_id)
@@ -2657,17 +2672,21 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
             "celina-memory.service",
             "celina-self-improve.timer",
         ]
-        stopped = 0
-        for svc in services:
-            r = subprocess.run(
-                ["systemctl", "--user", "stop", svc],
-                check=False, capture_output=True,
+        def worker() -> None:
+            stopped = 0
+            for svc in services:
+                r = subprocess.run(
+                    ["systemctl", "--user", "stop", svc],
+                    check=False, capture_output=True, timeout=30,
+                )
+                if r.returncode == 0:
+                    stopped += 1
+            GLib.idle_add(
+                self._toast,
+                f"Emergency pause: {stopped}/{len(services)} Celina service(s) stopped.",
             )
-            if r.returncode == 0:
-                stopped += 1
-        self._toast(
-            f"Emergency pause: {stopped}/{len(services)} Celina service(s) stopped."
-        )
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def _on_unload_models(self, _btn: Gtk.Button) -> None:
         def worker() -> None:
@@ -2839,6 +2858,8 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         sock_path = f"/run/user/{uid}/celina/app_nap.sock"
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                # Never block the UI thread on a stalled peer.
+                s.settimeout(2.0)
                 s.connect(sock_path)
                 s.sendall(json.dumps(request).encode())
                 data = s.recv(65536)
@@ -2934,6 +2955,8 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         sock_path = f"/run/user/{self._get_uid()}/celina/snapshot.sock"
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                # Never block the UI thread on a stalled peer.
+                s.settimeout(2.0)
                 s.connect(sock_path)
                 s.sendall(json.dumps(request).encode())
                 data = s.recv(65536)
@@ -3602,17 +3625,26 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         )
 
         def run_wipe() -> None:
-            self._wiper.wipe()
-            GLib.idle_add(self._on_wipe_complete)
+            ok = self._wiper.wipe()
+            GLib.idle_add(self._on_wipe_complete, ok)
 
         threading.Thread(target=run_wipe, daemon=True).start()
 
-    def _on_wipe_complete(self) -> None:
+    def _on_wipe_complete(self, ok: bool) -> None:
         self._wipe_in_progress = False
-        self._reset_reboot_btn.set_sensitive(True)
-        self._reset_reboot_btn.set_visible(True)
-        self._reset_status_label.set_label("Wipe complete — reboot to return to stock Ubuntu")
-        self._toast("System reset complete! Please restart your system.")
+        if ok:
+            self._reset_reboot_btn.set_sensitive(True)
+            self._reset_reboot_btn.set_visible(True)
+            self._reset_status_label.set_label("Wipe complete — reboot to return to stock Ubuntu")
+            self._toast("System reset complete! Please restart your system.")
+        else:
+            # Never claim success when targets were refused or failed (the
+            # old code showed "Wipe complete" unconditionally).
+            self._reset_wipe_btn.set_sensitive(self._install_wipe_confirm == "WIPE")
+            self._reset_status_label.set_label(
+                "Wipe finished with errors — see the status lines above and retry"
+            )
+            self._toast("Reset did not fully complete.", level="error")
 
     def _append_log(self, text: str) -> None:
         end = self.update_log_buf.get_end_iter()

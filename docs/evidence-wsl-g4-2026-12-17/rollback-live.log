@@ -1,0 +1,33 @@
+apt
+avahi-daemon
+bash
+coreutils
+dbus-user-session
+dpkg
+gnome-shell
+network-manager
+pipewire
+pipewire-pulse
+python3
+python3-minimal
+python3-pip
+python3-venv
+sudo
+systemd
+
+=== rollback: celina-ai ===
+  ..    unit removed: celina.service
+  ..    unit removed: celina-eventd.service
+  ..    apt: nothing to remove
+  OK   rolled back: celina-ai
+
+=== rollback: core ===
+  ..    apt keep (protected core package): python3
+  ..    apt keep (protected core package): python3-pip
+  ..    apt keep (protected core package): python3-venv
+  ..    apt: nothing to remove
+  OK   rolled back: core
+  ..    kept Celina venv at /home/owner/.local/share/celina/venv (use --purge-venv to remove; no user data lives there)
+
+  OK   rollback complete
+verify: ops/bin/healthy 2>/dev/null || ops/bin/health_check.sh

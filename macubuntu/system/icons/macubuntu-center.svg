@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="mcBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b1020"/>
+      <stop offset="50%" stop-color="#122036"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="mcGlow" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="50%" stop-color="#a855f7"/>
+      <stop offset="100%" stop-color="#f472b6"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="28" fill="url(#mcBg)" stroke="url(#mcGlow)" stroke-width="3"/>
+  <!-- control sliders: the Center's own mark (distinct from Celina's star) -->
+  <g stroke-linecap="round" fill="none">
+    <line x1="34" y1="44" x2="94" y2="44" stroke="#334155" stroke-width="7"/>
+    <line x1="34" y1="44" x2="58" y2="44" stroke="url(#mcGlow)" stroke-width="7"/>
+    <line x1="34" y1="64" x2="94" y2="64" stroke="#334155" stroke-width="7"/>
+    <line x1="34" y1="64" x2="78" y2="64" stroke="url(#mcGlow)" stroke-width="7"/>
+    <line x1="34" y1="84" x2="94" y2="84" stroke="#334155" stroke-width="7"/>
+    <line x1="34" y1="84" x2="46" y2="84" stroke="url(#mcGlow)" stroke-width="7"/>
+  </g>
+  <g fill="#e2e8f0" stroke="#0b1020" stroke-width="2">
+    <circle cx="58" cy="44" r="9"/>
+    <circle cx="78" cy="64" r="9"/>
+    <circle cx="46" cy="84" r="9"/>
+  </g>
+</svg>

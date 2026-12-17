@@ -4,7 +4,8 @@ Usage: python -m celina_pkg.download_models [--models-dir PATH]
 
 The CLI path overrides CELINA_MODELS_DIR, which overrides the layout-derived
 models/ default. Downloads require nonempty, format-checked files and record
-SHA-256 values in SHA256SUMS.gear0. Pinned digests are checked; unpinned
+SHA-256 values in SHA256SUMS.gear0. Pinned digests are checked; entries with a
+pinned revision download from that immutable commit instead of main; unpinned
 entries require explicit opt-in and their recorded hash does not authenticate
 their origin. Model URLs and runtime compatibility require separate review.
 """
@@ -22,17 +23,19 @@ import urllib.request
 import fcntl
 from pathlib import Path
 
-# filename -> (hf_repo, hf_path, pinned_sha256_or_None, approx_bytes)
-MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
+# filename -> (hf_repo, hf_path, pinned_revision_or_None, pinned_sha256_or_None, approx_bytes)
+MANIFEST: dict[str, tuple[str, str, str | None, str | None, int]] = {
     "bekko-embedding-a8m.onnx": (
         "hotchpotch/bekko-embedding-v1-a8m",
         "onnx/model.onnx",
+        "c721113d59a1d91b447450324f51c4b3332c924a",
         "96d8cc6199e96357b21b2fb12f6d7ffd2d4abc7b182fe94b5468fbd6dc819af7",
         130099079,
     ),
     "tinybert-l2-msmarco.int8.onnx": (
         "cross-encoder/ms-marco-TinyBERT-L2-v2",
         "onnx/model_qint8_avx512.onnx",
+        "81d1926f67cb8eee2c2be17ca9f793c7c3bd20cc",
         "7497b40504d425ef6482693039690106dca4f1f8d88fb5c4aedd63e73ed6ef68",
         4518071,
     ),
@@ -40,11 +43,13 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
         "katanemo/Arch-Router-1.5B.gguf",
         "Arch-Router-1.5B-Q3_K_M.gguf",
         None,
+        None,
         824178112,
     ),
     "gliner2-edge-multi.int8.onnx": (
         "urchade/gliner2_multi-v1",
         "gliner2-edge-multi.int8.onnx",
+        None,
         None,
         280 * 1024 * 1024,
     ),
@@ -61,18 +66,21 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     "qwen3.5-0.8b-q5_k_m.gguf": (
         "unsloth/Qwen3.5-0.8B-GGUF",  # UNVERIFIED
         "Qwen3.5-0.8B-Q5_K_M.gguf",  # UNVERIFIED — confirmed case from HF tree
+        "6ab461498e2023f6e3c1baea90a8f0fe38ab64d0",
         "c3ef5827b322c4be08a3a26ce424460d8b37daf593356c2cc1f4e40a7ab0581b",
         590057728,
     ),
     "botpsy-0.8b-q4_k_m.gguf": (
         "qvac/BotPsy-0.8B-GGUFs",  # UNVERIFIED
         "botpsy-0.8b-q4_k_m-imat.gguf",  # UNVERIFIED — only Q4 variant published (imat)
+        "17bb36aa29c58fcde8e321aaaad3f2f7372aa655",
         "482db2dfdbc8ab7db3d3216fd8ef071d7381dd8547aff9933bc03312839d4d83",
         529296960,
     ),
     "smollm2-135m-q4_k_m.gguf": (
         "bartowski/SmolLM2-135M-Instruct-GGUF",
         "SmolLM2-135M-Instruct-Q4_K_M.gguf",
+        "09816acd5d99df7be770d85ea30822623dab342c",
         "2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d",
         105454432,
     ),
@@ -80,17 +88,20 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
         "LiquidAI/LFM2.5-1.2B-Thinking-GGUF",  # UNVERIFIED
         "LFM2.5-1.2B-Thinking-Q4_K_M.gguf",  # UNVERIFIED
         None,
+        None,
         730899072,
     ),
     "sensevoice-small-q8_0.gguf": (
         "lovemefan/sense-voice-gguf",  # UNVERIFIED
         "sense-voice-small-q8_0.gguf",  # UNVERIFIED
+        "c3dc3564b1795b03f4c2cfa8549af5797faca4ad",
         "f92beb119d07e42a96e3fbe6fbbb172910026f26b724c2b10fd75654c23d6912",
         291985952,
     ),
     "svara-tts-v1.gguf": (
         "mradermacher/svara-tts-v1-GGUF",  # UNVERIFIED
         "svara-tts-v1.Q4_K_M.gguf",  # UNVERIFIED
+        "97a29a804ce4e369efa7a16bb4cf9e309300aa3e",
         "1326a7ea31dc44ac85bcd3726405d715b72619496e23d5d031a1de6ff2a6a496",
         2092568928,
     ),
@@ -105,6 +116,7 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     "qwen3.5-9b-q4_k_m.gguf": (
         "unsloth/Qwen3.5-9B-GGUF",
         "Qwen3.5-9B-Q4_K_M.gguf",
+        "3885219b6810b007914f3a7950a8d1b469d598a5",
         "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
         5680522464,
     ),
@@ -112,6 +124,7 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     "qwen3.5-9b-q6_k.gguf": (
         "unsloth/Qwen3.5-9B-GGUF",
         "Qwen3.5-9B-Q6_K.gguf",
+        "3885219b6810b007914f3a7950a8d1b469d598a5",
         "91898433cf5ce0a8f45516a4cc3e9343b6e01d052d01f684309098c66a326c59",
         7458301152,
     ),
@@ -119,6 +132,7 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     "qwen3.5-32b-q4_k_m.gguf": (
         "Qwen/Qwen3.5-32B-GGUF",
         "qwen3.5-32b-q4_k_m.gguf",
+        None,
         None,  # TODO: pin SHA-256 after verifying on a networked host
         19440000000,
     ),
@@ -126,6 +140,7 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     "qwen3.5-coder-7b-q4.gguf": (
         "Qwen/Qwen3.5-Coder-7B-GGUF",
         "qwen3.5-coder-7b-q4_k_m.gguf",
+        None,
         None,  # TODO: pin SHA-256 after verifying on a networked host
         4724000000,
     ),
@@ -133,6 +148,7 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     "phi-4-mini-3.8b-q4.gguf": (
         "unsloth/Phi-4-mini-instruct-GGUF",
         "Phi-4-mini-instruct-Q4_K_M.gguf",
+        "78eb92a46fc37e6b524df991ed9aca9bc6aa7b80",
         "88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a",
         2491874272,
     ),
@@ -140,6 +156,7 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     "qwen2.5-coder-3b-q4.gguf": (
         "Qwen/Qwen2.5-Coder-3B-Instruct-GGUF",
         "qwen2.5-coder-3b-instruct-q4_k_m.gguf",
+        None,
         None,  # TODO: pin SHA-256 after verifying on a networked host
         2104932800,
     ),
@@ -147,6 +164,7 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     "skywork-or1-math-7b-q4.gguf": (
         "lmstudio-community/Skywork-OR1-Math-7B-GGUF",
         "Skywork-OR1-Math-7B-Q4_K_M.gguf",
+        None,
         None,  # TODO: pin SHA-256 after verifying on a networked host
         4683073536,
     ),
@@ -154,6 +172,7 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     "llama-3.2-3b-sql-instruct-q4.gguf": (
         "brittlewis12/Llama-3.2-3B-Instruct-GGUF",
         "llama-3.2-3b-instruct.Q4_K_M.gguf",
+        None,
         None,  # TODO: pin SHA-256 after verifying on a networked host
         2019000000,
     ),
@@ -161,6 +180,7 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     "tablegpt2-7b-q4.gguf": (
         "QuantFactory/TableGPT2-7B-GGUF",
         "TableGPT2-7B.Q4_K_M.gguf",
+        "98dcc4f890f7804ab91e180418fdd5c19f4a16f1",
         "eb2056a0ae5b2a7c3764473a9d4bc341ed91fa9b63d7af1730b074738c7b5bb5",
         4683073824,
     ),
@@ -168,6 +188,7 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     "nuextract-1.5-q4.gguf": (
         "QuantFactory/NuExtract-GGUF",
         "NuExtract.Q4_K_M.gguf",
+        "b9b5b5fc83b333becbaba7b44109781876090bed",
         "52849c343580511b08e69f05a42381a2d9346ba99081d1094b1eab5e1e3838f8",
         2393231168,
     ),
@@ -175,6 +196,7 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     "qwen3.5-2b-vision-q4.gguf": (
         "unsloth/Qwen3.5-2B-GGUF",
         "Qwen3.5-2B-Q4_K_M.gguf",
+        "f6d5376be1edb4d416d56da11e5397a961aca8ae",
         "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
         1280835840,
     ),
@@ -182,6 +204,7 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     "paddleocr-vl-0.9b-q4.gguf": (
         "PaddlePaddle/PaddleOCR-VL-1.8-GGUF",
         "PaddleOCR-VL-1.8-GGUF.gguf",
+        "160d75aebaf1c56c6bd3b8b195e14d2a2b9b52a2",
         "01583c92c074f87c87b6b79f40097848fdc79c752eb312dd77dfed4af61414ac",
         935768736,
     ),
@@ -189,6 +212,7 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     "lfm2.5-vl-3b-q4.gguf": (
         "LiquidAI/LFM2.5-VL-3B-GGUF",
         "LFM2.5-VL-3B-Q4_K_M.gguf",
+        None,
         None,  # TODO: pin SHA-256 after verifying on a networked host
         1674455072,
     ),
@@ -196,20 +220,23 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     "yolov11-nano.onnx": (
         "ultralytics/yolo11",
         "yolo11n.onnx",
+        None,
         None,  # TODO: pin SHA-256 after verifying on a networked host
         6400000,
     ),
     # UNVERIFIED URL
     "speechbrain-ecapa.onnx": (
-        "speechbrain/spkrec-ecapa-voxceleb",
-        "ecapa-tdnn.onnx",
-        None,  # TODO: pin SHA-256 after verifying on a networked host
-        85000000,
+        "vedk00/ecapa-voxceleb-speaker-embedding-onnx",
+        "model/ecapa-speaker-v1.onnx",
+        "a9cb9321b07b4ee5b0ea47fdd25242d9cacd824a",
+        "f46380bbaeddb929fb3a10ab63a4b1877a50e3d1e5fdd55a1b618d5651d3f64e",
+        83476039,
     ),
     # UNVERIFIED URL
     "hy-mt3-1.8b-q5_k_m.gguf": (
         "tencent/Hy-MT3-1.8B-GGUF",
         "Hy-MT3-1.8B-Q4_K_M.gguf",  # official repo publishes Q4_K_M/Q8_0 only (local name retains q5 label)
+        "02969629feae5b30a9c084179517a5de188f8862",
         "bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942",
         1348432160,
     ),
@@ -217,6 +244,7 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     "granite-4.2-8b-q4.gguf": (
         "ibm-granite/granite-4.2-8b-GGUF",
         "granite-4.2-8b-Q4_K_M.gguf",
+        "40810e10af3567962da08f06a982d795f4238bd5",
         "16a9369d0805f80b7377d25d87f937a90c05dc04ad79173a52001e42c9aab311",
         5347917952,
     ),
@@ -224,6 +252,7 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     "readerlm-v2-1.5b-q5.gguf": (
         "mradermacher/ReaderLM-v2-GGUF",
         "ReaderLM-v2.Q5_K_M.gguf",
+        None,
         None,  # TODO: pin SHA-256 after verifying on a networked host
         1288000000,
     ),
@@ -231,6 +260,7 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     "llama-guard-3-1b-q4.gguf": (
         "QuantFactory/Llama-Guard-3-1B-GGUF",
         "Llama-Guard-3-1B.Q4_K_M.gguf",
+        None,
         None,  # TODO: pin SHA-256 after verifying on a networked host
         955443712,
     ),
@@ -238,6 +268,7 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     "graft-1b-agentic-q6.gguf": (
         "SmallAICreator/GRAFT-1B-Agentic",
         "GRAFT-1B-agentic-Q6_K.gguf",
+        "6572e8985a9eb3f3bc396497817be8ca6b4aebb3",
         "455fad2c4b5fff2108e0b93420d17333d55f858c22e5d2ea63b4d4b21f5cd36b",
         971445088,
     ),
@@ -245,6 +276,7 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     "granite-4.2-3b-q4.gguf": (
         "ibm-granite/granite-4.2-3b-GGUF",
         "granite-4.2-3b-Q4_K_M.gguf",
+        "c40945d71cd90f249a56985e8155551a9188dc30",
         "e0406663965846ae22a403456eb826ccce5f450840491f71952f18a7cb78e7d5",
         2244011552,
     ),
@@ -252,6 +284,7 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
     "knowledge-moe-32b-q4.gguf": (
         "knowledge/moe-32b-GGUF",
         "knowledge-moe-32b-q4_k_m.gguf",
+        None,
         None,  # TODO: pin SHA-256 after verifying on a networked host
         21475000000,
     ),
@@ -263,7 +296,7 @@ MANIFEST: dict[str, tuple[str, str, str | None, int]] = {
 # manifest (not hand-listed) so it can never drift out of date again: a
 # previous hand-written list named 5 files while all 32 entries were unpinned.
 UNVERIFIED_FILENAMES: tuple[str, ...] = tuple(
-    name for name, (_repo, _path, pinned, _size) in MANIFEST.items() if pinned is None
+    name for name, (_repo, _path, _rev, pinned, _size) in MANIFEST.items() if pinned is None
 )
 
 # Group selectors for --gear0 / --main-brain / --specialists / --all.
@@ -417,7 +450,7 @@ def _download_all_unlocked(
         return 1
 
     if not allow_unpinned:
-        unpinned = [name for name, spec in entries.items() if spec[2] is None]
+        unpinned = [name for name, spec in entries.items() if spec[3] is None]
         if unpinned:
             print(
                 "[gear0] FAILED: refusing unpinned model(s) by default: "
@@ -437,10 +470,10 @@ def _download_all_unlocked(
         )
     failures = 0
     recorded = _read_sums(sums_path)
-    for filename, (repo, hf_path, pinned_sha, _approx) in entries.items():
+    for filename, (repo, hf_path, revision, pinned_sha, _approx) in entries.items():
         dest = models_dir / filename
         if not dest.exists():
-            url = f"https://huggingface.co/{repo}/resolve/main/{hf_path}"
+            url = f"https://huggingface.co/{repo}/resolve/{revision or 'main'}/{hf_path}"
             part = dest.with_suffix(dest.suffix + ".part")
             print(f"[gear0] downloading {filename} <- {url}")
             if not pinned_sha:
@@ -454,10 +487,11 @@ def _download_all_unlocked(
                 resume_from = part.stat().st_size if (pinned_sha and part.exists()) else 0
                 try:
                     # Explicit timeout (urlretrieve has none and can hang
-                    # forever) and streaming to the .part file. NOTE:
-                    # resolve/main is a mutable upstream ref; the recorded-
-                    # hash compare below and pinned SHA-256s are the guards
-                    # until a networked host pins real hashes/revisions (RY-03).
+                    # forever) and streaming to the .part file. NOTE: the URL
+                    # is immutable only for entries with a pinned revision;
+                    # otherwise resolve/main is a mutable upstream ref. The
+                    # recorded-hash compare below and pinned SHA-256s are the
+                    # guards until every entry is pinned (RY-03).
                     request = urllib.request.Request(
                         url,
                         headers={"Range": f"bytes={resume_from}-"} if resume_from else {},

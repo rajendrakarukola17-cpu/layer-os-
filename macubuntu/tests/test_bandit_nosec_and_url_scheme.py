@@ -116,4 +116,8 @@ class TestAnnotatedSitesAreGenuinelyFixed:
 
     def test_download_models_url_is_a_fixed_https_template(self):
         src = (PKG / "download_models.py").read_text()
-        assert 'f"https://huggingface.co/{repo}/resolve/main/{hf_path}"' in src
+        assert (
+            "f\"https://huggingface.co/{repo}/resolve/{revision or 'main'}/{hf_path}\"" in src
+        ), "download URL must stay a fixed https://huggingface.co template"
+        # revision comes from the module-level MANIFEST, never from caller input
+        assert "revision, pinned_sha, _approx) in entries.items()" in src

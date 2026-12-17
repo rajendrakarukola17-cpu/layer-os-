@@ -52,7 +52,14 @@ def _load_installer():
     try:
         spec = importlib.util.spec_from_file_location("center_installer", CENTER / "installer.py")
         mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
+        # dataclasses resolves each class's module through sys.modules while
+        # the module executes; without this the test only passed when another
+        # test had already left a compatible module behind.
+        sys.modules["center_installer"] = mod
+        try:
+            spec.loader.exec_module(mod)
+        finally:
+            sys.modules.pop("center_installer", None)
     finally:
         for k, v in saved.items():
             if v is None:
