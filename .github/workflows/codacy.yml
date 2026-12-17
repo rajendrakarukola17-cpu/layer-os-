@@ -98,13 +98,15 @@ jobs:
           tools = sorted(
               (run.get("tool") or {}).get("driver", {}).get("name", "?") for run in runs
           )
-          print(f"::notice title=codacy-sarif::runs={len(runs)} tools={','.join(tools)} results={results}")
-          print(f"SARIF usable: {len(runs)} run(s), {results} result(s), tools={tools}.")
+          print(
+              f"SARIF usable: {len(runs)} run(s), {results} result(s), "
+              f"tools_with_findings={tools} (Codacy omits 0-finding tools from SARIF runs)."
+          )
           PY
 
       # Upload the SARIF file generated in the previous step
       - name: Upload SARIF results file
-        uses: github/codeql-action/upload-sarif@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           sarif_file: results.sarif
           category: codacy
