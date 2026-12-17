@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..resource_headroom import cgroup_headroom_mb, effective_available_mb
-from . import cpu_scheduler, pressure_monitor, ram_manager, vram_manager
+from . import cpu_scheduler, pressure_monitor, vram_manager
 
 
 @dataclass(frozen=True)

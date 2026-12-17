@@ -36,15 +36,12 @@ def install_plugin(src: Path, dest_root: Path) -> Path:
     target = dest_root / manifest.id
     if target.exists():
         raise FileExistsError(f"plugin already installed: {target}")
-    staging = Path(tempfile.mkdtemp(dir=dest_root, prefix=".plugin-"))
-    try:
+    with tempfile.TemporaryDirectory(dir=dest_root, prefix=".plugin-") as tmp:
+        staging = Path(tmp)
         for entry in src.rglob("*"):
             if entry.is_file():
                 out = staging / entry.relative_to(src)
                 out.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(entry, out)
         staging.replace(target)
-    except BaseException:
-        shutil.rmtree(staging, ignore_errors=True)
-        raise
     return target
