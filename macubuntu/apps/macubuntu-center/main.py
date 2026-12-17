@@ -19,6 +19,7 @@ Run: python3 apps/macubuntu-center/main.py
 
 from __future__ import annotations
 
+import os
 import secrets
 import subprocess
 import sys
@@ -1262,6 +1263,16 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
                 "when content updates."
             ),
         )
+        # Reflect the real timer state (celina-web-watch@USER.timer).
+        try:
+            _watch_state = subprocess.run(
+                ["systemctl", "is-enabled",
+                 f"celina-web-watch@{os.getenv('USER', '')}.timer"],
+                capture_output=True, text=True, timeout=5,
+            ).stdout.strip()
+        except (subprocess.TimeoutExpired, OSError):
+            _watch_state = ""
+        self._agents_scrapling = _watch_state == "enabled"
         self._agents_scrapling_row = Adw.SwitchRow(
             title="Scrapling Watchers",
             subtitle="Watch pages for changes and trigger agents",
@@ -1270,7 +1281,6 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         self._agents_scrapling_row.connect(
             "notify::active", self._on_agents_scrapling_toggled
         )
-        self._mark_not_implemented(self._agents_scrapling_row)
         scrap_grp.add(self._agents_scrapling_row)
         box.append(scrap_grp)
 
@@ -3379,9 +3389,25 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
 
     def _on_agents_scrapling_toggled(self, sw: Adw.SwitchRow, _pspec) -> None:
         self._agents_scrapling = sw.get_active()
-        self._toast(
-            f"Scrapling Watchers {'enabled' if self._agents_scrapling else 'disabled'}"
-        )
+        # The watcher is a system-level templated timer (celina-web-watch@USER),
+        # so toggling it needs polkit authorization.
+        timer = f"celina-web-watch@{os.getenv('USER', '')}.timer"
+        action = "enable" if self._agents_scrapling else "disable"
+        try:
+            r = subprocess.run(
+                ["pkexec", "systemctl", action, "--now", timer],
+                capture_output=True, text=True, timeout=120,
+            )
+            ok = r.returncode == 0
+        except (subprocess.TimeoutExpired, OSError):
+            ok = False
+        if ok:
+            self._toast(
+                f"Scrapling Watchers {'enabled' if self._agents_scrapling else 'disabled'}"
+            )
+        else:
+            sw.set_active(not self._agents_scrapling)  # reflect reality
+            self._toast("Failed to change the web watcher timer.", level="error")
 
     # -- Security Screen Handlers -- #
     # -- Install Wizard Handlers -- #
