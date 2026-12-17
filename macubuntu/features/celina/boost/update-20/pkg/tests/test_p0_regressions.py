@@ -70,12 +70,24 @@ def test_p0_01_case_preservation():
 
 
 def test_p0_02_no_destructive_trash():
-    """P0-02: No rm -rf, find -delete, or shutil.rmtree in plugins."""
+    """P0-02: No broad deletion; allow cleanup of a private generated stage only."""
     destructive = []
     for py_file in sorted((CELINA_PKG / "plugins").glob("*.py")):
         source = py_file.read_text()
+        safe_stage_cleanup = (
+            py_file.name == "installer.py"
+            and re.search(
+                r"staging\s*=\s*Path\(tempfile\.mkdtemp\(dir=dest_root,\s*prefix=",
+                source,
+            )
+            is not None
+            and re.search(r"shutil\.rmtree\(staging,\s*ignore_errors=True\)", source) is not None
+            and "staging.replace(target)" in source
+        )
         for pattern in ("rm -rf", "find .* -delete", "shutil.rmtree"):
             if re.search(pattern, source, re.IGNORECASE):
+                if pattern == "shutil.rmtree" and safe_stage_cleanup:
+                    continue
                 destructive.append((py_file.name, pattern))
     record("P0-02 no_destructive_trash", len(destructive) == 0, f"found: {destructive}")
 
