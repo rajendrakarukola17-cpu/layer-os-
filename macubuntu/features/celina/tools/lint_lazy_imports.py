@@ -82,6 +82,9 @@ TIER_A_ALLOWLIST = frozenset(
         "shutil",
         "socket",
         "sqlite3",
+        # stat is a tiny stdlib module (~1 ms) used by plugins/installer.py
+        # to detect hard-linked source files; classified, not assumed free.
+        "stat",
         "statistics",
         "string",
         "struct",
