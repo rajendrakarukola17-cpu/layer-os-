@@ -45,6 +45,22 @@ headless Ubuntu 26.04 LTS environment allows.
 
 Still requiring real hardware/desktop: GNOME 46-49 live card, live foreign-UID D-Bus rejection with the island extension, live systemd socket activation of the approval broker, llama/voice/memory-pressure steps, and an exact 8 GB VM cap.
 
+## Follow-up: P1-9 broker socket activation (same distro, same day)
+
+`macubuntu/tools/broker-socket-activation-test.sh` was run live against this
+Ubuntu 26.04 install and passed **12/12** (`p1-9-broker-socket-activation.log`):
+
+- `celina-approval-broker.socket` active with both AF_UNIX sockets mode `0600`;
+- the service is NOT started before the first connection;
+- the first client connection activates it (LISTEN_FDS adopted) and `health` replies `ok`;
+- a request with zero registered actions is denied fail-closed;
+- `revoke_all` is refused on the command channel and accepted (and audited) only on the trusted UI channel with the UI secret;
+- units are cleaned up afterwards.
+
+The approval-broker units are default-off; the script stages them by hand for
+the test and removes them at the end. It refuses to run as root and requires an
+installed Celina venv.
+
 ## Reproduction
 
 ```bash
