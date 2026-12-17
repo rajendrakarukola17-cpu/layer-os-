@@ -138,3 +138,11 @@ These are bounded local corrections, not closure of release gates or an exhausti
 - Current-branch checks and historical evidence inventory: [`docs/TEST_RESULTS.md`](TEST_RESULTS.md), `docs/real-pc-campaign-2026-12/`
 - External methodological reference: <https://github.com/stormzhang/ai-coding-guide>
 - External security-scope reference only: <https://github.com/aw-junaid/Hacking-Tools>
+
+### Follow-up after PR CI failure (2026-12-17)
+
+The failed Celina CI `Run Groups A+B tests` step was reproduced locally on the PR tree. Its B1 source scan failed because the plugin installer cleans up a private, uniquely generated staging directory with `shutil.rmtree` after copy failure. Review of `installer.py` also exposed a substantive issue: source validation and copying were separate path-based traversals, so a file or directory could be swapped for a symlink after validation and followed by `copy2`.
+
+Reworked plugin installation to copy through directory descriptors opened with no-follow flags; reject symlinks, special files and hard-linked files; verify entry identity/metadata during the copy; confirm the copied manifest still matches; and clean only the private generated staging path on failure. Added regressions for a symlink swap and hard-link input. Narrowed B1's static exception to that generated staging cleanup, with structural checks for the staging creation and atomic publish path. The original failure was reproduced before the code fix; afterward the critical A+B script reports **16 PASS, 0 FAIL, 2 documented SKIP** (user-state contacts DB absent; update signing deferred to Phase 5), and `tests/test_plugin_manifest.py` reports **18 passed**. Python compile and `git diff --check` pass. Pytest emits three warnings because optional pytest plugins are not installed in this minimal temporary test target.
+
+These results are local only and do not update PR #27's checked commit. PR #27 remains OPEN/UNSTABLE with the original failed check until this fix is committed, pushed, and GitHub reruns CI. No release or hardware gate is closed.

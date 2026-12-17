@@ -529,3 +529,10 @@ Working-tree SHA-256 at last update (not a candidate): `gear05.py`
 protected pins verified 6/6 at that time. Commits land directly on
 local `main` (never pushed without explicit instruction); use
 `git log origin/main..HEAD` for the local-main commit list.
+
+## 2026-12-17 follow-up — PR #27 Groups A+B CI failure
+
+- Reproduced the failed `python3 tools/test_critical_a_b.py` step: the B1 regex flagged `shutil.rmtree` in `celina_pkg/plugins/installer.py` (15 PASS, 1 FAIL, 2 SKIP).
+- Review found a real TOCTOU exposure in the installer: validation was path-based, then copying used `shutil.copy2`, allowing a source entry changed to a symlink between those stages to be followed. Replaced the copy path with no-follow directory/file-descriptor traversal, regular-file and hard-link checks, metadata/stability verification, and copied-manifest equality. Cleanup remains restricted to the installer-created private staging directory.
+- Added race-swap and hard-link regression tests. Reproduced race test failed before fix; afterward `macubuntu/tests/test_plugin_manifest.py`: **18 passed**. Critical A+B script: **16 PASS, 0 FAIL, 2 documented SKIP**. `py_compile` and `git diff --check` pass. Minimal pytest target warns that optional asyncio/timeout plugins are absent.
+- This follow-up is currently uncommitted/unpushed. PR #27 still points to `25591d975bdd94cae9d2f84e0965418e877333b0` and remains OPEN/UNSTABLE; do not claim the CI failure is cleared until the new commit's GitHub checks complete. Not merged or deployed. Overall Phase 1 release verdict remains NOT RELEASE-VERIFIED / NO-GO.
