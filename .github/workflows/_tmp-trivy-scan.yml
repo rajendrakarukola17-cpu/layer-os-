@@ -26,6 +26,7 @@ jobs:
             --scanners vuln,misconfig,secret,license \
             --license-full \
             --include-dev-deps \
+            --list-all-pkgs \
             --detection-priority comprehensive \
             --skip-dirs .git \
             --format json \
@@ -59,7 +60,8 @@ jobs:
           ss = "n/a"
           if os.path.exists("/tmp/fs-strict-sec.json") and os.path.getsize("/tmp/fs-strict-sec.json") > 0:
               ss = sum(len(r.get("Secrets") or []) for r in (json.load(open("/tmp/fs-strict-sec.json")).get("Results") or []))
-          print(f"::notice title=fs-summary::targets={len(res)} vulns={len(vulns)} misconfigs={len(mis)} secrets={len(sec)} licenses={len(lic)} strict_secrets={ss}")
+          pkgs_total = sum(len(r.get("Packages") or []) for r in res)
+          print(f"::notice title=fs-summary::targets={len(res)} pkgs={pkgs_total} vulns={len(vulns)} misconfigs={len(mis)} secrets={len(sec)} licenses={len(lic)} strict_secrets={ss}")
           if vulns:
               print(f"::warning title=fs-vulns::" + "; ".join(vulns)[:1500])
           if mis:
