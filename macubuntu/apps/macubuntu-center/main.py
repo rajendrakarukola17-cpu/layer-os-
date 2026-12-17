@@ -3620,17 +3620,26 @@ class MacubuntuCenterWindow(Adw.ApplicationWindow):
         )
 
         def run_wipe() -> None:
-            self._wiper.wipe()
-            GLib.idle_add(self._on_wipe_complete)
+            ok = self._wiper.wipe()
+            GLib.idle_add(self._on_wipe_complete, ok)
 
         threading.Thread(target=run_wipe, daemon=True).start()
 
-    def _on_wipe_complete(self) -> None:
+    def _on_wipe_complete(self, ok: bool) -> None:
         self._wipe_in_progress = False
-        self._reset_reboot_btn.set_sensitive(True)
-        self._reset_reboot_btn.set_visible(True)
-        self._reset_status_label.set_label("Wipe complete — reboot to return to stock Ubuntu")
-        self._toast("System reset complete! Please restart your system.")
+        if ok:
+            self._reset_reboot_btn.set_sensitive(True)
+            self._reset_reboot_btn.set_visible(True)
+            self._reset_status_label.set_label("Wipe complete — reboot to return to stock Ubuntu")
+            self._toast("System reset complete! Please restart your system.")
+        else:
+            # Never claim success when targets were refused or failed (the
+            # old code showed "Wipe complete" unconditionally).
+            self._reset_wipe_btn.set_sensitive(self._install_wipe_confirm == "WIPE")
+            self._reset_status_label.set_label(
+                "Wipe finished with errors — see the status lines above and retry"
+            )
+            self._toast("Reset did not fully complete.", level="error")
 
     def _append_log(self, text: str) -> None:
         end = self.update_log_buf.get_end_iter()
