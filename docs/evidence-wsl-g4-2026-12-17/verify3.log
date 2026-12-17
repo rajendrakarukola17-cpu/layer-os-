@@ -1,0 +1,152 @@
+
+================================================================
+  [99] Strict Security, OS & Built-In Feature Verification
+================================================================
+--- Security & Supply-Chain Posture ---
+  [NOT INSTALLED]        LUKS Full-Disk Encryption          (recommended on laptops)
+  [HEALTHY]              Supply-Chain Lockfile              (/home/owner/rayanos/macubuntu/system/download-locks.sha256)
+  [HEALTHY]              GNOME Extension Lockfile           (/home/owner/rayanos/macubuntu/system/gnome/extensions.lock)
+  [HEALTHY]              Least-Privilege Input Group        (user NOT in broad 'input' group)
+
+--- Core OS & All-System Continuity Commands ---
+  [HEALTHY]              Flatpak                            (/usr/bin/flatpak)
+  [NOT SELECTED]         Timeshift                          (feature disabled)
+  [HEALTHY]              ZRAM Control                       (/usr/sbin/zramctl)
+  [HEALTHY]              AirPlay Audio                      (/usr/bin/shairport-sync)
+  [NOT SELECTED]         AirPlay 2 Video                    (feature disabled)
+  [HEALTHY]              iOS USB Mount                      (/usr/bin/ifuse)
+  [HEALTHY]              libimobiledevice                   (/usr/bin/idevice_id)
+  [NOT INSTALLED]        iPad Sidecar                       (command 'weylus' not on PATH)
+  [NOT SELECTED]         Android Mirror                     (feature disabled)
+  [NOT SELECTED]         Syncthing P2P                      (feature disabled)
+  [HEALTHY]              KeePassXC Vault                    (/usr/bin/keepassxc)
+  [NOT SELECTED]         Distrobox Subsys                   (feature disabled)
+  [HEALTHY]              PowerTOP                           (/usr/sbin/powertop)
+  [HEALTHY]              GNOME Ext CLI                      (/home/owner/.local/bin/gext)
+
+--- Built-In Celina & Launcher Commands ---
+  [HEALTHY]              Ollama Local LLM                   (/usr/local/bin/ollama)
+  [HEALTHY]              Rofi Spotlight                     (/usr/bin/rofi)
+  [HEALTHY]              Bubblewrap Sandbox                 (/usr/bin/bwrap)
+  [HEALTHY]              Tesseract OCR                      (/usr/bin/tesseract)
+  [HEALTHY]              Celina CLI                         (/home/owner/.local/bin/celina)
+  [HEALTHY]              Celly Alias                        (/home/owner/.local/bin/celly)
+  [HEALTHY]              Celina Island UI                   (/home/owner/.local/bin/celina-island)
+  [HEALTHY]              Celina Spotlight                   (/home/owner/.local/bin/celina-spotlight)
+  [HEALTHY]              Celina Writing Tools               (/home/owner/.local/bin/celina-writing-tools)
+  [HEALTHY]              Celina Live Text OCR               (/home/owner/.local/bin/celina-live-text)
+  [NOT SELECTED]         Ulauncher                          (feature disabled)
+
+--- Private File & Directory Permissions (0700 / 0600) ---
+  [HEALTHY]              Celina Config Dir                  (mode 700)
+  [HEALTHY]              Celina Data Dir                    (mode 700)
+  [HEALTHY]              Celina Env Secrets                 (mode 600)
+  [HEALTHY]              Celina Neural Schema               (mode 600)
+  [HEALTHY]              Celina MCP Config                  (mode 600)
+  [HEALTHY]              Celina IoT Allowlist               (mode 600)
+
+--- System & User Services ---
+  [NOT INSTALLED]        ZRAM Generator                     (systemd-zram-setup@zram0.service unit not found)
+  [HEALTHY]              systemd-oomd Guard                 (systemd-oomd active)
+  [HEALTHY]              Power Profiles Daemon              (power-profiles-daemon active)
+  [NOT SELECTED]         TLP Power Manager                  (profile/feature disabled)
+  [HEALTHY]              Ollama Service                     (ollama active)
+  [INSTALLED (INACTIVE)] Celina OS Event Daemon             (celina-eventd.service installed but not active)
+  [INSTALLED (INACTIVE)] AirPlay Audio Service              (shairport-sync-user.service installed but not active)
+  [NOT SELECTED]         AirPlay 2 Video Service            (profile/feature disabled)
+  [NOT SELECTED]         Syncthing P2P Service              (profile/feature disabled)
+
+--- macOS-Parity System Integrations ---
+  [NOT SELECTED]         80% Battery Charge Limit Rule      (profile disabled)
+  [HEALTHY]              Finder/Nautilus Quick Actions      (celina_quick_actions.py installed)
+  [HEALTHY]              Safari Firefox Theme & Icon        (macubuntu-safari.svg + chrome installed)
+  [HEALTHY]              Native Wayland App Env             (~/.config/environment.d/90-macubuntu-smooth.conf)
+  [HEALTHY]              NVMe/SSD I/O Scheduler Rules       (/etc/udev/rules.d/60-macubuntu-io-scheduler.rules)
+  [HEALTHY]              Persistent Continuity Camera       (/etc/modprobe.d/99-macubuntu-v4l2loopback.conf -> /dev/video10)
+  [HEALTHY]              OS Capability Manifest             (features/celina/config/celina-capabilities.json)
+  [HEALTHY]              Zero-Conflict mDNS (Avahi)         (/etc/systemd/resolved.conf.d/99-macubuntu-mdns.conf)
+  [HEALTHY]              AirPods AAC/LDAC & PipeWire        (WirePlumber + PipeWire low-jitter clock active)
+  [NOT SELECTED]         macOS Safe Sleep Policy            (profile disabled)
+  [NOT SELECTED]         Flicker-Free Silent Boot           (opt-in via --silent-boot)
+  [NOT SELECTED]         macOS Cmd Key Remapping            (opt-in via --macos-cmd-keys)
+  [NOT SELECTED]         Accessibility (Orca/KMag)          (opt-in via --accessibility)
+
+--- Native OS & Hardware Integration Layers ---
+  [HEALTHY]              Systemd Control Plane Units        (celina.service + decoupled NPU + strict-FS drop-in)
+  [HEALTHY]              Session D-Bus Nervous System       (org.macubuntu.Celina policy + activation)
+  [HEALTHY]              Native GNOME Shell Extension       (celina-island@macubuntu.org ESM 48/49/50)
+  [HEALTHY]              CO-RE eBPF Kernel Sensor           (tracepoints + opt-in fail-open LSM)
+  [HEALTHY]              Compute Offload & .deb Builder     (NPU/GPU compute.py + tools/build-deb.sh)
+
+--- Enabled GNOME Extensions ---
+
+--- Memory, ZRAM, Network & Smoothness Tuning ---
+  vm.swappiness = 150
+  vm.page-cluster = 0
+  vm.vfs_cache_pressure = 50
+  vm.watermark_scale_factor = 125
+  vm.dirty_background_bytes = 67108864
+  vm.dirty_bytes = 268435456
+  fs.inotify.max_user_watches = 524288
+  net.core.default_qdisc = fq_codel
+  net.ipv4.tcp_congestion_control = cubic
+
+--- PAM Authentication Safety ---
+  [HEALTHY]              OS Password Fallback               (pam_unix.so active auth rule in common-auth)
+  [INFO]                 NPU                                (npu_vendor=none — neural workloads route to CPU)
+OK: neural backend selection valid for 3 profiles
+  [HEALTHY]              Neural backend unit tests          (8gb/16gb/32gb profiles valid)
+OK: headless GTK smoke test — 3 Center files parse cleanly
+  [HEALTHY]              Headless GTK smoke test            (macubuntu Center source valid)
+Created signed bundle: /tmp/tmp.MYBBhZbEsx/test.mubundle (556 bytes)
+  [HEALTHY]              Test .mubundle checksums           (payload checksums verified)
+  [HEALTHY]              Test .mubundle Ed25519 signature   (verified)
+  [INFO]                 Hardware tier                      lite (ram=11962MB, gpu=cpu, vram=0MB, disk=unknown)
+  [HEALTHY]              sysctl swappiness                  vm.swappiness=150 (matches 8gb profile)
+  [HEALTHY]              sysctl dirty_background_bytes      vm.dirty_background_bytes=67108864 (matches 8gb profile)
+  [HEALTHY]              sysctl dirty_bytes                 vm.dirty_bytes=268435456 (matches 8gb profile)
+  [HEALTHY]              sysctl vfs_cache_pressure          vm.vfs_cache_pressure=50 (matches 8gb profile)
+  [INFO]                 sysctl page_cluster                vm.page_cluster not readable (sysctl restricted)
+  [HEALTHY]              ZRAM size (ram_tier=8gb)           11962M (expr=ram -> 11962M)
+  [HEALTHY]              celina-ai.slice (ram_tier=8gb)     MemoryHigh=3500M MemoryMax=4200M CPUWeight=35 IOWeight=40
+  [HEALTHY]              models.ini (ai_tier=8gb)           parallel=1 kv=q8_0 sections=2 (max=1)
+  [HEALTHY]              profile 8gb (simulated)            all knobs internally consistent
+  [HEALTHY]              profile 16gb (simulated)           all knobs internally consistent
+  [HEALTHY]              profile 32gb (simulated)           all knobs internally consistent
+  [HEALTHY]              simulated profiles (3/3)           all profile/*.env declarative knobs consistent
+  [HEALTHY]              udev I/O scheduler rules           NVMe=none, SATA SSD=mq-deadline, HDD=bfq
+  [INFO]                 sched_ext D-Bus policy             not configured (sched_ext may not be active)
+  [INFO]                 SQLite WAL mode                    celina.db not found (not initialized yet)
+  [INFO]                 Celina runtime socket dir          not found (will be created at runtime)
+  [INFO]                 Polkit scx_loader rule             not found (sched_ext switching requires manual setup)
+  [HEALTHY]              SHA-256 capability manifest        present at system/capabilities/manifest.sha256
+  [INFO]                 S0ix suspend-then-hibernate        not deployed (ENABLE_S0IX_SLEEP=false or not installed)
+  [INFO]                 80-uinput.rules                    not deployed (ENABLE_WAYLAND_TEXT_INJECTION=false)
+  [INFO]                 ydotool.service                    not deployed (ENABLE_WAYLAND_TEXT_INJECTION=false)
+  [HEALTHY]              mcp_tools.lock.json                valid JSON — MCP tool SHA-256 pin baseline
+  [INFO]                 bi-temporal KG schema              celina.db not initialized yet (ENABLE_BITEMPORAL_KG=false)
+  [INFO]                 Phase C unit tests                 add tests/test_mcp_guard.py + tests/test_blast_radius.py for DualContextBarrier + BlastRadiusEstimator
+  [HEALTHY]              shortcuts engine package           engine/gear05_router/crystallizer/triggers parse OK
+  [HEALTHY]              Gear 0/0.5 unit tests              test_shortcuts_engine.py present
+  [INFO]                 user shortcuts dir                 not created yet (shortcuts staged to quarantine first)
+  📄 state.json written: /etc/macubuntu/state.json (sha256-pinned)
+
+================================================================
+  ✅ macubuntu VERIFICATION HEALTHY (profile=default-8gb | celina=true)
+  Required failures: 0 | Optional warnings: 5
+================================================================
+Next steps:
+  1. Reboot (or log out/in) so ZRAM, video group, GNOME extensions,
+     LocalSend, and Celina Dynamic Island start cleanly.
+  2. Shortcuts:
+       Super+Space       -> Spotlight (celina-spotlight)
+       Super+Shift+C     -> Celina Dynamic Island
+       Super+Alt+C       -> Celina Instant Voice / Barge-In
+       Super+Shift+W     -> Apple Intelligence Writing Tools
+       Super+Shift+T     -> macOS Live Text Region OCR
+       Super+Shift+A     -> Celina Autonomy TaskGraph Status (celina autonomy --status)
+       Esc               -> Silence speech / Emergency Stop
+  3. Optional: add OPENROUTER_API_KEY in ~/.config/celina/env (0600).
+     Rename anytime via '/name <NewName> [Nickname]' or edit env.
+  4. Open Pika Backup & 'sudo timeshift-gtk' to set first snapshot.
+================================================================
