@@ -9,6 +9,7 @@
 - **Merged:** PR [#12](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/12) → merge commit `4a675c58e37ec3bdf712833c8332d6164e6b3d5d` (`4a675c5`) at 2026-12-14T03:52:59Z. **CI on that merge commit: 12 `success`, 0 `failure`, 1 `skipped`.**
 - **Latest merged:** PR [#13](https://github.com/rajendrakarukola17-cpu/rayanos-phase1/pull/13) → merge commit `d043036` at 2026-12-14T07:41:57Z. **CI on that merge commit: 12 `success`, 0 `failure`, 1 `skipped`** (`release`, path-filtered). Audit cleanup: one real defect fixed (`apt_install_first` returned 0 on total failure), 46 dead files removed; the other four reported bugs did not reproduce (see `docs/STATUS.md` §1a-0).
 - **Update 2026-12-17:** `main` CI green again after PR #28; branch protection active (7 required checks). `RY-03` complete in MANIFEST (32/32 pinned with revisions - §3) and G4's software path executed on Ubuntu 26.04 WSL2 (`docs/evidence-wsl-g4-2026-12-17/`). Verdict unchanged.
+- **Update 2026-12-18:** `main` has advanced past the assessed SHAs (latest recorded local HEAD `112e014`, plus later commits). CI claims here were measured on the SHAs cited and are not re-asserted for today's HEAD. `RY-03` remains complete (32/32); G4 hardware and owner/signing gates remain `NOT VERIFIED`. Verdict unchanged: **`NOT RELEASE-VERIFIED` — `NO-GO`**.
 - **Review date:** 2026-12-17 (UTC)
 - **Live gate table and evidence:** [`docs/STATUS.md`](STATUS.md)
 

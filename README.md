@@ -52,8 +52,8 @@ Every capability below is classified strictly as **`Stable`**, **`Experimental (
 **Requirements:** Ubuntu 24.04 / 26.04 LTS (x86_64, 8 GB+ RAM recommended), **Python >= 3.12** (hard requirement enforced by Stage 00 preflight and `ops/bin/check_imports.py`), non-root user account.
 
 ```bash
-git clone https://github.com/rajendrakarukola17-cpu/rayanos.git
-cd rayanos/macubuntu
+git clone https://github.com/rajendrakarukola17-cpu/rayanos-phase1.git
+cd rayanos-phase1/macubuntu
 
 # 1. Read-only preflight & health validation (zero system writes)
 ./ops/bin/preflight.sh --strict

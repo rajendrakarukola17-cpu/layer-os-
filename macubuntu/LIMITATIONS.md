@@ -108,6 +108,12 @@ lookup, not real content flow.
 | **Tier B `FindMy.py` & Digest-Pinned Anisette v3** (`tools/experimental-deep-stack.sh`) | **Experimental / Lab-Only** | **Disposable Apple ID ONLY** | **NEVER enter your primary Apple ID.** Default mode generates non-impersonating local lab keys (`--generate-test-keys`) and blocks runs if primary Apple ID tokens are detected in the user keyring. |
 | **Darling macOS Compatibility Layer** | **Experimental / External** | **No** | Not installed by `macubuntu`; CLI tools only, no production Cocoa/Metal GUI support. |
 
+**Optional voice pipeline extras are not pinned.** `ENABLE_VOICE_PIPELINE_UPGRADE=true`
+installs `kokoro-onnx openwakeword parakeet-rs silero-vad onnxruntime` from PyPI without
+hashes; they are not part of `requirements.lock`. Treat that path as proposal-only:
+leave it disabled until those versions are pinned and hash-locked, and do not read
+"installed" as "verified".
+
 ---
 
 ## 4. Operational Recovery Guarantees (What You Should Do Before Upgrading or Traveling)

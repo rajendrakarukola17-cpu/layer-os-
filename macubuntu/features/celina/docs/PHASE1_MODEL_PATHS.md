@@ -8,7 +8,10 @@ For `gear0.py`, `gear05.py`, `voice_backends.py`, and the `download_models` CLI,
 
 The four selected components now respect an explicit `CELINA_MODELS_DIR`; an explicit downloader `--models-dir` takes precedence over that environment variable. Voice backend constructor arguments for model and executable take precedence over their defaults. These settings do not change or migrate the historical default. `Path` preserves the existing Gear 0 semantics for this variable: values are not automatically `~`-expanded, and empty or relative values resolve relative to the process working directory when used. Prefer an absolute, deliberate path. Model directory constants are selected at module import; changing the environment later does not reconfigure an already imported runtime.
 
-This is not a global model-path consolidation: for example, `model_health.py` uses a distinct `CELINA_MODEL_ROOT`, and `llama_server.model_candidates` has its own candidate and fallback behavior. Configure the relevant service environment explicitly, and independently check the path each consumer and diagnostic actually uses. A shell environment variable does not automatically reach an already running user service.
+This is not a global model-path consolidation: for example, `model_health.py`
+prefers `CELINA_MODELS_DIR` and otherwise falls back to
+`<CELINA_MODEL_ROOT>/models`, and `llama_server.model_candidates` has its own
+candidate and fallback behavior. Configure the relevant service environment explicitly, and independently check the path each consumer and diagnostic actually uses. A shell environment variable does not automatically reach an already running user service.
 
 ## Voice runtime remains unresolved
 
