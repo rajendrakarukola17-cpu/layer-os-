@@ -130,8 +130,8 @@ def test_escalate_is_called_with_its_real_signature(monkeypatch, stated):
     assert gear05_response is None
 
 
-def test_escalation_reports_no_multi_turn_context(monkeypatch, stated):
-    """ask() has no view of conversation state; claiming it would be a guess."""
+def test_fresh_conversation_is_reported_as_single_turn(monkeypatch, stated):
+    """A fresh conversation has no history, so multi_turn is False."""
     monkeypatch.setenv("CELINA_ESCALATION", "main_brain")
     calls = _escalation_calls(monkeypatch)
 

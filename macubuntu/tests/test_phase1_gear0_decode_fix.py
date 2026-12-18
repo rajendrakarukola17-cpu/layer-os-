@@ -14,9 +14,15 @@ from pathlib import Path
 
 import pytest
 
-from celina_pkg import gear0
+from celina_pkg import config, gear0
 
 TEXT = "cross encoding probe text here"
+
+
+@pytest.fixture(autouse=True)
+def _enable_l1(monkeypatch):
+    """L1 is opt-in; these tests exercise the enabled path."""
+    monkeypatch.setattr(config, "L1_RESPONSE_CACHE_ENABLED", True)
 
 
 @pytest.fixture(autouse=True)

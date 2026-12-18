@@ -44,13 +44,14 @@ def test_l0_hit_written_to_sqlite(tmp_path: Path) -> None:
 def test_l1_hit_written_to_sqlite(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     cr = router.CelinaRouter()
     monkeypatch.setattr(cr, "_tier0_dispatch", lambda *a, **kw: (None, None))
+    monkeypatch.setattr(router.config, "L1_RESPONSE_CACHE_ENABLED", True)
     monkeypatch.setattr(
         router._gear0,
         "cache_lookup",
-        lambda _q: SimpleNamespace(content="cached L1 answer", latency_ms=1.5),
+        lambda *a, **kw: SimpleNamespace(content="cached L1 answer", latency_ms=1.5),
     )
 
-    reply, src = cr.ask("unique semantic query xyz", mode="local", dry_run=True)
+    reply, src = cr.ask("unique semantic query xyz", mode="local", dry_run=False)
     assert reply == "cached L1 answer"
     assert src == "gear0_l1_cache"
     assert "L1" in _read_resolved_at(tmp_path)
@@ -59,7 +60,8 @@ def test_l1_hit_written_to_sqlite(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
 def test_tier05_hit_written_to_sqlite(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     cr = router.CelinaRouter()
     monkeypatch.setattr(cr, "_tier0_dispatch", lambda *a, **kw: (None, None))
-    monkeypatch.setattr(router._gear0, "cache_lookup", lambda _q: None)
+    monkeypatch.setattr(router._gear0, "cache_lookup", lambda *a, **kw: None)
+    monkeypatch.setattr(router.config, "GEAR05_AUTO_ENABLED", True)
     monkeypatch.setattr(
         cr, "_tier0_5_micro_classify", lambda *a, **kw: ("micro answer", None, "tier0_5_micro")
     )
@@ -72,14 +74,14 @@ def test_tier05_hit_written_to_sqlite(tmp_path: Path, monkeypatch: pytest.Monkey
 def test_escalation_written_to_sqlite(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     cr = router.CelinaRouter()
     monkeypatch.setattr(cr, "_tier0_dispatch", lambda *a, **kw: (None, None))
-    monkeypatch.setattr(router._gear0, "cache_lookup", lambda _q: None)
+    monkeypatch.setattr(router._gear0, "cache_lookup", lambda *a, **kw: None)
     monkeypatch.setattr(cr, "_tier0_5_micro_classify", lambda *a, **kw: (None, None, None))
     monkeypatch.setattr(cr, "_tier1_available", lambda: True)
     monkeypatch.setattr(
         cr, "_maybe_preempt_main_brain", lambda *a, **kw: ("escalated answer", "main_brain")
     )
 
-    reply, src = cr.ask("complex multi-step reasoning query", mode="auto", dry_run=True)
+    reply, src = cr.ask("complex multi-step reasoning query", mode="auto", dry_run=False)
     assert reply == "escalated answer"
     assert src == "main_brain"
     assert "L4" in _read_resolved_at(tmp_path)

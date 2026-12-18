@@ -62,6 +62,26 @@ SCHEMA: dict[str, tuple[str, Any, str]] = {
         None,
         "Runtime toggle: autonomy observes but never actuates",
     ),
+    "CELINA_GEAR0_ARCH_ROUTER_ENABLED": (
+        "bool",
+        None,
+        "Enable Arch-Router (GGUF) for Gear 0 routing",
+    ),
+    "CELINA_GEAR05_AUTO_ENABLED": (
+        "bool",
+        None,
+        "Enable Gear 0.5 micro-classify/smolLM auto attempt",
+    ),
+    "CELINA_L1_RESPONSE_CACHE_ENABLED": (
+        "bool",
+        None,
+        "Enable L1 semantic response cache (conversation+backend scoped)",
+    ),
+    "CELINA_SWARM_BACKGROUND_ENABLED": (
+        "bool",
+        None,
+        "Enable background/swarm commands (/bg, /swarm, /jobs)",
+    ),
 }
 
 _SECRET_SUFFIX = "_API_KEY"

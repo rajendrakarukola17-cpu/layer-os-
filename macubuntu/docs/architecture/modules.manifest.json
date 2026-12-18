@@ -615,7 +615,7 @@
     },
     "celina_pkg.model_health": {
       "class": "optional",
-      "inbound": 0
+      "inbound": 1
     },
     "celina_pkg.model_integrity": {
       "class": "core",

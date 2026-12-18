@@ -96,6 +96,7 @@ REASON_SPECIALIST_FAILED = "specialist_failed"
 REASON_UNSUPPORTED_RUNTIME = "unsupported_runtime"
 REASON_CLEANUP_FAILED = "specialist_cleanup_failed"
 REASON_RESERVED = "reserved_for_agent_5"
+REASON_MULTITURN_REFUSAL = "multiturn_refusal"
 
 REASONS = (
     REASON_OK,
@@ -108,6 +109,7 @@ REASONS = (
     REASON_UNSUPPORTED_RUNTIME,
     REASON_CLEANUP_FAILED,
     REASON_RESERVED,
+    REASON_MULTITURN_REFUSAL,
 )
 
 
@@ -199,7 +201,8 @@ def select_specialist(
     check in :func:`dispatch` fails closed as ``model_absent``.
     """
     shape = str(briefing.get("task_shape", ""))
-    user_input = str(briefing.get("intent", ""))
+    # Match briefing.get("user_input") or briefing.get("intent") for trigger rules.
+    user_input = str(briefing.get("user_input") or briefing.get("intent", ""))
 
     pool = (
         candidates
@@ -398,6 +401,24 @@ def dispatch(
             )
         # Main Brain is resident and no context is at stake. Sleep may make
         # room, but the subsequent check must not assume it did.
+
+    # 3b. Even with enough RAM, sleeping the Main Brain to load a specialist
+    #     loses the context it holds. When the conversation is multi-turn and
+    #     the Main Brain is resident, refuse before any sleep/load rather than
+    #     trading context for a specialist.
+    if multi_turn and main_brain.is_loaded():
+        actions.append("multiturn_refusal:main_brain_context")
+        log.warning(
+            "dispatch: multi-turn context present and Main Brain resident -> "
+            "NOT sleeping it to load %s; falling back to Main Brain",
+            name,
+        )
+        return DispatchResult(
+            responded=False,
+            reason=REASON_MULTITURN_REFUSAL,
+            specialist=name,
+            actions=actions,
+        )
 
     # 4. Ask the Main Brain to sleep before loading the specialist.
     slept = False

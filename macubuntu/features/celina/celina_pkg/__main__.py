@@ -13,19 +13,28 @@ def _log_backend_status() -> None:
     """One telemetry line recording which Gear 0 backends are real vs fallback.
 
     Ensures downstream agents' handoffs reflect what was actually exercised.
-    Never raises (telemetry must not break startup).
+    File presence or a configuration flag is reported as
+    ``configured-unverified``, never as ``real``; only an explicitly verified
+    backend may be labelled ``real``. Never raises (telemetry must not break
+    startup).
     """
     try:
         from . import gear0, telemetry
 
         status = gear0.backend_status()
+        labels: dict[str, str] = {}
+        for name, value in status.items():
+            if value in ("onnx", "gguf"):
+                # Diagnostic status strings are not proof of a working model.
+                labels[name] = "configured-unverified"
+            elif value == "configured-unverified":
+                labels[name] = value
+            else:
+                labels[name] = "fallback"
         telemetry.log_event(
             "backend_status",
             {
-                "gear0": {
-                    name: ("real" if value in ("onnx", "gguf") else "fallback")
-                    for name, value in status.items()
-                },
+                "gear0": labels,
                 "frozen": False,
             },
         )
@@ -53,6 +62,10 @@ def main() -> None:
         from .gear05 import main as latch_main
 
         raise SystemExit(latch_main(sys.argv[2:]))
+    elif len(sys.argv) > 1 and sys.argv[1] == "model-health":
+        from .model_health import main as model_health_main
+
+        raise SystemExit(model_health_main(sys.argv[2:]))
     else:
         from .router import main
 

@@ -32,7 +32,13 @@ except ModuleNotFoundError:  # Windows-only test shim; inert on Linux.
         _os.getuid = lambda: 0
         _os.geteuid = lambda: 0
 
-from celina_pkg import gear0  # noqa: E402
+from celina_pkg import config, gear0  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _enable_l1(monkeypatch):
+    """L1 is opt-in; these tests exercise the enabled path."""
+    monkeypatch.setattr(config, "L1_RESPONSE_CACHE_ENABLED", True)
 
 
 def _legacy_row(db, text="how do I reset my password", response="legacy answer"):

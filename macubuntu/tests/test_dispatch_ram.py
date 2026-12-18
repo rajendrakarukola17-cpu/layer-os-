@@ -554,8 +554,46 @@ def test_every_reason_string_is_declared(models):
         _run(FakeBrain(), root=models, available_ram_gb=16.0, runner=lambda s, b: "ok").reason
     )
     observed.add(_run(FakeBrain(), root=models, available_ram_gb=1.0, multi_turn=True).reason)
+    observed.add(_run(FakeBrain(), root=models, available_ram_gb=16.0, multi_turn=True).reason)
     for reason in observed:
         assert reason in dispatch.REASONS
+
+
+# -- multi-turn refusal beats a fitting model --------------------------------
+
+
+def test_multiturn_with_resident_main_brain_refuses_before_sleep(models):
+    """Enough RAM is not enough reason to lose context: refuse before sleeping."""
+    brain = FakeBrain(loaded=True)
+
+    def must_not_run(_s, _b):
+        raise AssertionError("specialist loaded despite multi-turn context")
+
+    result = _run(brain, root=models, available_ram_gb=16.0, multi_turn=True, runner=must_not_run)
+    assert result.reason == dispatch.REASON_MULTITURN_REFUSAL
+    assert result.loaded is False
+    assert result.slept_main_brain is False
+    assert "multiturn_refusal:main_brain_context" in result.actions
+    assert "sleep" not in brain.calls, f"the Main Brain was slept: {brain.calls}"
+    assert brain._loaded is True
+
+
+def test_multiturn_refusal_allows_main_brain_retry(models):
+    """The caller must still be able to answer with the Main Brain."""
+    result = _run(FakeBrain(loaded=True), root=models, available_ram_gb=16.0, multi_turn=True)
+    assert result.can_retry_main_brain is True
+
+
+def test_multiturn_without_resident_main_brain_can_load(models):
+    """No context is held when the Main Brain is not resident: no refusal."""
+    result = _run(
+        FakeBrain(loaded=False),
+        root=models,
+        available_ram_gb=16.0,
+        multi_turn=True,
+        runner=lambda s, b: "ok",
+    )
+    assert result.responded, result.actions
 
 
 # -- selection ---------------------------------------------------------------

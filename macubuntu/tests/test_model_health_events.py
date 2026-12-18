@@ -58,3 +58,45 @@ def test_events_from_thread_and_unsubscribe():
         assert queue.empty()
 
     asyncio.run(run())
+
+
+def test_models_dir_prefers_celina_models_dir(tmp_path, monkeypatch):
+    monkeypatch.setenv("CELINA_MODELS_DIR", str(tmp_path / "weights"))
+    monkeypatch.setenv("CELINA_MODEL_ROOT", str(tmp_path / "root"))
+    assert model_health._models_dir() == tmp_path / "weights"
+
+
+def test_models_dir_falls_back_to_model_root(tmp_path, monkeypatch):
+    monkeypatch.delenv("CELINA_MODELS_DIR", raising=False)
+    monkeypatch.setenv("CELINA_MODEL_ROOT", str(tmp_path))
+    assert model_health._models_dir() == tmp_path / "models"
+
+
+def test_pinned_manifest_sha_is_read_from_the_fifth_element(tmp_path, monkeypatch):
+    """MANIFEST rows are 5-tuples; the pinned SHA is index 3, not the revision."""
+    monkeypatch.setenv("CELINA_MODELS_DIR", str(tmp_path))
+    monkeypatch.setattr(model_health, "inventory", lambda: {"test": "models/test.gguf"})
+    (tmp_path / "test.gguf").write_bytes(b"model")
+    digest = hashlib.sha256(b"model").hexdigest()
+    monkeypatch.setattr(model_health, "_signed_digests", lambda: {})
+    monkeypatch.setattr(
+        model_health,
+        "MANIFEST",
+        {"test.gguf": ("repo/name", "test.gguf", "a" * 40, digest, 5)},
+    )
+    result = model_health.check_model("test")
+    assert result.digest_source == "download manifest"
+    assert result.sha_ok is True and result.status == "ok"
+
+
+def test_main_model_option_is_repeatable(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CELINA_MODELS_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        model_health, "inventory", lambda: {"alpha": "models/a.gguf", "beta": "models/b.gguf"}
+    )
+    # Both files are absent, so the check honestly reports failure (1).
+    assert model_health.main(["--model", "alpha", "--model", "beta", "--json"]) == 1
+    import json
+
+    payload = json.loads(capsys.readouterr().out)
+    assert set(payload) == {"alpha", "beta"}

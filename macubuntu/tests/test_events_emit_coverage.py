@@ -15,13 +15,16 @@ def harness(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     monkeypatch.setenv("CELINA_EVENTS_FILE", str(tmp_path / "events.jsonl"))
     monkeypatch.setattr(router.voice, "last_user_emotion", lambda: None)
+    # These tests cover the enabled feature paths; both features are opt-in.
+    monkeypatch.setattr(router.config, "L1_RESPONSE_CACHE_ENABLED", True)
+    monkeypatch.setattr(router.config, "GEAR05_AUTO_ENABLED", True)
     cr = router.CelinaRouter()
     monkeypatch.setattr(cr, "_tier0_dispatch", lambda *a, **kw: (None, None))
-    monkeypatch.setattr(router._gear0, "cache_lookup", lambda *a: None)
+    monkeypatch.setattr(router._gear0, "cache_lookup", lambda *a, **kw: None)
     monkeypatch.setattr(
         router,
         "_agent2_gear0_decide",
-        lambda text: {"intent": "coder", "task_shape": "coding", "confidence": 0.3},
+        lambda text, **kw: {"intent": "coder", "task_shape": "coding", "confidence": 0.3},
     )
     yield cr
     events._mirror_queue.join()
@@ -73,7 +76,9 @@ def test_l0_hit_emits_pipeline_start_and_l0_and_complete(harness, monkeypatch):
 def test_l1_hit_emits_pipeline_start_and_l0miss_and_l1hit_and_complete(harness, monkeypatch):
     monkeypatch.setattr(router.l0_cache, "check", lambda *_a, **_kw: None)
     monkeypatch.setattr(
-        router._gear0, "cache_lookup", lambda _: SimpleNamespace(content="cached", latency_ms=0.5)
+        router._gear0,
+        "cache_lookup",
+        lambda *a, **kw: SimpleNamespace(content="cached", latency_ms=0.5),
     )
     result, got = run_and_collect(harness, "unique semantic query xyz")
     assert result == ("cached", "gear0_l1_cache")

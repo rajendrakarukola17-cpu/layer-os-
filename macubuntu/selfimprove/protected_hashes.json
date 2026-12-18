@@ -1,6 +1,6 @@
 {
   "features/celina/celina_pkg/approval.py": "4845109da149c8b0496ad22c4f1868e7585531224d8575d77910d4a388d57c06",
-  "features/celina/celina_pkg/config.py": "6d45be4f3f90d4874ccf9ecf81f3c0795cec8c9be04286b14effb80328bfe59f",
+  "features/celina/celina_pkg/config.py": "d3d26c128a8ef35c951f35be1ab94a15d8af822d53ee8a208a530d226d6661fb",
   "features/celina/celina_pkg/connectors/base.py": "349b9b45bdbbf9571b77a7ac7b903a4765b05bf07a333161b29e321d17e383aa",
   "features/celina/celina_pkg/evidence.py": "53b813833029293ae4368c16c95fd306cbfe594058da626b25a5fa15b4acb662",
   "features/celina/celina_pkg/landlock_policy.py": "ce29dbb2c7cb840aa0512c8ebcd5cf17b5174c31a384c93678bbb233f7941866",
