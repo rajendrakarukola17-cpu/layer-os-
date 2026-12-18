@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import sys
 import threading
 
 import pytest
@@ -100,3 +101,15 @@ def test_main_model_option_is_repeatable(tmp_path, monkeypatch, capsys):
 
     payload = json.loads(capsys.readouterr().out)
     assert set(payload) == {"alpha", "beta"}
+
+
+def test_model_health_subcommand_dispatches(monkeypatch):
+    from celina_pkg import __main__ as entry
+
+    seen: list[list[str]] = []
+    monkeypatch.setattr(sys, "argv", ["celina", "model-health", "--json"])
+    monkeypatch.setattr(model_health, "main", lambda argv: seen.append(list(argv)) or 0)
+    with pytest.raises(SystemExit) as exc:
+        entry.main()
+    assert exc.value.code == 0
+    assert seen == [["--json"]]

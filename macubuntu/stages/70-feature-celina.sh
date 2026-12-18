@@ -80,27 +80,6 @@ case "$HW_TIER" in
         ;;
 esac
 
-# Prefer the model the installed runtime is configured to use. The hardware
-# table is only a default for fresh installs: silently replacing a user's
-# chosen tag on upgrade would be a model swap disguised as a reinstall.
-CELINA_PY=""
-CELINA_APP=""
-CONFIGURED_MODEL=""
-if _celina_paths="$(celina_installed_paths)"; then
-    CELINA_PY="$(sed -n '1p' <<< "$_celina_paths")"
-    CELINA_APP="$(sed -n '2p' <<< "$_celina_paths")"
-    CONFIGURED_MODEL="$(env -u PYTHONPATH -u PYTHONHOME -u PYTHONUSERBASE \
-        "$CELINA_PY" -I -c \
-        'import sys; sys.path.insert(0, sys.argv[1]); from celina_pkg import config; print(config.LOCAL_MODEL)' \
-        "$CELINA_APP" 2>/dev/null | tr -d '\r\n' || true)"
-fi
-if [[ -n "$CONFIGURED_MODEL" ]]; then
-    if [[ "$CONFIGURED_MODEL" != "$CELINA_MODEL" ]]; then
-        echo "    📋 Installed Celina is configured for $CONFIGURED_MODEL (hardware default: $CELINA_MODEL)"
-    fi
-    CELINA_MODEL="$CONFIGURED_MODEL"
-fi
-
 # Parse profile-based slice ceilings if available; do not execute profile shell code.
 # Hardware profiles are named by RAM tier (8gb/16gb/32gb), not by the legacy
 # lite/balanced/workstation tier — loading by HW_TIER silently never matched
@@ -291,6 +270,29 @@ else
 fi
 
 # --- Ollama model pull: explicit selection > CELINA_LOCAL_MODEL > configured > hardware ---
+# Resolve the configured tag *after* install.sh has had a chance to create the
+# venv/env: on a fresh install the env file (and its CELINA_LOCAL_MODEL) does not
+# exist earlier, and pulling a hardware default that the runtime will never use
+# is exactly the model-consistency bug this ordering avoids. The hardware table
+# remains only a default when nothing is configured.
+CELINA_PY=""
+CELINA_APP=""
+CONFIGURED_MODEL=""
+if _celina_paths="$(celina_installed_paths)"; then
+    CELINA_PY="$(sed -n '1p' <<< "$_celina_paths")"
+    CELINA_APP="$(sed -n '2p' <<< "$_celina_paths")"
+    CONFIGURED_MODEL="$(env -u PYTHONPATH -u PYTHONHOME -u PYTHONUSERBASE \
+        "$CELINA_PY" -I -c \
+        'import sys; sys.path.insert(0, sys.argv[1]); from celina_pkg import config; print(config.LOCAL_MODEL)' \
+        "$CELINA_APP" 2>/dev/null | tr -d '\r\n' || true)"
+fi
+if [[ -n "$CONFIGURED_MODEL" ]]; then
+    if [[ "$CONFIGURED_MODEL" != "$CELINA_MODEL" ]]; then
+        echo "    📋 Installed Celina is configured for $CONFIGURED_MODEL (hardware default: $CELINA_MODEL)"
+    fi
+    CELINA_MODEL="$CONFIGURED_MODEL"
+fi
+
 EXPLICIT_MODEL=""
 if [[ -n "${OLLAMA_MODEL:-}" && "${OLLAMA_MODEL}" != "auto" ]]; then
     EXPLICIT_MODEL="$OLLAMA_MODEL"
