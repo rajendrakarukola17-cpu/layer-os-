@@ -4183,8 +4183,9 @@ class CelinaRouter:
             if err and effective_tier == 2:
                 return f"Tier 2 local heavy unavailable: {err}", "tier2_error"
 
-        if effective_tier in {None, 3}:
-            # Try Tier 3 (cloud via provider_router)
+        if effective_tier in {None, 3} and mode != "local":
+            # Try Tier 3 (cloud via provider_router). Local mode never reaches
+            # the cloud tier, even when no explicit tier was given.
             with _stage("tier3") as _tier3_out:
                 reply, err, src = self._tier3_cloud(
                     clean,

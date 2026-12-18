@@ -55,6 +55,20 @@ def test_cloud_mode_with_tier_3_reaches_cloud(quiet, monkeypatch):
     assert (reply, src) == ("cloud answer", "tier3_cloud")
 
 
+def test_local_mode_never_reaches_the_cloud_tier(quiet, monkeypatch):
+    cloud_calls: list[str] = []
+    monkeypatch.setattr(
+        quiet,
+        "_tier3_cloud",
+        lambda *a, **kw: cloud_calls.append("cloud") or ("cloud answer", None, "tier3_cloud"),
+    )
+    for name in ("_tier1_local_fast", "_tier2_local_heavy"):
+        monkeypatch.setattr(quiet, name, lambda *a, **kw: (None, None, None), raising=False)
+    reply, src = quiet.ask("explain quantum tunneling in detail", mode="local")
+    assert cloud_calls == []
+    assert src == "no_match"
+
+
 def test_unknown_mode_falls_back_to_auto(quiet, monkeypatch):
     monkeypatch.setattr(
         quiet, "_tier1_local_fast", lambda *a, **kw: ("local answer", None, "tier1")
