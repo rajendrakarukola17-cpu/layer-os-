@@ -82,3 +82,22 @@ def test_snapshot_reports_every_registered_feature():
     assert set(snap) == set(fr.REGISTRY)
     assert snap["celina.routing"]["enabled"] is True
     assert snap["celina.l1_response_cache"]["enabled"] is False
+
+
+def test_doctor_report_includes_feature_gates(monkeypatch):
+    """The registry is consumed, not an island: doctor reports it."""
+    from celina_pkg import doctor
+
+    state = {
+        "schema_version": "1.0",
+        "security": {},
+        "services": {},
+        "stages": {},
+        "hardware": {},
+    }
+    monkeypatch.setattr(doctor, "_load_state", lambda: state)
+    monkeypatch.setattr(doctor, "_ollama_reachable", lambda: True)
+    report = doctor.run_doctor()
+    assert "celina.routing" in report["features"]
+    assert report["features"]["celina.routing"]["enabled"] is True
+    assert report["features"]["celina.l1_response_cache"]["enabled"] is False
