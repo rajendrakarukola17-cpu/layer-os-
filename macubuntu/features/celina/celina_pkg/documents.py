@@ -11,13 +11,30 @@ import shutil
 import subprocess
 import time
 import xml.etree.ElementTree as ET
-
-from defusedxml import ElementTree as _safe_ET
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
 
 from . import approval, config, state_ops
+
+
+def _safe_fromstring(data: bytes | str) -> ET.Element:
+    """Parse untrusted XML with defusedxml, imported lazily.
+
+    The import stays inside the call so `celina_pkg.tools` still imports on a
+    host without defusedxml (the lazy-import contract). Actually parsing a
+    document requires the declared runtime dependency.
+    """
+    from defusedxml import ElementTree as safe_ET
+
+    return safe_ET.fromstring(data)
+
+
+def _safe_iterparse(source, *, events):
+    """iterparse through defusedxml, imported lazily for the same reason."""
+    from defusedxml import ElementTree as safe_ET
+
+    return safe_ET.iterparse(source, events=events)
 
 ApprovalCallback = Callable[[str, str], bool]
 
@@ -65,7 +82,7 @@ def _read_odt_text(target: Path) -> str:
     """Extracts text from an OpenDocument (.odt) using stdlib zipfile + XML (zero deps!)."""
     with zipfile.ZipFile(target, "r") as zf:
         xml_bytes = zf.read("content.xml")
-    root = _safe_ET.fromstring(xml_bytes)
+    root = _safe_fromstring(xml_bytes)
     lines: list[str] = []
     for elem in root.iter():
         tag = elem.tag.split("}")[-1]
@@ -439,10 +456,10 @@ def edit_document(
                 items = {name: zin.read(name) for name in zin.namelist()}
             raw_xml = items["content.xml"]
             # Preserve all original ODF namespace prefixes before serializing back
-            for _ev, (prefix, uri) in _safe_ET.iterparse(io.BytesIO(raw_xml), events=("start-ns",)):
+            for _ev, (prefix, uri) in _safe_iterparse(io.BytesIO(raw_xml), events=("start-ns",)):
                 if prefix:
                     ET.register_namespace(prefix, uri)
-            root = _safe_ET.fromstring(raw_xml)
+            root = _safe_fromstring(raw_xml)
             changes = 0
             if find_text:
                 for elem in root.iter():

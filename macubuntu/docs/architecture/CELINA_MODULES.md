@@ -7,7 +7,7 @@
 
 ## Why this file exists
 
-`celina_pkg` is 327 modules. Nothing said which of them the
+`celina_pkg` is 326 modules. Nothing said which of them the
 daemon actually needs. Without that, an experimental subsystem can become a
 hard dependency of startup and no test notices.
 
@@ -17,7 +17,7 @@ hard dependency of startup and no test notices.
 | --- | --- | --- |
 | core | 47 | reachable from a daemon entry point without
  passing through an experimental module |
-| optional | 155 | only reachable from a feature entry point;
+| optional | 154 | only reachable from a feature entry point;
  safe to be absent |
 | experimental | 125 | default-off subsystem |
 
@@ -236,6 +236,7 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.tools.media` (inbound 3)
 - `celina_pkg.landlock_policy` (inbound 2)
 - `celina_pkg.main_brain` (inbound 2)
+- `celina_pkg.privacy` (inbound 2)
 - `celina_pkg.shortcuts.engine` (inbound 2)
 - `celina_pkg.task_scheduler.cancellation` (inbound 2)
 - `celina_pkg.task_scheduler.retry` (inbound 2)
@@ -248,7 +249,6 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.ebpf_sensor` (inbound 1)
 - `celina_pkg.events` (inbound 1)
 - `celina_pkg.model_health` (inbound 1)
-- `celina_pkg.privacy` (inbound 1)
 - `celina_pkg.provider_profiles` (inbound 1)
 - `celina_pkg.resource_manager.cpu_scheduler` (inbound 1)
 - `celina_pkg.resource_manager.model_residency` (inbound 1)
@@ -339,7 +339,6 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.mcp_server` (inbound 0)
 - `celina_pkg.memory_mcp_server` (inbound 0)
 - `celina_pkg.memory_tiers` (inbound 0)
-- `celina_pkg.memory_wal` (inbound 0)
 - `celina_pkg.model_router` (inbound 0)
 - `celina_pkg.os_events` (inbound 0)
 - `celina_pkg.os_hardening` (inbound 0)
