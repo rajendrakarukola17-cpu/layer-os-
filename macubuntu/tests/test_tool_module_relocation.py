@@ -45,7 +45,7 @@ def test_user_unit_loads_installed_package_without_checkout(tmp_path, unit, modu
     if unit == "celina-approval-broker.service":
         assert "Environment=PYTHONPATH=%h/.local/share/celina/app" in unit_text
     else:
-        assert "ExecStart=%h/.local/bin/celina-voice --worker" in unit_text
+        assert "ExecStart=%h/.local/bin/celina-voice --serve" in unit_text
     env = {**os.environ, "HOME": str(tmp_path), "PYTHONPATH": str(app)}
     result = subprocess.run(
         [sys.executable, "-P", "-c", f"import {module}"],
