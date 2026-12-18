@@ -36,6 +36,7 @@ def _safe_iterparse(source, *, events):
 
     return safe_ET.iterparse(source, events=events)
 
+
 ApprovalCallback = Callable[[str, str], bool]
 
 _WRITER_EXTS = {".docx", ".odt", ".doc", ".rtf"}
