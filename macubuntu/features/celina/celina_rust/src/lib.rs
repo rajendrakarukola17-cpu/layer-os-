@@ -94,7 +94,8 @@ pub extern "C" fn gear0_sha256(input: *const c_char) -> *mut c_char {
         }
         let trimmed = trim_ws(bytes);
         let digest = sha2::Sha256::digest(trimmed);
-        let hex = format!("{:x}", digest);
+        // sha2 0.11 returns a hybrid-array that no longer implements LowerHex.
+        let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
         to_cstring(hex)
     }) {
         Ok(ptr) => ptr,
