@@ -143,8 +143,7 @@ def run_doctor() -> dict[str, Any]:
     except Exception:  # noqa: BLE001 - diagnostics must not break the doctor
         features = {}
     experimental_on = sorted(
-        name for name, item in features.items()
-        if item["status"] != "stable" and item["enabled"]
+        name for name, item in features.items() if item["status"] != "stable" and item["enabled"]
     )
     if experimental_on:
         warnings.append("experimental features enabled: " + ", ".join(experimental_on))
