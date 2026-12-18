@@ -50,18 +50,24 @@ Fixed:
   (`CELINA_SLICE_HIGH/MAX`, CPU/IO weights) as the system slice and drops
   the manual `set-property` step.
 
-Live verification on this VM: slice file installed as a user unit
-(`MemoryMax=6442450944` loaded from the static file), scratch service with
-`Slice=celina-ai.slice` started and landed in
-`/user.slice/user-1000.slice/user@1000.service/celina.slice/celina-ai.slice/zz-slicetest.service`;
-a service referencing a not-yet-installed slice also starts (systemd
-synthesizes it), so ops-only installs degrade gracefully.
+Live verification on this VM (2026-12-18, after a real install): the user
+slice carries the 8 GB profile's ceilings — `MemoryHigh=3670016000` B
+(3500 MiB), `MemoryMax=4404019200` B (4200 MiB), `MemorySwapMax=2 GiB` — and
+`celina.service` + `celina-eventd.service` are placed under
+`/user.slice/user-1000.slice/user@1000.service/celina.slice/celina-ai.slice/`.
+Immediately after start: `memory.current` 60,407,808 B, `memory.peak`
+75,145,216 B, swap current 0, `memory.events` `low=0 high=0 max=0 oom=0
+oom_kill=0`. A service referencing a not-yet-installed slice also starts
+(systemd synthesizes it), so ops-only installs degrade gracefully. This is a
+short observation window, not a pressure soak: cap enforcement under load
+remains **NOT VERIFIED**.
 
 ## celina-eventd 60-minute soak (2026-12-16, idle)
 
 `tools/hardware-release-gate.sh --test soak --minutes 60 --interval 60`
 (60 samples × 60 s) against `celina-eventd.service` (MainPID 3915,
-`celina-ai.slice`, MemoryHigh 96M / MemoryMax 384M):
+`celina-ai.slice`; the unit's own MemoryHigh 96M / MemoryMax 384M, inside the
+8 GB profile's 3500M/4200M slice):
 
 | Metric | Measured | Threshold |
 |---|---|---|
