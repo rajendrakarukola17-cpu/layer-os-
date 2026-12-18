@@ -32,7 +32,7 @@ project backlogs. Raw outputs are regenerable:
 | PW-008 | backlog §3 | Production-safe normal installer baseline: Tier A inventory, hardware detection, optional-dep reports, tested rollback | IN_PROGRESS | High | Owner review | Normal install is verified, data-preserving and reversible |
 | PW-009 | backlog §4 | Celina runtime productionization: canonical model identity, single lifecycle owner, measured admission, tokenizer/inference, degraded status, crash recovery, provenance | IN_PROGRESS | High | Models + hardware | Runtime evidence beyond source presence |
 | PW-010 | backlog §5 | Close release gates: clean-install evidence, CI/security on the exact candidate, VM + representative hardware, upgrade/rollback, reviewed defaults, notes | BLOCKED | High | Release owner, signing authority, hardware | Every gate has exact-SHA evidence and an assigned owner |
-| PW-011 | Code scanning (GitHub) | 1,640 open alerts at triage start: fix real production findings, dismiss heuristic/test findings with reasons | IN_PROGRESS | Medium | None | Every alert is fixed, dismissed with a written reason, or tracked |
+| PW-011 | Code scanning (GitHub) | 1,640 open alerts at triage start: fix real production findings, dismiss heuristic/test findings with reasons | DONE | Medium | None | Every alert is fixed, dismissed with a written reason, or tracked |
 | PW-012 | `docs/G08_RUNTIME_MEASUREMENTS.md` | 8 GB cgroup pressure soak during model load/switch (RSS/swap/PSI/OOM recovery) | BLOCKED | Medium | Hardware + models | Pressure trace under load; cap enforcement verified |
 | PW-013 | `docs/TEST_RESULTS.md` V12 | Service-level cross-UID D-Bus rejection and live island run | BLOCKED | Medium | Multi-user live session | Foreign UID denied and journaled |
 | PW-014 | Hardening guide §3.3 | Hot config reload (SIGHUP) | WONT_DO | Low | - | Rejected: `config.py` is protected and import-time; a partial reload would silently leave settings stale. Restart the user service instead. |
@@ -63,8 +63,8 @@ genuine unresolved alert open.
 
 - [x] Every high-severity CodeQL `py/*` alert is inspected.
 - [x] Actionable production findings are fixed with tests where practical.
-- [ ] Remaining alerts are dismissed with a reason or tracked.
-- [ ] A fresh scan shows no unexplained open alert.
+- [x] Remaining alerts are dismissed with a reason or tracked.
+- [x] A fresh scan shows no unexplained open alert (0 open).
 
 ### PW-001 - Feature matrix
 

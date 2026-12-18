@@ -8,8 +8,8 @@ Branch: `main`
 ## Summary
 
 - Pending items inventoried: 17 (`docs/PENDING_WORK.md`)
-- Completed in this session: PW-017, plus the actionable core of PW-011
-- In progress / partially delivered: PW-001, PW-007, PW-008, PW-009, PW-011
+- Completed in this session: PW-011, PW-017
+- In progress / partially delivered: PW-001, PW-007, PW-008, PW-009
 - Blocked on hardware, owners or credentials: PW-003, PW-004, PW-005, PW-010,
   PW-012, PW-013
 - Intentionally not done: PW-014, PW-015 (reasons recorded); PW-016 deferred
@@ -108,7 +108,7 @@ doctor, module boundaries, ops layer.
 | PW-013 | BLOCKED | Service-level cross-UID check needs a live multi-user session |
 | PW-014/015 | WONT_DO | Documented rationale in `docs/PENDING_WORK.md` |
 | PW-016 | DEFERRED | Experimental, not implemented |
-| PW-011 | IN_PROGRESS | Dismissal of reviewed heuristic/test alerts is running |
+| PW-011 | DONE | 0 open code-scanning alerts: production findings fixed, 1,640 reviewed heuristic/test alerts dismissed with reasons |
 
 ## Known limitations
 
