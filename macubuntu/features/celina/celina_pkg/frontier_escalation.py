@@ -364,24 +364,38 @@ def _log_escalation(
     approved: bool,
     ok: bool = False,
 ) -> None:
-    """Log every escalation attempt to the evidence ledger + history JSONL."""
+    """Log every escalation attempt to the evidence ledger + history JSONL.
+
+    Free-text fields are redacted before they are persisted: the history file
+    is a durable plaintext record and must not become a secret store.
+    """
+    from .privacy import RedactionVault
+
+    vault = RedactionVault()
+
+    def _redact(value: str) -> str:
+        safe, _secrets = vault.strip_hard_secrets(str(value))
+        return str(vault.redact(safe)[0])[:200]
+
     entry = {
         "task_id": request.task_id,
         "endpoint": request.endpoint,
         "model": request.model,
-        "goal": request.goal[:200],
-        "reason": request.reason[:200],
+        "goal": _redact(request.goal),
+        "reason": _redact(request.reason),
         "estimated_tokens": request.estimated_tokens,
         "source_trust": request.source_trust,
         "approved": approved,
         "ok": ok,
         "tokens_used": result.tokens_used,
-        "error": result.error[:200] if result.error else "",
+        "error": _redact(result.error) if result.error else "",
         "escalated_at": request.escalated_at or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
-    # JSONL history
+    # JSONL history: private file, redacted content.
     try:
-        with open(HISTORY_FILE, "a", encoding="utf-8") as f:
+        ensure_escalation_dir()
+        fd = os.open(HISTORY_FILE, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as f:
             f.write(json.dumps(entry, sort_keys=True) + "\n")
     except OSError:
         pass

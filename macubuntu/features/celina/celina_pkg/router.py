@@ -4601,6 +4601,12 @@ def _terminal_privacy_consent(summary: str, preview: str) -> str:
             except Exception:
                 return "local"
         return "local"
+    try:
+        from . import privacy as _privacy_mod
+
+        preview, _ = _privacy_mod.RedactionVault().strip_hard_secrets(preview)
+    except Exception:  # noqa: BLE001 - a display guard must not break the gate
+        preview = "[preview withheld: redaction unavailable]"
     print(f"\n🛡️  PRIVACY GATE — {summary}\nPreview (redacted):\n{preview}")
     try:
         choice = input("Action — [r]edact & send / [a]llow once / [L]ocal only: ").strip().lower()

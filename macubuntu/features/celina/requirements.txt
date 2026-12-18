@@ -41,6 +41,9 @@ onnxruntime==1.32.0
 # Without it validate_configs.py fails closed with exit 1, which makes local
 # verification and scripts/verify_all.sh unusable.
 jsonschema==4.26.0
+# Hardened XML parsing for user-supplied ODT/DOCX content (documents.py).
+# Already present in requirements.lock as a transitive pin.
+defusedxml==0.7.1
 
 # Specialist model registry
 PyYAML==6.0.4

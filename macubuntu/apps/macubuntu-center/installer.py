@@ -379,9 +379,14 @@ class InstallWizard:
                 return True
 
             if self.download_url:
+                # A predictable /tmp path is a symlink target; mkdtemp gives a
+                # private 0700 directory owned by this process.
+                import tempfile
+
+                download_dir = Path(tempfile.mkdtemp(prefix="macubuntu-download-"))
                 ok = self.downloader.download_file(
                     self.download_url,
-                    Path("/tmp/macubuntu/base.tar.zst"),
+                    download_dir / "base.tar.zst",
                     expected_sha256=self.download_sha256,
                 )
                 if ok:

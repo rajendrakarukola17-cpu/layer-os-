@@ -11,6 +11,8 @@ import shutil
 import subprocess
 import time
 import xml.etree.ElementTree as ET
+
+from defusedxml import ElementTree as _safe_ET
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
@@ -63,7 +65,7 @@ def _read_odt_text(target: Path) -> str:
     """Extracts text from an OpenDocument (.odt) using stdlib zipfile + XML (zero deps!)."""
     with zipfile.ZipFile(target, "r") as zf:
         xml_bytes = zf.read("content.xml")
-    root = ET.fromstring(xml_bytes)  # nosec B314 — ODT content.xml is local zip entry; ElementTree does not resolve external entities
+    root = _safe_ET.fromstring(xml_bytes)
     lines: list[str] = []
     for elem in root.iter():
         tag = elem.tag.split("}")[-1]
@@ -437,10 +439,10 @@ def edit_document(
                 items = {name: zin.read(name) for name in zin.namelist()}
             raw_xml = items["content.xml"]
             # Preserve all original ODF namespace prefixes before serializing back
-            for _ev, (prefix, uri) in ET.iterparse(io.BytesIO(raw_xml), events=("start-ns",)):  # nosec B314 — ODT content.xml is local zip entry; namespace registration only
+            for _ev, (prefix, uri) in _safe_ET.iterparse(io.BytesIO(raw_xml), events=("start-ns",)):
                 if prefix:
                     ET.register_namespace(prefix, uri)
-            root = ET.fromstring(raw_xml)  # nosec B314 — ODT content.xml is local zip entry; ElementTree does not resolve external entities
+            root = _safe_ET.fromstring(raw_xml)
             changes = 0
             if find_text:
                 for elem in root.iter():
