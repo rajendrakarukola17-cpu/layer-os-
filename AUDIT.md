@@ -91,15 +91,15 @@ default-off and are listed in `macubuntu/features/celina/docs/EXPERIMENTAL.md`.
 | Guide item | Status in this repo |
 | --- | --- |
 | §1 full audit | **This file** |
-| §2.1 unwired modules | Triaged above; 4 with inbound 0, 3 prototype modules documented |
-| §2.2 feature registry | Exists as generated `modules.manifest.json` + default-off config gates; `EXPERIMENTAL.md` added |
+| §2.1 unwired modules | Triaged above; `memory_wal` deleted, 3 real modules documented as experimental, 3 prototypes documented |
+| §2.2 feature registry | `celina_pkg/feature_registry.py` (status/setting/default policy, tested) + `modules.manifest.json` + `EXPERIMENTAL.md` |
 | §2.3 GPU stabilization | **NOT APPLICABLE/VERIFIED** here: no torch, no usable GPU; hardware path needs a real GPU host |
 | §2.4 Celina coordinator routing | Exists (`router.py`, `dispatch.py`, `meta_orchestrator.py`); P0 fixes landed for multi-turn guard, escalation config, mode/tier policy |
 | §2.5 OS-level configuration | Exists (`config.py`, neural schema, env template, systemd units, install stages) |
 | §2.6 Health/observability | Exists (`events`, `telemetry`, `doctor`, Center); graceful-shutdown/watchdog work remains P1 |
 | §2.7 Tests & CI | Green locally and in CI; coverage floors are enforced by the existing workflows |
-| §2.8 Close dead ends | Prototypes documented as experimental; `memory_wal` deletion needs review |
-| §3.6 Benchmark script | Existing: `tools/bench_startup.py`, `tools/bench_latency.py`, `tools/bench_faiss_vs_sqlite.py`; committed results only for FAISS |
+| §2.8 Close dead ends | Prototypes documented as experimental; `memory_wal` deleted (no caller/test/declared dependency) |
+| §3.6 Benchmark script | Existing tools run; results committed in `BENCH.md` (startup, Gear 0 latency, memory) |
 | §3.3 Hot config reload | **Not implemented** (P1 candidate) |
 | §3.4 Bounded queue/backpressure | **Not implemented** (P1 candidate) |
 | §3.1 Route telemetry dashboard | Center exposes telemetry views; no dedicated route-distribution page verified |
@@ -110,11 +110,14 @@ default-off and are listed in `macubuntu/features/celina/docs/EXPERIMENTAL.md`.
 
 ## 8. Remaining pending list (actionable)
 
-1. `memory_wal.py`: confirm it is superseded, then delete and note it in
-   `CHANGELOG.md` (or wire it).
-2. `prefix_cache.py` / `neural_preloader.py` / `artifact_studio.py`: either wire
-   with a default-off flag and a test, or keep documented as experimental.
-3. Hot config reload (SIGHUP) and a bounded request queue with 429 backpressure
-   are the two cheapest missing capabilities from §3.
+1. `prefix_cache.py` / `neural_preloader.py` / `artifact_studio.py`: either wire
+   with a default-off flag and a test, or keep documented as experimental
+   (`docs/EXPERIMENTAL.md`).
+2. Hot config reload (SIGHUP) is **not implemented**: config.py is a
+   protected module whose constants are read at import, so a partial reload
+   would silently leave some settings stale. Restart the user service instead.
+3. A bounded request queue with 429 backpressure is **not applicable as
+   written**: this is a desktop assistant (synchronous CLI + D-Bus), not an
+   HTTP server; `events.py` already uses bounded queues.
 4. GPU/VRAM release, live GNOME approval card, 8 GB pressure soak, multi-tier
    hardware and UAT remain **NOT VERIFIED** and require real hardware/owners.

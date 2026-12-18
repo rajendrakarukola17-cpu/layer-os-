@@ -7,7 +7,7 @@
 
 ## Why this file exists
 
-`celina_pkg` is 326 modules. Nothing said which of them the
+`celina_pkg` is 327 modules. Nothing said which of them the
 daemon actually needs. Without that, an experimental subsystem can become a
 hard dependency of startup and no test notices.
 
@@ -17,7 +17,7 @@ hard dependency of startup and no test notices.
 | --- | --- | --- |
 | core | 47 | reachable from a daemon entry point without
  passing through an experimental module |
-| optional | 154 | only reachable from a feature entry point;
+| optional | 155 | only reachable from a feature entry point;
  safe to be absent |
 | experimental | 125 | default-off subsystem |
 
@@ -37,7 +37,7 @@ Ordered by inbound imports (how much of the package depends on them).
 
 | Module | Inbound |
 | --- | --- |
-| `celina_pkg` | 111 |
+| `celina_pkg` | 112 |
 | `celina_pkg.sqlite_utils` | 15 |
 | `celina_pkg.approval_broker` | 10 |
 | `celina_pkg.approval` | 9 |
@@ -310,6 +310,7 @@ Ordered by inbound imports (how much of the package depends on them).
 - `celina_pkg.everyday_trainer` (inbound 0)
 - `celina_pkg.evolution_daemon` (inbound 0)
 - `celina_pkg.faiss_backend` (inbound 0)
+- `celina_pkg.feature_registry` (inbound 0)
 - `celina_pkg.frontier_escalation` (inbound 0)
 - `celina_pkg.gear0` (inbound 0)
 - `celina_pkg.governance` (inbound 0)

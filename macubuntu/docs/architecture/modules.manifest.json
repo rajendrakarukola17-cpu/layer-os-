@@ -4,9 +4,9 @@
   "package": "celina_pkg",
   "root": "features/celina/celina_pkg",
   "counts": {
-    "total": 326,
+    "total": 327,
     "core": 47,
-    "optional": 154,
+    "optional": 155,
     "experimental": 125
   },
   "core_roots": [
@@ -31,7 +31,7 @@
   "modules": {
     "celina_pkg": {
       "class": "core",
-      "inbound": 111
+      "inbound": 112
     },
     "celina_pkg.__main__": {
       "class": "optional",
@@ -326,6 +326,10 @@
       "inbound": 0
     },
     "celina_pkg.faiss_backend": {
+      "class": "optional",
+      "inbound": 0
+    },
+    "celina_pkg.feature_registry": {
       "class": "optional",
       "inbound": 0
     },
