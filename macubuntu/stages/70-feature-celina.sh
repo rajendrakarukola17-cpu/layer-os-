@@ -21,6 +21,26 @@ fi
 bash "$REPO_DIR/features/celina/install.sh" --check-upgrade
 init_runtime_state
 
+# The installed Celina runtime is the only trustworthy source for the tag it is
+# actually configured to use. Prints "<python>\n<app-dir>", or nothing on a
+# fresh install. Supports both the legacy app/venv layout and the managed
+# `current -> releases/<id>` layout.
+celina_installed_paths() {
+    local root="${HOME}/.local/share/celina" gen=""
+    if [[ -d "$root/app/celina_pkg" && -x "$root/venv/bin/python" ]]; then
+        printf '%s\n%s\n' "$root/venv/bin/python" "$root/app"
+        return 0
+    fi
+    if [[ -L "$root/current" ]]; then
+        gen="$(readlink -f "$root/current" 2>/dev/null || true)"
+        if [[ -n "$gen" && -d "$gen/app/celina_pkg" && -x "$gen/venv/bin/python" ]]; then
+            printf '%s\n%s\n' "$gen/venv/bin/python" "$gen/app"
+            return 0
+        fi
+    fi
+    return 1
+}
+
 # --- Hardware-scaled Celina slice + model selection (hardware.json driven) ---
 if [[ -f /etc/macubuntu/hardware.json ]] && command -v jq >/dev/null 2>&1; then
     HW_TIER="$(jq -r '.tier // "balanced"' /etc/macubuntu/hardware.json)"
@@ -59,6 +79,27 @@ case "$HW_TIER" in
         echo "    📋 Unknown hardware — Celina model: $CELINA_MODEL (4B), slice: MemoryHigh=7G MemoryMax=9G"
         ;;
 esac
+
+# Prefer the model the installed runtime is configured to use. The hardware
+# table is only a default for fresh installs: silently replacing a user's
+# chosen tag on upgrade would be a model swap disguised as a reinstall.
+CELINA_PY=""
+CELINA_APP=""
+CONFIGURED_MODEL=""
+if _celina_paths="$(celina_installed_paths)"; then
+    CELINA_PY="$(sed -n '1p' <<< "$_celina_paths")"
+    CELINA_APP="$(sed -n '2p' <<< "$_celina_paths")"
+    CONFIGURED_MODEL="$(env -u PYTHONPATH -u PYTHONHOME -u PYTHONUSERBASE \
+        "$CELINA_PY" -I -c \
+        'import sys; sys.path.insert(0, sys.argv[1]); from celina_pkg import config; print(config.LOCAL_MODEL)' \
+        "$CELINA_APP" 2>/dev/null | tr -d '\r\n' || true)"
+fi
+if [[ -n "$CONFIGURED_MODEL" ]]; then
+    if [[ "$CONFIGURED_MODEL" != "$CELINA_MODEL" ]]; then
+        echo "    📋 Installed Celina is configured for $CONFIGURED_MODEL (hardware default: $CELINA_MODEL)"
+    fi
+    CELINA_MODEL="$CONFIGURED_MODEL"
+fi
 
 # Parse profile-based slice ceilings if available; do not execute profile shell code.
 # Hardware profiles are named by RAM tier (8gb/16gb/32gb), not by the legacy
@@ -213,6 +254,11 @@ install_voice_dependencies_with_lock() (
 # --- Voice pipeline upgrade: Kokoro-82M TTS + parakeet-rs ASR + Silero VAD ---
 # Full-duplex local voice with conversational turn-taking & barge-in
 # (replaces batch Whisper + Piper TTS for Jarvis-like live partner feel)
+#
+# PROPOSAL-ONLY: the voice extras below (kokoro-onnx openwakeword
+# parakeet-rs silero-vad onnxruntime) are NOT in requirements.lock and are
+# installed from PyPI without hashes. Keep this disabled until they are
+# pinned and hash-locked; "installed" here does not mean "verified".
 if is_true "$ENABLE_VOICE_PIPELINE_UPGRADE"; then
     step "Deploying full-duplex voice pipeline (Kokoro-82M TTS + parakeet-rs ASR + Silero VAD)..."
     if [[ "$DRY_RUN" == "1" ]]; then
@@ -244,15 +290,29 @@ else
     echo "    ℹ️  Voice pipeline upgrade skipped (ENABLE_VOICE_PIPELINE_UPGRADE=false)"
 fi
 
-# --- Ollama model pull: resolve OLLAMA_MODEL=auto to hardware-matched $CELINA_MODEL ---
-if [[ -z "${OLLAMA_MODEL:-}" || "${OLLAMA_MODEL}" == "auto" ]]; then
-    FINAL_OLLAMA_MODEL="$CELINA_MODEL"
-else
-    FINAL_OLLAMA_MODEL="$OLLAMA_MODEL"
+# --- Ollama model pull: explicit selection > CELINA_LOCAL_MODEL > configured > hardware ---
+EXPLICIT_MODEL=""
+if [[ -n "${OLLAMA_MODEL:-}" && "${OLLAMA_MODEL}" != "auto" ]]; then
+    EXPLICIT_MODEL="$OLLAMA_MODEL"
 fi
+if [[ -n "${CELINA_LOCAL_MODEL:-}" ]]; then
+    if [[ -n "$CONFIGURED_MODEL" && "$CELINA_LOCAL_MODEL" != "$CONFIGURED_MODEL" ]]; then
+        record_warn "CELINA_LOCAL_MODEL=$CELINA_LOCAL_MODEL conflicts with installed config $CONFIGURED_MODEL"
+    fi
+    if [[ -z "$EXPLICIT_MODEL" ]]; then
+        EXPLICIT_MODEL="$CELINA_LOCAL_MODEL"
+    fi
+fi
+if [[ -n "$EXPLICIT_MODEL" && -n "$CONFIGURED_MODEL" && "$EXPLICIT_MODEL" != "$CONFIGURED_MODEL" ]]; then
+    echo "    ⚠️  Requested model $EXPLICIT_MODEL differs from configured $CONFIGURED_MODEL; it is persisted only after a successful pull + digest"
+fi
+FINAL_OLLAMA_MODEL="${EXPLICIT_MODEL:-$CELINA_MODEL}"
 
 if [[ "$DRY_RUN" == "1" ]]; then
-    echo "  [dry-run] ollama pull ${FINAL_OLLAMA_MODEL} (hardware-matched default: $CELINA_MODEL)"
+    echo "  [dry-run] ollama pull ${FINAL_OLLAMA_MODEL} (configured: ${CONFIGURED_MODEL:-none}, hardware default: ${CELINA_MODEL})"
+    if [[ -n "$EXPLICIT_MODEL" && "$EXPLICIT_MODEL" != "$CONFIGURED_MODEL" ]]; then
+        echo "  [dry-run] would persist CELINA_LOCAL_MODEL=$EXPLICIT_MODEL only after a successful pull + digest"
+    fi
 elif [[ -n "$FINAL_OLLAMA_MODEL" && "$FINAL_OLLAMA_MODEL" != "auto" ]]; then
     echo "  [real] ollama pull ${FINAL_OLLAMA_MODEL}"
     # 9>&- : do not let the long-running pull inherit the installer lock fd
@@ -268,12 +328,30 @@ elif [[ -n "$FINAL_OLLAMA_MODEL" && "$FINAL_OLLAMA_MODEL" != "auto" ]]; then
             | grep -oE 'sha256-[0-9a-f]{64}' | head -n1 || true)"
         if [[ -n "$DIGEST" ]]; then
             ensure_private_dir "$HOME/.config/celina"
-            echo "${DIGEST}  ${FINAL_OLLAMA_MODEL}" | write_user_file "$DIGESTS_FILE" 600
+            # Replace this tag's entry, keep every other tag's record.
+            {
+                if [[ -f "$DIGESTS_FILE" ]]; then
+                    awk -v m="$FINAL_OLLAMA_MODEL" 'NF >= 2 && $2 != m' "$DIGESTS_FILE" || true
+                fi
+                printf '%s  %s\n' "$DIGEST" "$FINAL_OLLAMA_MODEL"
+            } | write_user_file "$DIGESTS_FILE" 600
             echo "      ✅ Recorded model digest to $DIGESTS_FILE (0600)"
+            # Persist an explicit selection only now that weights and digest
+            # are both known-good. A failed pull leaves the old tag active.
+            if [[ -n "$EXPLICIT_MODEL" && "$EXPLICIT_MODEL" != "$CONFIGURED_MODEL" && -n "$CELINA_PY" ]]; then
+                if env -u PYTHONPATH -u PYTHONHOME -u PYTHONUSERBASE \
+                    "$CELINA_PY" -I -c \
+                    'import sys; sys.path.insert(0, sys.argv[1]); from celina_pkg import config; config.set_local_model(sys.argv[2])' \
+                    "$CELINA_APP" "$FINAL_OLLAMA_MODEL" >/dev/null 2>&1; then
+                    echo "      ✅ Active local model persisted: $FINAL_OLLAMA_MODEL"
+                else
+                    record_warn "Could not persist model selection $FINAL_OLLAMA_MODEL; runtime keeps its previous tag"
+                fi
+            fi
         else
-            record_warn "Ollama pull completed but no model digest was available for ${FINAL_OLLAMA_MODEL}"
+            record_warn "Ollama pull completed but no model digest was available for ${FINAL_OLLAMA_MODEL}; previous selection left unchanged"
         fi
     else
-        record_warn "Ollama model pull failed or Ollama is unavailable: ${FINAL_OLLAMA_MODEL}"
+        record_warn "Ollama model pull failed or Ollama is unavailable: ${FINAL_OLLAMA_MODEL}; previous selection left unchanged"
     fi
 fi
