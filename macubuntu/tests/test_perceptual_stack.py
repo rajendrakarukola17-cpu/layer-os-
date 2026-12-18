@@ -148,7 +148,11 @@ class TestDryRunZeroSideEffects:
         fake_home = tmp_path / "home"
         fake_home.mkdir()
 
-        env = {"HOME": str(fake_home), "DRY_RUN": "1"}
+        env = {
+            "HOME": str(fake_home),
+            "DRY_RUN": "1",
+            "SNAPSHOT_ROOT": str(tmp_path / "snapshots"),
+        }
 
         # Run the installer dry-run (quote the path: a checkout path may
         # contain spaces, e.g. "Documents/Default Project").
@@ -159,8 +163,12 @@ class TestDryRunZeroSideEffects:
         # Stage 35 should complete cleanly (exit 0) even if some sub-steps are skipped
         assert r.returncode == 0, f"Dry-run stage 35 failed:\n{r.stdout}\n{r.stderr}"
 
-        # SNAPSHOT_ROOT should not have new snapshots created during dry-run
-        snapshot_root = Path("/var/lib/macubuntu/snapshots")
+        # SNAPSHOT_ROOT should not have new snapshots created during dry-run.
+        # Point it at a test-owned directory: the real snapshot root is
+        # root-owned (0700) on an installed system and unreadable as the test
+        # user, which turned this check into a PermissionError.
+        snapshot_root = tmp_path / "snapshots"
+        snapshot_root.mkdir()
         if snapshot_root.exists():
             snapshots_before = list(snapshot_root.iterdir())
             # Run again to confirm no new snapshots
