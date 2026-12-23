@@ -2,18 +2,15 @@
 
 An Ubuntu desktop customization, continuity, and local-first AI assistant (**Celina**) repository rooted in [`macubuntu/`](macubuntu/).
 
-> **Current Release Verdict (2026-12-17, `origin/main` `0e14584`):** **`NOT RELEASE-VERIFIED`** - **NO-GO for `0.1.0-rc1` and `1.0.0` GA.**
-> Main CI is green (the `lint` job was repaired in `#28`) and `main` branch protection is now active (ruleset `main-protection`: 7 required checks, strict, force-push/deletion blocked, owner bypass).
-> **`RY-03`:** **complete in `MANIFEST` - 32/32 entries pinned** with immutable HF revisions + SHA-256 + exact size (resolved from the live HF API on a networked host, 2026-12-17; no value guessed). Five entries whose upstreams do not exist were substituted with real models (Qwen3-32B, Qwen2.5-Coder-7B-Instruct, Qwen3-30B-A3B, lion-ai GLiNER2 single-file ONNX, illuni YOLO11n int8 ONNX) and licence obligations are recorded in [`models/LICENSE_REVIEW.md`](models/LICENSE_REVIEW.md) - several entries are restricted or non-commercial; `check_pins_file.py` accepts the proposal 32/32.
-> **G4:** the full software path was executed on Ubuntu 26.04 LTS (WSL2, systemd): install (19 stages) + `--verify` **HEALTHY with 0 required failures**, rollback, uninstall/purge, and approval-broker socket activation (**12/12**) - see [`docs/evidence-wsl-g4-2026-12-17/`](docs/evidence-wsl-g4-2026-12-17/). The hardware/desktop-only steps (live GNOME 46-49 approval card, live foreign-UID D-Bus rejection, voice E2E, 8 GB memory-pressure soak, exact 8 GB cap) remain **`NOT VERIFIED`** and need a real Ubuntu desktop. `_trusted_issuer_available() == False` stays fail-closed.
-> See [`docs/STATUS.md`](docs/STATUS.md) and [`docs/RELEASE_READINESS.md`](docs/RELEASE_READINESS.md) for the gate tables and [`docs/RC1_RELEASE_CHECKLIST.md`](docs/RC1_RELEASE_CHECKLIST.md) for owner steps.
-> **Verified evidence (2026-12-17):** `lint`/`test`/`security`/CodeQL/`ops-layer` green on merged `main`; `tools/test_critical_a_b.py` Groups A+B closed; 6/6 protected hashes OK on an LF checkout (`update_protected_hashes.py --check`); `unit_hardening_review --gate` clean; full local suite on Ubuntu 26.04 WSL - one failure only, environmental (`PytestVerifier` needs `pytest` on `PATH`; passes with the venv on `PATH`). Authoritative counts remain CI Python 3.12.
+> **Current review (2026-12-16):** **`NOT RELEASE-VERIFIED` — NO-GO** for `0.1.0-rc1` and GA. This checkout is on `arena/eece5bea-rayanos-phase1` at base `c08a08b27a525bfbc83afb410022fa986d442ec9`; it is not a release candidate, and no promotion or release sign-off is implied.
+> The repository also contains status and evidence claims dated **2026-12-17**, which is future-dated relative to this review. Those claims are retained as repository records but are **not treated as verified evidence** until their dates, provenance and exact source revision are reconciled. In particular, do not rely on the future-dated model API resolutions, WSL install/socket-activation report, or CI claims as gates passed as of this review.
+> The supported-hardware, real-model inference, GNOME desktop, voice, 8 GB memory-pressure, trusted issuer, and release-candidate CI gates remain **NOT VERIFIED** here. See [`PRODUCTION_READINESS.md`](PRODUCTION_READINESS.md) and [`docs/PRODUCTION_FEATURE_MATRIX.md`](docs/PRODUCTION_FEATURE_MATRIX.md) for the current conservative accounting.
 
 ---
 
 ## Honest Feature Matrix
 
-Every capability below is classified strictly as **`Stable`**, **`Experimental (off by default)`**, or **`Not available`**, backed by real verification evidence at `origin/main` commit `bde26a5`.
+The capability table below is a historical snapshot tied to `origin/main` commit `bde26a5`; it is not a current-branch audit or release evidence. Use [`docs/PRODUCTION_FEATURE_MATRIX.md`](docs/PRODUCTION_FEATURE_MATRIX.md) for the initial traced inventory, while noting its explicit coverage and evidence limits.
 
 | Capability | Status | Evidence / Notes |
 | --- | --- | --- |

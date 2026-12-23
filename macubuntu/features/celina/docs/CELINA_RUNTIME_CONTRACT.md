@@ -63,13 +63,20 @@ automatically load all models at login.
 ### Tier 1 — Main Brain + specialists
 - Main Brain: `qwen3.5-9b` (8 GB), `qwen3.5-9b-q6_k` (16 GB), `qwen3.5-32b` (32 GB).
 - Specialists from `models.yaml`/`specialist_registry.py` (20 execution + 9
-  cognition entries; cognition entries have `model_path=""` and are not
-  dispatch-selected by default).
+  cognition entries; cognition entries have `model_path=""` and are excluded
+  from `dispatch.select_specialist()`'s default model-backed pool).
 - Specialist selection in `dispatch.py`: model present, RAM floor, conflict
   check, 8 GB sleep rule, `can_retry_main_brain` on cleanup failure.
 
 ### Escalation
-- Low-confidence or failed Gear 0.5 → escalate to specialist or Main Brain.
+- Router default is `CELINA_ESCALATION=none`. The ordinary `main_brain` and
+  `orchestrator` modes run only after Tier 1, Tier 2, and Tier 3 all decline;
+  `main_brain_preempt` is a separate explicit opt-in before Tier 1.
+- `orchestrator` is implemented opt-in wiring, not default-enabled: it calls
+  `MetaOrchestrator.orchestrate()` and passes the specialist dispatcher. The
+  orchestrator directly uses cognition modules; that does not mean the
+  empty-`model_path` cognition registry entries are standalone model targets.
+  Real model, hardware, and lifecycle acceptance remains unverified.
 - `router._model_retry_blocked()`: `cleanup_uncertain is True` blocks retry on
   its own, even without the no-retry flag. Ordinary unavailability still falls
   through.

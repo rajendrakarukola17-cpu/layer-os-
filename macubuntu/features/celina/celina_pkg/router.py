@@ -10,9 +10,9 @@
 """
 
 import argparse
-import ctypes
 import contextlib
 import contextvars
+import ctypes
 import dataclasses
 import datetime
 import functools
@@ -22,6 +22,7 @@ import json
 import logging
 import math
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -99,11 +100,11 @@ import requests
 
 from . import (
     automation,
-    events,
     cache,
     capabilities,
     config,
     context_compressor,
+    events,
     everyday_agents,
     # Re-exported for compatibility: tests patch router.everyday_trainer.
     everyday_trainer,  # noqa: F401
@@ -1468,24 +1469,40 @@ class CelinaRouter:
         headers: dict[str, str] | None = None,
         retries: int = 3,
         stream: bool = False,
+        cancel_event: threading.Event | None = None,
     ) -> requests.Response:
-        """Executes pooled HTTP/1.1 keep-alive POST with backoff retries on transient 5xx/network blips."""
+        """POST with bounded, cancellable jittered retries on transient network failures."""
         last_exc: Exception | None = None
         for attempt in range(retries):
+            if cancel_event is not None and cancel_event.is_set():
+                raise RuntimeError("HTTP request retry cancelled")
+            retry_after: float | None = None
             try:
                 resp = self._http.post(
                     url, headers=headers, json=payload, timeout=timeout, stream=stream
                 )
                 if resp.status_code in {429, 502, 503, 504} and attempt < retries - 1:
+                    raw_retry_after = resp.headers.get("Retry-After")
+                    try:
+                        retry_after = min(30.0, max(0.0, float(raw_retry_after)))
+                    except (TypeError, ValueError):
+                        retry_after = None
                     resp.close()
-                    time.sleep(1.5 * (attempt + 1))
-                    continue
-                return resp
+                else:
+                    return resp
             except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as exc:
                 last_exc = exc
                 if attempt == retries - 1:
                     raise
-                time.sleep(1.5 * (attempt + 1))
+            if retry_after is not None:
+                delay = min(30.0, retry_after + random.uniform(0.0, 0.25))
+            else:
+                delay = min(30.0, 1.5 * (attempt + 1) * random.uniform(0.8, 1.2))
+            if cancel_event is not None:
+                if cancel_event.wait(delay):
+                    raise RuntimeError("HTTP request retry cancelled")
+            else:
+                time.sleep(delay)
         assert last_exc is not None
         raise last_exc
 

@@ -200,19 +200,45 @@ def test_escalation_raising_does_not_break_the_reply(monkeypatch, stated):
     assert reply.strip() != ""
 
 
-# -- the reserved orchestrator path -----------------------------------------
+# -- the opt-in orchestrator path -------------------------------------------
 
 
-def test_orchestrator_mode_does_not_escalate(monkeypatch, stated):
-    """Reserved for Agent 5: it must not silently behave like main_brain."""
+def test_orchestrator_mode_reaches_meta_orchestrator_not_main_brain(
+    monkeypatch, stated
+):
+    """The implemented path is opt-in and distinct from the main-brain path."""
     monkeypatch.setenv("CELINA_ESCALATION", "orchestrator")
-    calls = _escalation_calls(monkeypatch)
+    main_brain_escalation_calls = _escalation_calls(monkeypatch)
+    orchestrator_calls = []
+
+    class FakeOrchestrator:
+        def orchestrate(self, briefing, brain, dispatcher):
+            orchestrator_calls.append((briefing, brain, dispatcher))
+            return Response(text="orchestrated answer", resolved_at="L5_answered")
+
+    from celina_pkg import meta_orchestrator
+
+    monkeypatch.setattr(R, "_agent4_get_main_brain", lambda: None)
+    monkeypatch.setattr(
+        R._agent4_briefing,
+        "build",
+        lambda *args, **kwargs: {
+            "user_input": "anything",
+            "task_shape": "general",
+            "escalation_reason": "specialist_requested",
+            "confidence": 0.1,
+        },
+    )
+    monkeypatch.setattr(meta_orchestrator, "MetaOrchestrator", FakeOrchestrator)
 
     reply, source = stated.ask("anything")
 
-    assert calls == [], "orchestrator is not implemented and must not escalate"
-    assert source == "no_match"
-    assert "couldn't process that request" in reply
+    assert main_brain_escalation_calls == [], "orchestrator must not use escalate()"
+    assert len(orchestrator_calls) == 1
+    assert orchestrator_calls[0][0]["user_input"] == "anything"
+    assert callable(orchestrator_calls[0][2])  # dispatcher is supplied, not executed by stub
+    assert source == "orchestrator"
+    assert reply == "orchestrated answer"
 
 
 # -- the wiring is where it claims to be ------------------------------------

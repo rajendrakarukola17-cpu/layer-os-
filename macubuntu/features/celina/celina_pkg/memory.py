@@ -483,32 +483,32 @@ class MemoryDB:
             return
         cnt = self._conn.execute("SELECT COUNT(*) FROM memory_fts").fetchone()[0]
         if cnt == 0:
-            for r in self._conn.execute("SELECT key, value, cloud_safe FROM facts").fetchall():
-                self._conn.execute(
-                    "INSERT INTO memory_fts (category, key_or_topic, content, cloud_safe) VALUES ('fact', ?, ?, ?)",
-                    (r["key"], r["value"], int(r["cloud_safe"])),
-                )
-            for ep in self._conn.execute(
-                "SELECT id, summary, key_entities, cloud_safe FROM episodes"
-            ).fetchall():
-                self._conn.execute(
-                    "INSERT INTO memory_fts (category, key_or_topic, content, cloud_safe) VALUES ('episode', ?, ?, ?)",
-                    (f"ep_{ep['id']}: {ep['key_entities']}", ep["summary"], int(ep["cloud_safe"])),
-                )
+            self._conn.execute(
+                """
+                INSERT INTO memory_fts (category, key_or_topic, content, cloud_safe)
+                SELECT 'fact', key, value, cloud_safe FROM facts
+                """
+            )
+            self._conn.execute(
+                """
+                INSERT INTO memory_fts (category, key_or_topic, content, cloud_safe)
+                SELECT 'episode', 'ep_' || id || ': ' || key_entities, summary, cloud_safe
+                FROM episodes
+                """
+            )
         # Always verify kg_triples backfill even on upgraded DBs that already had fact/episode rows
         kg_fts_cnt = self._conn.execute(
             "SELECT COUNT(*) FROM memory_fts WHERE category = 'kg'"
         ).fetchone()[0]
         if kg_fts_cnt == 0:
-            for kg in self._conn.execute(
-                "SELECT subject, predicate, object, cloud_safe FROM kg_triples"
-            ).fetchall():
-                triple_key = f"{kg['subject']}|{kg['predicate']}|{kg['object']}"
-                triple_text = f"{kg['subject']} --[{kg['predicate']}]--> {kg['object']}"
-                self._conn.execute(
-                    "INSERT INTO memory_fts (category, key_or_topic, content, cloud_safe) VALUES ('kg', ?, ?, ?)",
-                    (triple_key, triple_text, int(kg["cloud_safe"])),
-                )
+            self._conn.execute(
+                """
+                INSERT INTO memory_fts (category, key_or_topic, content, cloud_safe)
+                SELECT 'kg', subject || '|' || predicate || '|' || object,
+                       subject || ' --[' || predicate || ']--> ' || object, cloud_safe
+                FROM kg_triples
+                """
+            )
 
     def _migrate_legacy_json(self) -> None:
         legacy = config.LEGACY_GRAPH_FILE
@@ -1197,21 +1197,28 @@ class MemoryDB:
                 ).fetchall()
                 if old_rows:
                     superseded_count = len(old_rows)
-                    for r in old_rows:
-                        old_key = f"{r['subject']}|{r['predicate']}|{r['object']}"
-                        self._conn.execute(
-                            "UPDATE kg_triples SET valid_until = ?, confidence = 0.2 WHERE subject = ? AND predicate = ? AND object = ?",
-                            (now_utc, r["subject"], r["predicate"], r["object"]),
+                    old_keys = [
+                        f"{r['subject']}|{r['predicate']}|{r['object']}" for r in old_rows
+                    ]
+                    self._conn.execute(
+                        """
+                        UPDATE kg_triples SET valid_until = ?, confidence = 0.2
+                        WHERE lower(subject) = lower(?)
+                          AND lower(replace(replace(predicate, ' ', '_'), '-', '_')) = ?
+                          AND lower(object) != lower(?) AND confidence > 0.25
+                          AND (valid_until IS NULL OR valid_until = '')
+                        """,
+                        (now_utc, s, norm_pred, o),
+                    )
+                    if self._fts_enabled:
+                        self._conn.executemany(
+                            "DELETE FROM memory_fts WHERE category = 'kg' AND key_or_topic = ?",
+                            [(key,) for key in old_keys],
                         )
-                        if self._fts_enabled:
-                            self._conn.execute(
-                                "DELETE FROM memory_fts WHERE category = 'kg' AND key_or_topic = ?",
-                                (old_key,),
-                            )
-                        self._conn.execute(
-                            "DELETE FROM memory_vectors WHERE category = 'kg' AND item_key = ?",
-                            (old_key,),
-                        )
+                    self._conn.executemany(
+                        "DELETE FROM memory_vectors WHERE category = 'kg' AND item_key = ?",
+                        [(key,) for key in old_keys],
+                    )
             self._conn.execute(
                 """
                 INSERT INTO kg_triples (subject, predicate, object, confidence, cloud_safe, updated_at,
@@ -2182,6 +2189,7 @@ class MemoryDB:
 # ============================================================================
 
 _HYBRID_VEC_DIM = 128
+_MAX_HYBRID_VECTOR_CACHE_BYTES = 64 * 1024 * 1024
 _MINHASH_NUM_PERM = 32
 _MINHASH_PRIMES = tuple(
     (2654435761 + i * 2246822519) & 0xFFFFFFFF for i in range(_MINHASH_NUM_PERM)
@@ -2354,6 +2362,9 @@ class CelinaMemory:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self._embedder = embedder
+        self._hybrid_vector_cache_ids: list[str] = []
+        self._hybrid_vector_cache_matrix: Any | None = None
+        self._hybrid_vector_cache_data_version: int | None = None
         self._ariadne = None
         self.backend = "sqlite_hybrid_native"
 
@@ -2482,6 +2493,47 @@ class CelinaMemory:
             )
             self._conn.commit()
 
+    def _hybrid_vector_matrix(self) -> tuple[list[str], Any] | None:
+        """Return a bounded NumPy matrix cache for hybrid vectors, if affordable."""
+        current_version = int(self._conn.execute("PRAGMA data_version").fetchone()[0])
+        if (
+            self._hybrid_vector_cache_matrix is not None
+            and self._hybrid_vector_cache_data_version == current_version
+        ):
+            return self._hybrid_vector_cache_ids, self._hybrid_vector_cache_matrix
+        rows = self._conn.execute(
+            "SELECT mem_id, vector_json FROM hybrid_memories WHERE archived = 0"
+        ).fetchall()
+        if not rows:
+            return None
+        try:
+            import numpy as np
+
+            ids = [str(row["mem_id"]) for row in rows]
+            vectors = [json.loads(row["vector_json"] or "[]") for row in rows]
+            dims = {len(vector) for vector in vectors if isinstance(vector, list)}
+            if len(dims) != 1:
+                return None
+            vector_dim = next(iter(dims))
+            if not vector_dim or len(rows) * vector_dim * 4 > _MAX_HYBRID_VECTOR_CACHE_BYTES:
+                return None
+            matrix = np.asarray(vectors, dtype=np.float32)
+            if matrix.ndim != 2 or matrix.shape != (len(rows), vector_dim):
+                return None
+        except (ImportError, ValueError, TypeError):
+            return None
+        self._hybrid_vector_cache_ids = ids
+        self._hybrid_vector_cache_matrix = matrix
+        self._hybrid_vector_cache_data_version = int(
+            self._conn.execute("PRAGMA data_version").fetchone()[0]
+        )
+        return ids, matrix
+
+    def _invalidate_hybrid_vector_cache(self) -> None:
+        self._hybrid_vector_cache_ids = []
+        self._hybrid_vector_cache_matrix = None
+        self._hybrid_vector_cache_data_version = None
+
     def _embed_text(self, text: str) -> list[float]:
         if self._embedder is not None:
             for fn_name in ("embed", "encode"):
@@ -2568,6 +2620,7 @@ class CelinaMemory:
                 (mid, clean, " ".join(ents)),
             )
             self._conn.commit()
+            self._invalidate_hybrid_vector_cache()
         return mid
 
     def associate(
@@ -2729,7 +2782,11 @@ class CelinaMemory:
             rows_by_id: dict[str, sqlite3.Row] = {
                 str(r["mem_id"]): r
                 for r in self._conn.execute(
-                    "SELECT * FROM hybrid_memories WHERE archived = 0"
+                    """
+                    SELECT mem_id, text, importance, updated_at, last_used_at, use_count,
+                           retention, entities_json, meta_json
+                    FROM hybrid_memories WHERE archived = 0
+                    """
                 ).fetchall()
             }
             if not rows_by_id:
@@ -2757,11 +2814,31 @@ class CelinaMemory:
             if strat in {"vector", "hybrid"}:
                 q_vec = self._embed_text(query)
                 scored_vec: list[tuple[float, str]] = []
-                for mid, row in rows_by_id.items():
-                    r_vec = json.loads(row["vector_json"] or "[]")
-                    sim = _cosine_sim(q_vec, r_vec)
-                    if sim >= 0.12:
-                        scored_vec.append((sim, mid))
+                cached_vectors = self._hybrid_vector_matrix()
+                if cached_vectors is not None:
+                    try:
+                        import numpy as np
+
+                        cached_ids, matrix = cached_vectors
+                        sims = matrix @ np.asarray(q_vec, dtype=np.float32)
+                        for idx, sim_value in enumerate(sims):
+                            mid = cached_ids[idx]
+                            if mid in rows_by_id and float(sim_value) >= 0.12:
+                                scored_vec.append((float(sim_value), mid))
+                    except (ImportError, ValueError, TypeError):
+                        cached_vectors = None
+                if cached_vectors is None:
+                    vector_rows = {
+                        str(vector_row["mem_id"]): vector_row["vector_json"]
+                        for vector_row in self._conn.execute(
+                            "SELECT mem_id, vector_json FROM hybrid_memories WHERE archived = 0"
+                        ).fetchall()
+                    }
+                    for mid in rows_by_id:
+                        r_vec = json.loads(vector_rows.get(mid) or "[]")
+                        sim = _cosine_sim(q_vec, r_vec)
+                        if sim >= 0.12:
+                            scored_vec.append((sim, mid))
                 scored_vec.sort(key=lambda x: x[0], reverse=True)
                 vec_ranked = [mid for _s, mid in scored_vec[: max(20, top_k * 4)]]
 
@@ -2845,11 +2922,10 @@ class CelinaMemory:
 
             # Spaced-repetition reinforcement on recalled memories
             if top:
-                for item in top:
-                    self._conn.execute(
-                        "UPDATE hybrid_memories SET last_used_at = ?, use_count = use_count + 1 WHERE mem_id = ?",
-                        (ref_now, item["mem_id"]),
-                    )
+                self._conn.executemany(
+                    "UPDATE hybrid_memories SET last_used_at = ?, use_count = use_count + 1 WHERE mem_id = ?",
+                    [(ref_now, item["mem_id"]) for item in top],
+                )
                 self._conn.commit()
             return top
 
@@ -2877,6 +2953,13 @@ class CelinaMemory:
             ).fetchall()
 
             surviving: list[tuple[str, list[int]]] = []
+            # A pair whose MinHash estimate is >= any positive threshold must
+            # share at least one value at the same permutation index. Indexing
+            # each permutation value therefore preserves exact threshold
+            # semantics while avoiding comparisons with unrelated signatures.
+            minhash_buckets: list[dict[int, list[tuple[str, list[int]]]]] = [
+                {} for _ in range(_MINHASH_NUM_PERM)
+            ]
             for r in rows:
                 mid = str(r["mem_id"])
                 ret = compute_ebbinghaus_decay(
@@ -2899,9 +2982,17 @@ class CelinaMemory:
                     "UPDATE hybrid_memories SET retention = ? WHERE mem_id = ?", (ret, mid)
                 )
                 sig = json.loads(r["minhash_json"] or "[]")
+                if jaccard_threshold <= 0:
+                    candidates = surviving
+                else:
+                    candidate_map: dict[str, list[int]] = {}
+                    for idx, value in enumerate(sig[:_MINHASH_NUM_PERM]):
+                        for candidate in minhash_buckets[idx].get(value, []):
+                            candidate_map[candidate[0]] = candidate[1]
+                    candidates = list(candidate_map.items())
                 is_dup = any(
                     _minhash_jaccard(sig, prev_sig) >= jaccard_threshold
-                    for _, prev_sig in surviving
+                    for _, prev_sig in candidates
                 )
                 if is_dup:
                     self._conn.execute(
@@ -2911,6 +3002,8 @@ class CelinaMemory:
                     deduped += 1
                 else:
                     surviving.append((mid, sig))
+                    for idx, value in enumerate(sig[:_MINHASH_NUM_PERM]):
+                        minhash_buckets[idx].setdefault(value, []).append((mid, sig))
 
             self._conn.commit()
         return {

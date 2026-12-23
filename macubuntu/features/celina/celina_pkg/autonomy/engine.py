@@ -9,14 +9,15 @@ records are still supported. This does not establish OS process confinement.
 from __future__ import annotations
 
 import argparse
-import json
 import asyncio
+import json
 import logging
 import math
 import os
 import re
 import signal
 import sys
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -132,6 +133,7 @@ class AutonomyEngine:
         self._mcp_action_cb = mcp_action_cb
         self.mcp_loader = mcp_loader
         self._stop = False
+        self._stop_event = threading.Event()
         self.speak_errors = bool(speak_errors)
         self.last_struggle_reason: str = ""
         self.scaffolder = LogicalScaffolder()
@@ -153,6 +155,7 @@ class AutonomyEngine:
 
     def request_stop(self) -> None:
         self._stop = True
+        self._stop_event.set()
 
     def _emit_state(self, task_id: str, status: str) -> None:
         if self._state_cb is not None:
@@ -268,10 +271,10 @@ class AutonomyEngine:
             except Exception as exc:
                 # P1: transient SQLite/operational errors must not crash the daemon
                 log.exception("Autonomy engine step error, backing off: %s", exc)
-                time.sleep(max(0.5, float(poll_interval)))
+                self._stop_event.wait(max(0.5, float(poll_interval)))
                 continue
             if tid is None:
-                time.sleep(max(0.1, float(poll_interval)))
+                self._stop_event.wait(max(0.1, float(poll_interval)))
 
     @reliable(sentinel_schema=TaskResult, fuse_limit=5, max_seconds=30.0)
     def _execute_one(

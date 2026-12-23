@@ -13,16 +13,17 @@ Phase 1 as the entire production program.
 
 ### 1. Establish a production feature matrix
 
-Create and maintain `docs/PRODUCTION_FEATURE_MATRIX.md` after tracing the real
-installation, activation and runtime paths. For every feature, record identity,
-owner module and accountable owner, entry point, authoritative configuration,
-dependencies, supported hardware/RAM/session, default and actual enablement,
-failure/degraded behavior, user-visible status, rollback/disable path, evidence
-(including exact revision/environment) and promotion criteria. Inventory
-`macubuntu/ops/features.registry.json` as an existing **ops-layer** authority;
-verify how installer stages, runtime flags, units and direct callers interact
-with it before treating it as a universal authority. Do not silently change
-feature defaults or create another competing registry.
+Maintain the existing initial inventory at `docs/PRODUCTION_FEATURE_MATRIX.md`;
+it is not yet comprehensive or release-approved. Extend it only after tracing
+the real installation, activation and runtime paths. For every feature, record
+identity, owner module and accountable owner, entry point, authoritative
+configuration, dependencies, supported hardware/RAM/session, default and actual
+enablement, failure/degraded behavior, user-visible status, rollback/disable
+path, evidence (including exact revision/environment) and promotion criteria.
+Inventory `macubuntu/ops/features.registry.json` as an existing **ops-layer**
+authority; verify how installer stages, runtime flags, units and direct callers
+interact with it before treating it as a universal authority. Do not silently
+change feature defaults or create another competing registry.
 
 Use the requested classifications: **CORE** (required for normal operation),
 **GA** (supported for normal users), **OPTIONAL_GA** (stable, user-enabled),
@@ -44,14 +45,15 @@ and defaults are not approved by this backlog:
   Verify all install and activation paths, permissions, dependencies, account
   safety and protocol limitations; preserve opt-in isolation unless an explicit
   promotion review is passed. Do not promise authentic Apple-only capabilities.
-- **Cognition modules:** descriptions conflict. The local `models/README.md`
-  and registry module docstring describe nine reserved stubs, while the current
-  `specialist_registry.py` constructs nine cognition entries with
-  `status="execution"` and various empty model paths and fallback descriptions.
-  Trace actual registry/YAML precedence, selectors, direct and orchestrator
-  paths, implementation and dependencies before deciding what is reachable or
-  supported. Do not present these as verified independent operational models;
-  correct stale docs and promote individual capabilities only with evidence.
+- **Cognition modules:** source tracing on 2026-12-16 found nine cognition
+  descriptors with `status="execution"` and empty `model_path`; the dispatcher
+  excludes those entries from its default model-backed pool. The router's
+  `CELINA_ESCALATION=orchestrator` path is implemented but opt-in and only runs
+  after Tier 1–3 decline; it directly invokes some cognition modules without
+  dispatching their empty-path registry entries. `models/README.md` and older
+  reports still need reconciliation. Keep the descriptors classified as
+  experimental/unverified until each intended capability and failure mode has
+  evidence; do not represent them as verified independent models.
 - **Voice:** docs and backend source describe mock ASR/TTS fallbacks. Trace the
   actual production factory, UI and routing behavior, including any existing
   fail-closed improvements. Ensure mock behavior cannot be mistaken for real
@@ -124,12 +126,15 @@ owners and sign-off remain unassigned; no gate is passed by this backlog. Follow
 
 ## Current limits and agent guidance
 
-The active working checkout is dirty; its base SHA is not the tested final
-candidate. Historical reports and the user-supplied repository review are
-leads, not automatically verified statements about this tree. An initial source
-inspection identified the documentation/registry conflict above; no full
-feature inventory, installation, model execution or hardware assessment was
-performed. [Root agent instructions](../AGENTS.md) and the
-[current handoff](AGENT_HANDOFF_CURRENT.md) contain the requested promotion rule.
-The feature matrix is a planned deliverable, not yet a comprehensive or
-approved catalog. Phase 1 and overall production readiness remain incomplete.
+The active working checkout is dirty on `arena/eece5bea-rayanos-phase1` at
+base `c08a08b27a525bfbc83afb410022fa986d442ec9`; it is not a tested release
+candidate. A targeted source/test recheck and Gear 0 status correction were
+performed on 2026-12-16, but no full feature inventory, clean installation,
+real model execution or hardware assessment was performed. Reports in this
+checkout dated 2026-12-17 are future-dated relative to that review and are not
+counted as verified evidence until reconciled. The existing feature matrix is
+an initial, non-comprehensive inventory, not an approved catalog. Historical
+reports and the user-supplied repository review remain leads, not automatic
+proof about this tree. [Root agent instructions](../AGENTS.md) and the
+[current handoff](AGENT_HANDOFF_CURRENT.md) contain the promotion rule. Phase 1
+and overall production readiness remain incomplete.

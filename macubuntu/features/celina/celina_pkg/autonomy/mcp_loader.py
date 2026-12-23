@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import select
 import shutil
@@ -80,6 +81,8 @@ MCP_TOOLS_LOCK_PATH = (
 # MCP protocol version negotiation order: try 2026-07-28 (server/discover) first,
 # fall back to 2024-11-05 (initialize) for legacy servers.
 MCP_PROTOCOL_VERSIONS = ("2026-07-28", "2024-11-05")
+MAX_STDIO_LINE_BYTES = 8 * 1024 * 1024
+_LOG = logging.getLogger(__name__)
 
 
 def ensure_mcp_cache_dirs() -> None:
@@ -1233,6 +1236,7 @@ class MCPLoader:
                     "spec": spec,
                     "initialized": False,
                     "_rx_buf": bytearray(),
+                    "_rpc_lock": threading.Lock(),
                 }
                 self.servers[server_name] = entry
                 return entry
@@ -1274,10 +1278,22 @@ class MCPLoader:
         return statuses
 
     def stop_server(self, server_name: str, *, timeout: float = 2.0) -> bool:
+        # Do not hold the registry lock while waiting for an in-flight RPC. Each
+        # stdio server has its own lock so a slow server cannot block other
+        # servers' control/status operations.
         with self._lock:
-            srv = self.servers.pop(server_name, None)
+            srv = self.servers.get(server_name)
             if not srv:
                 return False
+            rpc_lock = srv.get("_rpc_lock")
+
+        if rpc_lock is not None:
+            rpc_lock.acquire()
+        try:
+            with self._lock:
+                if self.servers.get(server_name) is not srv:
+                    return False
+                self.servers.pop(server_name, None)
             proc = srv.get("proc")
             if proc is not None and proc.poll() is None:
                 try:
@@ -1289,6 +1305,9 @@ class MCPLoader:
                 except OSError:
                     pass
             return True
+        finally:
+            if rpc_lock is not None:
+                rpc_lock.release()
 
     def stop_all(self) -> int:
         with self._lock:
@@ -1342,6 +1361,14 @@ class MCPLoader:
                     f"stdio MCP server '{server_name}' closed stdout without response."
                 )
             rx_buf.extend(chunk)
+            line_end = rx_buf.find(b"\n")
+            if line_end > MAX_STDIO_LINE_BYTES or (
+                line_end < 0 and len(rx_buf) > MAX_STDIO_LINE_BYTES
+            ):
+                raise RuntimeError(
+                    f"stdio MCP server '{server_name}' response line exceeds "
+                    f"{MAX_STDIO_LINE_BYTES} bytes."
+                )
 
     def _read_jsonrpc_response(
         self,
@@ -1361,7 +1388,14 @@ class MCPLoader:
             line = self._readline_with_timeout(srv, server_name, timeout=remaining).strip()
             if not line:
                 continue
-            msg = json.loads(line)
+            try:
+                msg = json.loads(line)
+            except json.JSONDecodeError:
+                # Some stdio servers emit startup banners or diagnostics on
+                # stdout despite the JSON-RPC framing requirement. Ignore an
+                # invalid frame and continue until the bounded response deadline.
+                _LOG.debug("mcp %s: skipped non-JSON stdout line", server_name)
+                continue
             if not isinstance(msg, dict):
                 continue
             # Skip server-initiated notifications (no 'id') until our matching response arrives
@@ -1371,11 +1405,37 @@ class MCPLoader:
                 return msg
 
     @staticmethod
-    def _write_stdio_frame(proc: subprocess.Popen[bytes], payload: dict[str, Any]) -> None:
+    def _write_stdio_frame(
+        proc: subprocess.Popen[bytes], payload: dict[str, Any], *, timeout: float = 15.0
+    ) -> None:
+        """Write one JSON-RPC frame with a deadline, even if the child stops reading."""
         if proc.stdin is None:
             raise RuntimeError("stdio MCP server stdin is closed.")
-        proc.stdin.write((json.dumps(payload) + "\n").encode("utf-8"))
-        proc.stdin.flush()
+        fd = proc.stdin.fileno()
+        frame = (json.dumps(payload) + "\n").encode("utf-8")
+        deadline = time.monotonic() + max(0.05, float(timeout))
+        was_blocking = os.get_blocking(fd)
+        if was_blocking:
+            os.set_blocking(fd, False)
+        offset = 0
+        try:
+            while offset < len(frame):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("stdio MCP server timed out while writing request frame")
+                _readable, writable, _exceptional = select.select([], [fd], [], remaining)
+                if not writable:
+                    raise TimeoutError("stdio MCP server timed out while writing request frame")
+                try:
+                    written = os.write(fd, frame[offset:])
+                except BlockingIOError:
+                    continue
+                if written <= 0:
+                    raise BrokenPipeError("stdio MCP server closed its input pipe")
+                offset += written
+        finally:
+            if was_blocking:
+                os.set_blocking(fd, True)
 
     def _stdio_rpc(
         self,
@@ -1385,16 +1445,39 @@ class MCPLoader:
         *,
         timeout: float = 15.0,
     ) -> dict[str, Any]:
-        with self._lock:
-            srv = self.servers.get(server_name)
-            if srv is None:
-                srv = self.start_server(server_name)
-            proc: subprocess.Popen[bytes] = srv["proc"]
-            if proc.poll() is not None or proc.stdin is None or proc.stdout is None:
-                raise RuntimeError(
-                    f"stdio MCP server '{server_name}' is not running (exit={proc.poll()})."
-                )
+        # Resolve/restart under the short-lived registry lock, then serialize
+        # only requests to this one server. A blocked server cannot hold up all
+        # other MCP servers or global status/registry operations.
+        while True:
+            with self._lock:
+                srv = self.servers.get(server_name)
+                if srv is not None and srv.get("type") != "stdio":
+                    raise RuntimeError(f"MCP server '{server_name}' is not a stdio server.")
+                if srv is not None:
+                    old_proc = srv.get("proc")
+                    if old_proc is None or old_proc.poll() is not None:
+                        self.servers.pop(server_name, None)
+                        srv = None
+                if srv is None:
+                    srv = self.start_server(server_name)
+                rpc_lock = srv.setdefault("_rpc_lock", threading.Lock())
 
+            rpc_lock.acquire()
+            with self._lock:
+                proc = srv.get("proc")
+                if self.servers.get(server_name) is not srv:
+                    rpc_lock.release()
+                    continue
+                if proc is None or proc.poll() is not None:
+                    self.servers.pop(server_name, None)
+                    rpc_lock.release()
+                    continue
+                if proc.stdin is None or proc.stdout is None:
+                    rpc_lock.release()
+                    raise RuntimeError(f"stdio MCP server '{server_name}' has a closed pipe.")
+            break
+
+        try:
             # Send MCP handshake: probe server/discover (2026-07-28) first,
             # fall back to initialize (2024-11-05) for legacy servers.
             if not srv.get("initialized") and method != "initialize":
@@ -1414,7 +1497,7 @@ class MCPLoader:
                             "clientInfo": {"name": "celina-autonomy", "version": "4.4.0"},
                         },
                     }
-                    self._write_stdio_frame(proc, handshake_req)
+                    self._write_stdio_frame(proc, handshake_req, timeout=timeout)
                     handshake_resp = self._read_jsonrpc_response(
                         srv,
                         server_name,
@@ -1433,6 +1516,7 @@ class MCPLoader:
                 self._write_stdio_frame(
                     proc,
                     {"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}},
+                    timeout=timeout,
                 )
                 srv["initialized"] = True
 
@@ -1443,11 +1527,13 @@ class MCPLoader:
                 "method": method,
                 "params": params,
             }
-            self._write_stdio_frame(proc, req)
+            self._write_stdio_frame(proc, req, timeout=timeout)
             resp = self._read_jsonrpc_response(srv, server_name, req_id, timeout=timeout)
             if "error" in resp and resp["error"] is not None:
                 raise RuntimeError(f"MCP RPC error ({server_name}.{method}): {resp['error']}")
             return dict(resp.get("result") or {})
+        finally:
+            rpc_lock.release()
 
     def _http_rpc(
         self, server_name: str, method: str, params: dict[str, Any], *, timeout: float = 15.0
