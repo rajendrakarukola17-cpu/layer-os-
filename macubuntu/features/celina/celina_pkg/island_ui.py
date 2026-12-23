@@ -1346,9 +1346,15 @@ class DynamicIsland(Gtk.Window):
 
                 if voice.is_speaking():
                     voice.stop_speaking()
+                    cancel_requests = getattr(self.router, "cancel_pending_requests", None)
+                    if callable(cancel_requests):
+                        cancel_requests()
                     self.title_label.set_text(self._ready_label())
                     return True
             if self._busy:
+                cancel_requests = getattr(self.router, "cancel_pending_requests", None)
+                if callable(cancel_requests):
+                    cancel_requests()
                 if "celina_pkg.automation" in sys.modules:
                     from . import automation
 
@@ -1858,6 +1864,9 @@ class DynamicIsland(Gtk.Window):
         if not self.expanded:
             self.toggle_expand(force=True)
         if self._busy:
+            cancel_requests = getattr(self.router, "cancel_pending_requests", None)
+            if callable(cancel_requests):
+                cancel_requests()
             return False
 
         self._busy = True

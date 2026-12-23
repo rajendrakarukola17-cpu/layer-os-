@@ -131,7 +131,9 @@ def test_ios_ancs_hotplug_actionable_and_airpods_battery():
 # 3. Bug 3: InputBroker single rate-limit slot per click (no double-counting)
 # ---------------------------------------------------------------------------
 @pytest.mark.legacy_in_process
-def test_click_position_consumes_single_rate_limit_slot():
+def test_click_position_consumes_single_rate_limit_slot(monkeypatch):
+    monkeypatch.setattr(automation.os, "getuid", lambda: 1000)
+    monkeypatch.setattr(automation.os, "geteuid", lambda: 1000)
     broker = automation.InputBroker(max_events=5, window_seconds=10.0)
     fake_portal = mock.MagicMock()
     fake_portal.is_available.return_value = True

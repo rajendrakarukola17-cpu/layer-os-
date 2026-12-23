@@ -305,10 +305,12 @@ def test_tier_max_concurrent_mcp():
     assert model_selector.tier_max_concurrent_mcp("HEADROOM") == 4
 
 
-def test_forbidden_ui_targets_refusal():
+def test_forbidden_ui_targets_refusal(monkeypatch):
     """InputBroker.check_allowed refuses Celina's own UI and system auth dialogs (T2)."""
     from celina_pkg import automation
 
+    monkeypatch.setattr(automation.os, "getuid", lambda: 1000)
+    monkeypatch.setattr(automation.os, "geteuid", lambda: 1000)
     broker = automation.InputBroker()
 
     # Celina's own Dynamic Island should be refused

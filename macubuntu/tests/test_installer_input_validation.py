@@ -24,6 +24,11 @@ import pytest
 MACUBUNTU_DIR = Path(__file__).resolve().parent.parent
 INSTALL_SH = MACUBUNTU_DIR / "install.sh"
 
+pytestmark = pytest.mark.skipif(
+    os.geteuid() == 0,
+    reason="installer argument-validation tests require a non-root invocation; root is rejected first",
+)
+
 
 # A "valid input is accepted" assertion is a property of the CODE, so it must not
 # be decided by the host's own OS/RAM. This sandbox is Ubuntu 12 / 4 GB, where the

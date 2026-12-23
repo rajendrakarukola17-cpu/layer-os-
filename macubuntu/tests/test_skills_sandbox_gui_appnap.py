@@ -8,7 +8,6 @@ Security & Reliability Test Suite Part 2:
 
 import hashlib
 import json
-import os
 import stat
 import subprocess
 import sys
@@ -230,7 +229,12 @@ class TestGUISecurityAndReliability:
         lx2, ly2 = automation.physical_to_logical(3080, 200, img_w=4800, img_h=1620, monitors=monitors)
         assert (lx2, ly2) == (2120, 200)
 
-    def test_input_broker_blocks_password_fields_wrong_window_kill_switch_and_rate_limit(self):
+    def test_input_broker_blocks_password_fields_wrong_window_kill_switch_and_rate_limit(
+        self, monkeypatch
+    ):
+        # Exercise the unprivileged session policy independently of the test runner UID.
+        monkeypatch.setattr(automation.os, "getuid", lambda: 1000)
+        monkeypatch.setattr(automation.os, "geteuid", lambda: 1000)
         broker = automation.InputBroker(max_events=2, window_seconds=10.0)
         automation.clear_stop()
 

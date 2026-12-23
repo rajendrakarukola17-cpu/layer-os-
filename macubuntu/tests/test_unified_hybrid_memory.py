@@ -49,6 +49,15 @@ def test_unified_hybrid_recall_returns_all_three_legs_and_rrf(tmp_path: Path):
         mem.associate("budget_q4.xlsx", "finance_review", "opened_after")
         mem.associate("finance_review", "board_retreat", "triggered_by")
 
+        # The batched multi-seed graph leg must match the prior per-seed union.
+        graph_seeds = ["budget_q4.xlsx", "board_retreat"]
+        expected_hops: dict[str, int] = {}
+        for seed in graph_seeds:
+            for item in mem.graph_walk(seed, hops=2)["memories"]:
+                mid = item["mem_id"]
+                expected_hops[mid] = min(expected_hops.get(mid, 99), item["min_hop"])
+        assert mem._graph_recall_many(graph_seeds, 2) == expected_hops
+
         # Hybrid RRF recall must fuse and return items from ALL THREE legs (keyword, vector, graph)!
         hits = mem.recall("budget_q4.xlsx forecasting expenditure", k=10, strategy="hybrid")
         hit_ids = {h["mem_id"]: h for h in hits}
@@ -140,6 +149,49 @@ def test_autonomy_run_forever_stop_event_interrupts_idle_wait():
     engine.request_stop()
     worker.join(timeout=1)
     assert not worker.is_alive()
+
+
+def test_vector_scoring_releases_database_lock_for_writers(tmp_path: Path):
+    mem = memory.CelinaMemory(db_path=tmp_path / "concurrent.db", prefer_ariadne=False)
+    mem.remember("first vector recall item", entities=["first"])
+    scoring = threading.Event()
+    resume = threading.Event()
+    recall_done = threading.Event()
+
+    class BlockingMatrix:
+        def __matmul__(self, _query):
+            scoring.set()
+            assert resume.wait(timeout=2)
+            return [0.99]
+
+    monkeypatch_matrix = BlockingMatrix()
+    mem._hybrid_vector_matrix = lambda: (list(mem._conn.execute(
+        "SELECT mem_id FROM hybrid_memories WHERE archived = 0"
+    ).fetchone()), monkeypatch_matrix)
+
+    def recall() -> None:
+        try:
+            mem.recall("first vector recall", strategy="vector", k=2)
+        finally:
+            recall_done.set()
+
+    worker = threading.Thread(target=recall, daemon=True)
+    worker.start()
+    try:
+        assert scoring.wait(timeout=1)
+        written: list[str] = []
+        writer = threading.Thread(
+            target=lambda: written.append(mem.remember("concurrent writer record")), daemon=True
+        )
+        writer.start()
+        writer.join(timeout=1)
+        assert not writer.is_alive(), "vector scoring held the DB lock and blocked a writer"
+        assert written
+    finally:
+        resume.set()
+        worker.join(timeout=2)
+        mem.close()
+    assert recall_done.is_set()
 
 
 def test_vector_matrix_cache_is_invalidated_when_memories_are_written(tmp_path: Path):

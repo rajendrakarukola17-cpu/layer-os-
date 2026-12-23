@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import datetime
+import email.utils
 import sys
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -56,6 +59,57 @@ def test_retry_honors_retry_after_before_next_attempt(monkeypatch):
     assert first.closed
     assert waits == [4.0]
     assert session.calls == 2
+
+
+def test_retry_after_accepts_http_date():
+    now = datetime.datetime(2026, 12, 16, 12, 0, tzinfo=datetime.timezone.utc)
+    retry_at = now + datetime.timedelta(seconds=7)
+    header = email.utils.format_datetime(retry_at, usegmt=True)
+    assert router._retry_after_seconds(header, now=now) == 7.0
+
+
+def test_router_cancel_pending_requests_reaches_active_ask_context():
+    session = _Session([_Response(503)])
+    instance = SimpleNamespace(
+        _request_cancel_lock=threading.Lock(),
+        _active_request_cancel_events=set(),
+        _http=session,
+    )
+    entered = threading.Event()
+    release = threading.Event()
+    captured: list[threading.Event] = []
+
+    def active_ask(self, text):
+        cancel_event = router._HTTP_REQUEST_CANCEL_EVENT.get()
+        assert cancel_event is not None
+        captured.append(cancel_event)
+        entered.set()
+        release.wait(timeout=2)
+        return router.CelinaRouter._post_with_retry(
+            self, "https://example.invalid", {}, timeout=1, retries=2
+        ), "test"
+
+    failures: list[Exception] = []
+
+    def call_ask() -> None:
+        try:
+            router._trace_pipeline(active_ask)(instance, "test")
+        except RuntimeError as exc:
+            failures.append(exc)
+
+    worker = threading.Thread(target=call_ask, daemon=True)
+    worker.start()
+    try:
+        assert entered.wait(timeout=1)
+        assert router.CelinaRouter.cancel_pending_requests(instance) == 1
+        assert captured[0].is_set()
+    finally:
+        release.set()
+        worker.join(timeout=2)
+    assert not worker.is_alive()
+    assert len(failures) == 1 and "cancelled" in str(failures[0]).lower()
+    assert session.calls == 0
+    assert instance._active_request_cancel_events == set()
 
 
 def test_retry_wait_is_interruptible_by_cancel_event():

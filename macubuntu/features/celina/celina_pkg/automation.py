@@ -60,6 +60,15 @@ def is_stop_requested() -> bool:
     return _STOP_EVENT.is_set() or config.STOP_AUTOMATION_FILE.exists()
 
 
+def _wait_action_delay(seconds: float) -> bool:
+    """Wait for UI sequencing while waking immediately on the automation kill switch."""
+    if is_stop_requested():
+        return False
+    if _STOP_EVENT.wait(max(0.0, float(seconds))):
+        return False
+    return not config.STOP_AUTOMATION_FILE.exists()
+
+
 # --- Linux input-event-codes.h (evdev keycodes for ydotool 1.0.4) ---
 EVDEV_KEYCODES: dict[str, int] = {
     "esc": 1,
@@ -1067,8 +1076,8 @@ def capture_screenshot(output_path: Path) -> str | None:
         if hide_cb is not None:
             try:
                 did_hide = bool(hide_cb())
-                if did_hide:
-                    time.sleep(0.18)
+                if did_hide and not _wait_action_delay(0.18):
+                    return None
             except Exception:
                 did_hide = False
 
@@ -1713,7 +1722,8 @@ def _exec_move_and_click(
                     f"ydotool error: {(mv.stderr or mv.stdout).strip()}. "
                     "Ensure experimental ydotoold is running."
                 )
-            time.sleep(0.15)
+            if not _wait_action_delay(0.15):
+                return "Automation stopped by user."
             click_cmd = ["ydotool", "click"]
             if double_click:
                 click_cmd.extend(["-r", "2"])
@@ -1783,7 +1793,8 @@ def _exec_scroll(
                     capture_output=True,
                     timeout=5,
                 )
-                time.sleep(0.15)
+                if not _wait_action_delay(0.15):
+                    return "Automation stopped by user."
             res = subprocess.run(
                 ["ydotool", "mousemove", "--wheel", "-x", str(ydo_dx), "-y", str(ydo_dy)],
                 env=env,
@@ -1830,22 +1841,28 @@ def _exec_drag(x1: int, y1: int, x2: int, y2: int) -> str:
                 timeout=5,
                 check=False,
             )
-            time.sleep(0.15)
-            subprocess.run(
-                ["ydotool", "click", "0x40"], env=env, timeout=5, check=False
-            )  # Left down
-            for frac in (0.25, 0.5, 0.75, 1.0):
-                nx = int(round(x1 + (x2 - x1) * frac))
-                ny = int(round(y1 + (y2 - y1) * frac))
-                time.sleep(0.06)
+            if not _wait_action_delay(0.15):
+                return "Automation stopped by user."
+            try:
                 subprocess.run(
-                    ["ydotool", "mousemove", "--absolute", "-x", str(nx), "-y", str(ny)],
-                    env=env,
-                    timeout=5,
-                    check=False,
-                )
-            time.sleep(0.15)
-            subprocess.run(["ydotool", "click", "0x80"], env=env, timeout=5, check=False)  # Left up
+                    ["ydotool", "click", "0x40"], env=env, timeout=5, check=False
+                )  # Left down
+                for frac in (0.25, 0.5, 0.75, 1.0):
+                    if not _wait_action_delay(0.06):
+                        return "Automation stopped by user."
+                    nx = int(round(x1 + (x2 - x1) * frac))
+                    ny = int(round(y1 + (y2 - y1) * frac))
+                    subprocess.run(
+                        ["ydotool", "mousemove", "--absolute", "-x", str(nx), "-y", str(ny)],
+                        env=env,
+                        timeout=5,
+                        check=False,
+                    )
+                if not _wait_action_delay(0.15):
+                    return "Automation stopped by user."
+            finally:
+                # Always release the mouse button, even when the user cancels mid-drag.
+                subprocess.run(["ydotool", "click", "0x80"], env=env, timeout=5, check=False)
             return f"Dragged from ({x1}, {y1}) to ({x2}, {y2}) [experimental uinput]."
         return "Error: Experimental uinput enabled, but ydotool is not installed."
 
@@ -1985,9 +2002,11 @@ def _wayland_clipboard_paste(text: str, press_enter: bool = False) -> tuple[bool
         )
 
     try:
-        time.sleep(0.08)
+        if not _wait_action_delay(0.08):
+            return False, paste_combo, "Automation stopped by user."
         paste_res = _exec_hotkey(paste_combo)
-        time.sleep(0.2)
+        if not _wait_action_delay(0.2):
+            return False, paste_combo, "Automation stopped by user."
     finally:
         try:
             if prev_clip is not None:
@@ -2000,7 +2019,8 @@ def _wayland_clipboard_paste(text: str, press_enter: bool = False) -> tuple[bool
     if paste_res.startswith("Error:") or "error:" in paste_res.lower():
         return False, paste_combo, paste_res
     if press_enter:
-        time.sleep(0.06)
+        if not _wait_action_delay(0.06):
+            return False, paste_combo, "Automation stopped by user."
         _exec_hotkey("enter")
     return True, paste_combo, paste_res
 
@@ -2046,7 +2066,8 @@ def _exec_type(text: str, press_enter: bool = False) -> str:
             if res.returncode != 0:
                 return f"ydotool type error: {(res.stderr or res.stdout).strip()}"
             if press_enter:
-                time.sleep(0.05)
+                if not _wait_action_delay(0.05):
+                    return "Automation stopped by user."
                 _exec_hotkey("enter")
             return f"Typed {len(text)} characters [experimental uinput]."
         return "Error: Experimental uinput enabled, but ydotool is not installed."
@@ -2376,7 +2397,8 @@ def type_keychain_secret_approved(
         res_tab = _exec_hotkey("tab")
         if res_tab.startswith(("Error:", "Blocked:", "Denied:")):
             return False, res_tab
-        time.sleep(0.15)
+        if not _wait_action_delay(0.15):
+            return False, "Automation stopped by user."
     res_p = _exec_type(secret, press_enter=bool(submit))
     if res_p.startswith(("Error:", "Blocked:", "Denied:")):
         return False, res_p
