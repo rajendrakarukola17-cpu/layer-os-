@@ -12,6 +12,12 @@ data-loss risks under a documented support policy.
   component. The remote baseline reviewed for this update is `main` at
   `d043036640e65a103cd88c5f8843ebe9035ec3e5`. This is not a release
   candidate; any later commit requires fresh verification.
+  **2026-12-18 note:** `main` has advanced since that baseline (latest recorded
+  local HEAD `112e014`, plus later commits). Statements below describe the
+  baseline they were measured on; current-HEAD state is not re-asserted.
+  Model pinning (`RY-03`) remains complete in `MANIFEST` (32/32), while
+  hardware, owner and signing gates remain `NOT VERIFIED`. Verdict unchanged:
+  **NOT PRODUCTION-READY / NO-GO**.
 - **Release candidate SHA:** UNASSIGNED. Until a candidate is committed and
   its exact SHA, tree and build inputs are recorded, no gate here may be PASS
   for release. Do not treat the base SHA as the tested final code.

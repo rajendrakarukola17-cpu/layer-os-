@@ -348,25 +348,108 @@ if [[ "${VERIFY_MODELS:-0}" == "1" ]]; then
     echo ""
     echo "--- Ollama Model Digest Verification (--verify-models) ---"
     MODEL_LOCK="$HOME/.config/celina/model-digests.sha256"
+
+    # The effective tag is whatever the installed runtime is configured to
+    # use. The hardware table in Stage 70 is only a default; reporting it as
+    # "the model" would describe a choice that may never have been made.
+    EFFECTIVE_MODEL=""
+    EFFECTIVE_SOURCE="none"
+    CELINA_VERIFY_PY=""
+    CELINA_VERIFY_APP=""
+    if [[ -d "$HOME/.local/share/celina/app/celina_pkg" \
+        && -x "$HOME/.local/share/celina/venv/bin/python" ]]; then
+        CELINA_VERIFY_PY="$HOME/.local/share/celina/venv/bin/python"
+        CELINA_VERIFY_APP="$HOME/.local/share/celina/app"
+    elif [[ -L "$HOME/.local/share/celina/current" ]]; then
+        _gen="$(readlink -f "$HOME/.local/share/celina/current" 2>/dev/null || true)"
+        if [[ -n "$_gen" && -d "$_gen/app/celina_pkg" && -x "$_gen/venv/bin/python" ]]; then
+            CELINA_VERIFY_PY="$_gen/venv/bin/python"
+            CELINA_VERIFY_APP="$_gen/app"
+        fi
+    fi
+    if [[ -n "$CELINA_VERIFY_PY" ]]; then
+        EFFECTIVE_MODEL="$(env -u PYTHONPATH -u PYTHONHOME -u PYTHONUSERBASE \
+            "$CELINA_VERIFY_PY" -I -c \
+            'import sys; sys.path.insert(0, sys.argv[1]); from celina_pkg import config; print(config.LOCAL_MODEL)' \
+            "$CELINA_VERIFY_APP" 2>/dev/null | tr -d '\r\n' || true)"
+        [[ -n "$EFFECTIVE_MODEL" ]] && EFFECTIVE_SOURCE="installed config"
+    fi
+    if [[ -z "$EFFECTIVE_MODEL" && -n "${CELINA_LOCAL_MODEL:-}" ]]; then
+        EFFECTIVE_MODEL="$CELINA_LOCAL_MODEL"
+        EFFECTIVE_SOURCE="CELINA_LOCAL_MODEL"
+    fi
+    if [[ -n "$EFFECTIVE_MODEL" ]]; then
+        report_status "HEALTHY" "Effective local model" "($EFFECTIVE_MODEL via $EFFECTIVE_SOURCE)" false
+    else
+        report_status "NOT VERIFIED" "Effective local model" "(no installed config and CELINA_LOCAL_MODEL unset)" false
+    fi
+
+    # Service state is separate from model state: an active daemon proves
+    # nothing about which weights it serves.
+    for _unit in celina.service celina-eventd.service; do
+        if systemctl --user is-active --quiet "$_unit" 2>/dev/null; then
+            report_status "HEALTHY" "Service $_unit" "(active)" false
+        else
+            report_status "NOT RUNNING" "Service $_unit" "(inactive or no user bus)" false
+        fi
+    done
+
+    # Is the effective tag actually present in the Ollama API?
+    OLLAMA_TAGS=""
+    if command -v ollama >/dev/null 2>&1; then
+        OLLAMA_TAGS="$(ollama list 2>/dev/null | awk 'NR>1 {print $1}' || true)"
+    fi
+    INSTALLED_TAG=""
+    if [[ -n "$EFFECTIVE_MODEL" && -n "$OLLAMA_TAGS" ]]; then
+        while IFS= read -r _tag; do
+            [[ -z "$_tag" ]] && continue
+            if [[ "$_tag" == "$EFFECTIVE_MODEL" || "$_tag" == "$EFFECTIVE_MODEL:latest" \
+                || "$EFFECTIVE_MODEL" == "$_tag:latest" ]]; then
+                INSTALLED_TAG="$_tag"
+                break
+            fi
+        done <<< "$OLLAMA_TAGS"
+    fi
+    if [[ -z "$EFFECTIVE_MODEL" ]]; then
+        :  # nothing to check against the API
+    elif ! command -v ollama >/dev/null 2>&1; then
+        report_status "NOT INSTALLED" "Ollama CLI" "(ollama not on PATH)" true
+    elif [[ -z "$OLLAMA_TAGS" ]]; then
+        report_status "NOT VERIFIED" "Ollama model inventory" "(API returned no models)" true
+    elif [[ -z "$INSTALLED_TAG" ]]; then
+        report_status "FAILED" "Effective model installed" "($EFFECTIVE_MODEL absent from Ollama API)" true
+    else
+        report_status "HEALTHY" "Effective model installed" "($INSTALLED_TAG)" true
+    fi
+
+    # Digest record: missing file, empty file, missing entry and mismatched
+    # entry are four different operator problems and are named separately.
     if [[ ! -f "$MODEL_LOCK" ]]; then
         report_status "NOT INSTALLED" "Ollama Model Digest Lock" "($MODEL_LOCK missing; run Stage 70)" true
+    elif [[ ! -s "$MODEL_LOCK" ]]; then
+        report_status "NOT VERIFIED" "Ollama Model Digest Lock" "(empty file; no digest was recorded)" true
+    elif [[ -z "$EFFECTIVE_MODEL" ]]; then
+        report_status "NOT VERIFIED" "Ollama Model Digest Entry" "(effective model unknown)" true
+    elif ! awk -v m="$EFFECTIVE_MODEL" 'NF >= 2 && $2 == m {found=1} END {exit !found}' "$MODEL_LOCK"; then
+        report_status "NOT VERIFIED" "Ollama Model Digest Entry" "(no entry for $EFFECTIVE_MODEL)" true
     elif ! command -v ollama >/dev/null 2>&1; then
         report_status "NOT INSTALLED" "Ollama CLI" "(ollama not on PATH)" true
     else
-        # The lock file uses sha256sum format: "<digest>  <model-tag>".
-        while read -r expected_dig mtag; do
-            [[ -z "$mtag" || "$mtag" == \#* ]] && continue
-            actual_dig="$(ollama show "$mtag" --modelfile 2>/dev/null | grep -oE 'sha256-[0-9a-f]{64}' | head -1 || true)"
-            if [[ -z "$actual_dig" ]]; then
-                actual_dig="$(ollama list 2>/dev/null | awk -v m="$mtag" '$1==m || $1==m":latest" {print $2; exit}' || true)"
-            fi
-            if [[ -n "$actual_dig" && "$actual_dig" == "$expected_dig" ]]; then
-                report_status "HEALTHY" "Model Digest ($mtag)" "($actual_dig)" true
-            else
-                report_status "FAILED" "Model Digest ($mtag)" "(expected=${expected_dig}, actual=${actual_dig:-missing})" true
-            fi
-        done < "$MODEL_LOCK"
+        expected_dig="$(awk -v m="$EFFECTIVE_MODEL" 'NF >= 2 && $2 == m {print $1; exit}' "$MODEL_LOCK")"
+        actual_dig="$(ollama show "$EFFECTIVE_MODEL" --modelfile 2>/dev/null | grep -oE 'sha256-[0-9a-f]{64}' | head -1 || true)"
+        if [[ -z "$actual_dig" ]]; then
+            actual_dig="$(ollama list 2>/dev/null | awk -v m="$EFFECTIVE_MODEL" '$1==m || $1==m":latest" {print $2; exit}' || true)"
+        fi
+        if [[ -n "$actual_dig" && "$actual_dig" == "$expected_dig" ]]; then
+            report_status "HEALTHY" "Model Digest ($EFFECTIVE_MODEL)" "($actual_dig)" true
+        else
+            report_status "FAILED" "Model Digest ($EFFECTIVE_MODEL)" "(expected=${expected_dig}, actual=${actual_dig:-missing})" true
+        fi
     fi
+
+    # Presence and digest are metadata checks. They do not show the model can
+    # answer, so inference is reported separately and never claimed here.
+    report_status "NOT VERIFIED" "Model inference" "(metadata checks only; no inference probe run)" false
 fi
 
 if detect_has_amd_gpu; then

@@ -30,7 +30,7 @@ def test_escalation_reason_persisted(
 ) -> None:
     cr = router.CelinaRouter()
     monkeypatch.setattr(cr, "_tier0_dispatch", lambda *a, **kw: (None, None))
-    monkeypatch.setattr(router._gear0, "cache_lookup", lambda _q: None)
+    monkeypatch.setattr(router._gear0, "cache_lookup", lambda *a, **kw: None)
     monkeypatch.setattr(cr, "_tier0_5_micro_classify", lambda *a, **kw: (None, None, None))
     monkeypatch.setattr(cr, "_tier1_available", lambda: True)
 
@@ -40,7 +40,7 @@ def test_escalation_reason_persisted(
 
     monkeypatch.setattr(cr, "_maybe_preempt_main_brain", _fake_preempt)
 
-    reply, src = cr.ask("complex multi-step reasoning query", mode="auto", dry_run=True)
+    reply, src = cr.ask("complex multi-step reasoning query", mode="auto", dry_run=False)
     assert reply == "escalated answer"
     assert src == "main_brain"
 

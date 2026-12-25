@@ -113,8 +113,13 @@ def test_production_importer_sets_pinned():
 
 def test_router_orchestrator_gate_is_env_default_off():
     router_src = (PKG / "router.py").read_text(encoding="utf-8")
-    assert 'os.environ.get("CELINA_ESCALATION", "none")' in router_src
+    # Escalation is read through config (env > env file > default) rather than
+    # directly from os.environ, and the orchestrator branch stays explicit.
+    assert "config.get_escalation_mode()" in router_src
+    assert 'os.environ.get("CELINA_ESCALATION", "none")' not in router_src
     assert 'mode == "orchestrator"' in router_src
+    config_src = (PKG / "config.py").read_text(encoding="utf-8")
+    assert '_get_setting("CELINA_ESCALATION", "none")' in config_src
 
 
 def test_tom_fallback_all_none():

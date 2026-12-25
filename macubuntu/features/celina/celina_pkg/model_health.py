@@ -1,7 +1,13 @@
 """Read-only model inventory and integrity diagnostics.
 
+Model files are resolved under ``CELINA_MODELS_DIR`` when set, otherwise under
+``<CELINA_MODEL_ROOT or repository root>/models`` (the historical behavior).
+The checksum record lives beside the weights as ``SHA256SUMS.gear0``.
+
 Approximate download sizes are not exact integrity metadata. A recorded local
 SHA256SUMS.gear0 detects drift but is not a trusted signature or proof of origin.
+Integrity status is separate from inference: load/benchmark execution is not
+implemented here.
 """
 
 from __future__ import annotations
@@ -20,6 +26,7 @@ from .model_integrity import ModelIntegrityError, _hash_regular, _signed_digests
 from .specialist_registry import SPECIALISTS
 
 ROOT = Path(__file__).resolve().parents[4]
+CHECKSUM_RECORD_NAME = "SHA256SUMS.gear0"
 
 
 @dataclass
@@ -50,9 +57,34 @@ def inventory() -> dict[str, str]:
     return models
 
 
-def _recorded_sums(root: Path) -> dict[str, str]:
+def _models_dir() -> Path:
+    """Directory holding weight files.
+
+    ``CELINA_MODELS_DIR`` names the weight directory directly (the same
+    variable respected by the runtime consumers). The legacy
+    ``CELINA_MODEL_ROOT`` names the parent that contains ``models/``.
+    """
+    explicit = os.environ.get("CELINA_MODELS_DIR", "").strip()
+    if explicit:
+        return Path(explicit).expanduser()
+    root = Path(os.environ.get("CELINA_MODEL_ROOT", str(ROOT))).expanduser()
+    return root / "models"
+
+
+def _resolve_inventory_path(relative: str, models_dir: Path) -> Path:
+    path = Path(relative).expanduser()
+    if path.is_absolute():
+        return path
+    # Inventory paths are repository-relative ("models/<filename>").
+    if path.parts and path.parts[0] == "models":
+        path = Path(*path.parts[1:])
+    return models_dir / path
+
+
+def _recorded_sums(models_dir: Path) -> dict[str, str]:
+    sums_file = models_dir / CHECKSUM_RECORD_NAME
     try:
-        lines = (root / "models" / "SHA256SUMS.gear0").read_text().splitlines()
+        lines = sums_file.read_text(encoding="utf-8").splitlines()
     except OSError:
         return {}
     result = {}
@@ -71,10 +103,8 @@ def check_model(name: str, benchmark: bool = False) -> HealthResult:
     paths = inventory()
     if name not in paths:
         raise KeyError(name)
-    root = Path(os.environ.get("CELINA_MODEL_ROOT", str(ROOT))).expanduser()
-    path = Path(paths[name]).expanduser()
-    if not path.is_absolute():
-        path = root / path
+    models_dir = _models_dir()
+    path = _resolve_inventory_path(paths[name], models_dir)
     result = HealthResult(name, str(path), "unavailable", None, None, None, None, time.time())
     try:
         if not path.exists():
@@ -92,8 +122,10 @@ def check_model(name: str, benchmark: bool = False) -> HealthResult:
             signed = _signed_digests()
         except ModelIntegrityError:
             signed = {}
-        pinned = MANIFEST.get(path.name, (None, None, None, 0))[2]
-        expected = signed.get(path.name) or pinned or _recorded_sums(root).get(path.name)
+        # MANIFEST values are
+        # (hf_repo, hf_path, resolved_revision, pinned_sha256, approx_bytes).
+        pinned = MANIFEST.get(path.name, (None, None, None, None, 0))[3]
+        expected = signed.get(path.name) or pinned or _recorded_sums(models_dir).get(path.name)
         result.digest_source = (
             "signed manifest"
             if signed.get(path.name)
@@ -114,6 +146,8 @@ def check_model(name: str, benchmark: bool = False) -> HealthResult:
             result.error_message = "No expected SHA-256; integrity unverified"
         elif result.digest_source == "local drift record":
             result.error_message = "Local digest detects drift only; not authenticated"
+        # `status == "ok"` means integrity verified; inference/load is never
+        # implied (load_ok stays None) and benchmark requests fail closed.
         result.status = (
             "ok"
             if result.sha_ok and result.digest_source != "local drift record" and not benchmark
@@ -135,14 +169,29 @@ def check_all(benchmark: bool = False) -> dict[str, HealthResult]:
     return results
 
 
-def main() -> int:
+def check_names(names: list[str], benchmark: bool = False) -> dict[str, HealthResult]:
+    results: dict[str, HealthResult] = {}
+    for name in dict.fromkeys(names):
+        results[name] = check_model(name, benchmark)
+    return results
+
+
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--benchmark", action="store_true", help="Request a load/benchmark (not yet implemented)"
     )
     parser.add_argument("--json", action="store_true")
-    args = parser.parse_args()
-    results = check_all(args.benchmark)
+    parser.add_argument(
+        "--model",
+        dest="models",
+        action="append",
+        choices=sorted(inventory()),
+        metavar="NAME",
+        help="Check only the named inventory entry (repeatable)",
+    )
+    args = parser.parse_args(argv)
+    results = check_names(args.models, args.benchmark) if args.models else check_all(args.benchmark)
     if args.json:
         print(json.dumps({name: asdict(result) for name, result in results.items()}, indent=2))
     else:

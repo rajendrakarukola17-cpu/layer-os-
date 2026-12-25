@@ -192,6 +192,26 @@ class MainBrain:
             if not server.running():
                 self._loaded = False
                 server.start_ready(model_file)
+            else:
+                # NEW-08 follow-up: a running server may still be serving the
+                # previous tier's model after a RAM change (refresh_tier()
+                # updates model_path but not the live endpoint). Verify the
+                # served identity before sending a prompt; strict identity is
+                # preferred, and an ambiguous answer is refused rather than
+                # trusted. Reload when stale.
+                stale, why = self._served_model_is_stale(server)
+                if stale:
+                    log.warning(
+                        "MainBrain: stale served model (%s); reloading %s",
+                        why,
+                        self.model_path,
+                    )
+                    server.start_ready(model_file)
+                    if not server.running():
+                        raise ModelUnavailable("server not running after stale-model reload")
+                    still_stale, why = self._served_model_is_stale(server)
+                    if still_stale:
+                        raise ModelUnavailable(f"stale model after reload: {why}")
             self._loaded = True
             try:
                 reply = server.chat(messages, **kwargs)
@@ -215,6 +235,42 @@ class MainBrain:
             emotion=_infer_emotion(briefing),
             metadata={"tier": self.tier, "model": self.model_path},
         )
+
+    def _served_model_is_stale(self, server: Any) -> tuple[bool, str]:
+        """Does the running server serve a model other than ``self.model_path``?
+
+        Strict identity is preferred: ``served_model_strict`` refuses
+        duplicate keys, conflicting fields and multi-model answers. An
+        ambiguous strict answer is treated as stale (never trusted). Falls
+        back to the lenient ``served_model`` for older transports. Returns
+        ``(False, "")`` when identity cannot be read at all -- absence of
+        evidence is not evidence of a wrong model, and refusing there would
+        break transports that predate served-model reporting.
+        """
+        strict = getattr(server, "served_model_strict", None)
+        lenient = getattr(server, "served_model", None)
+        served: str | None = None
+        if callable(strict):
+            try:
+                served, detail = strict()
+            except Exception:  # noqa: BLE001 - diagnosis only
+                return False, ""
+            if served is None:
+                if detail and detail != "no-identity":
+                    return True, f"ambiguous served model ({detail})"
+                return False, ""
+        elif callable(lenient):
+            try:
+                served = lenient()
+            except Exception:  # noqa: BLE001 - diagnosis only
+                served = None
+            if served is None:
+                return False, ""
+        else:
+            return False, ""
+        if not llama_server._same_model(str(served), str(self.model_path)):
+            return True, f"served {served!r} != expected {self.model_path!r}"
+        return False, ""
 
     def _unavailable(self, reason: str) -> Response:
         """The only permitted failure shape: empty text, machine-readable cause."""

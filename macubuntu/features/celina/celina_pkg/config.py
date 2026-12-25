@@ -548,6 +548,33 @@ GEAR0_5_MODEL_PATH = _get_setting(
     str(_ROUTING.get("gear0_5_model_path", "")),
 )
 
+# ---------------------------------------------------------------------------
+# Experimental / opt-in feature gates (default OFF)
+# ---------------------------------------------------------------------------
+# Arch-Router (GGUF via llama-server) for Gear 0 routing — opt-in, default off.
+GEAR0_ARCH_ROUTER_ENABLED = _get_setting(
+    "CELINA_GEAR0_ARCH_ROUTER_ENABLED",
+    "0",
+).strip().lower() in {"1", "true", "yes", "on"}
+
+# Gear 0.5 micro-classify / smolLM auto attempt — opt-in, default off.
+GEAR05_AUTO_ENABLED = _get_setting(
+    "CELINA_GEAR05_AUTO_ENABLED",
+    "0",
+).strip().lower() in {"1", "true", "yes", "on"}
+
+# L1 semantic response cache (scoped by conversation + backend) — opt-in, default off.
+L1_RESPONSE_CACHE_ENABLED = _get_setting(
+    "CELINA_L1_RESPONSE_CACHE_ENABLED",
+    "0",
+).strip().lower() in {"1", "true", "yes", "on"}
+
+# Background / Swarm commands (/bg, /swarm, /jobs) — opt-in, default off.
+SWARM_BACKGROUND_ENABLED = _get_setting(
+    "CELINA_SWARM_BACKGROUND_ENABLED",
+    "0",
+).strip().lower() in {"1", "true", "yes", "on"}
+
 
 def get_smolLM_status() -> dict[str, Any]:
     """Return smolLM tier status (Update 26)."""
@@ -597,6 +624,16 @@ def is_lite_mode() -> bool:
     if "CELINA_LITE_MODE" in ENV:
         return str(ENV["CELINA_LITE_MODE"]).strip().lower() in {"1", "true", "yes", "on"}
     return bool(LITE_MODE)
+
+
+def get_escalation_mode() -> str:
+    """Return the escalation mode from config with proper precedence.
+
+    Precedence: process environment > ~/.config/celina/env > default ("none").
+    Strips whitespace. Case-sensitive: only exact values "none",
+    "main_brain_preempt", "orchestrator", "main_brain" are recognised.
+    """
+    return _get_setting("CELINA_ESCALATION", "none").strip()
 
 
 OLLAMA_NUM_THREADS = _safe_int(

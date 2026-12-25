@@ -672,11 +672,13 @@ class CelinaRouter:
         self._active_request_cancel_events: set[threading.Event] = set()
         self._last_warm_ts: float = 0.0
         self._compute_why: str | None = None
-        self._session_tier: int | None = None
+        self._session_tier: int | float | None = None
         self._persona_style: str = "celina"
         self._persona_channel: str = "text"
         self.os_world_model = os_world_model or OSWorldModel()
         self._last_gear05_response: Any | None = None
+        # Lazily built on first /bg or /jobs use; None until then.
+        self._supervisor: Any | None = None
 
     def _request_cancel_state(self) -> tuple[threading.Lock, set[threading.Event]]:
         """Lazily initialize cancellation state for normally or partially constructed routers."""
@@ -764,10 +766,6 @@ class CelinaRouter:
                 },
             )
         return reply, source
-
-        self._supervisor: Any | None = None
-        skills.seed_builtin_skills(self.db)
-        self._register_connectors()
 
     def _register_connectors(self) -> None:
         """Register built-in connectors (Update 23). Outside Gear 0, opt-in only."""
@@ -3208,6 +3206,11 @@ class CelinaRouter:
 
         Returns (reply, error, source) or (None, None, None) if no micro result.
         """
+        if effective_dry_run:
+            # A simulation must not classify or execute anything; there is no
+            # micro result to report in dry-run.
+            return None, None, None
+
         t0 = time.monotonic()
 
         try:
@@ -3479,13 +3482,16 @@ class CelinaRouter:
         task_glow_cb: TaskGlowCallback | None = None,
         stream_cb: StreamCallback | None = None,
         dry_run: bool = False,
-        tier: int | None = None,
+        tier: int | float | None = None,
         channel: str = "text",
         callbacks: _bh_mod.BrainCallbacks | None = None,
     ) -> tuple[str, str]:
         clean = text.strip()
         if not clean:
             return "Please enter a prompt.", "system"
+
+        # Reset Gear 0.5 response at start of each turn — do not preserve across turns.
+        self._last_gear05_response = None
 
         # Reset taint flag, step log, and tool results for this turn (T1 defense)
         self._turn_tainted = False
@@ -3494,12 +3500,22 @@ class CelinaRouter:
 
         # Phase 2: Explicit Local-First Compute Split (0=Reflex Only, 1=Local Fast, 2=Local Heavy, 3=Opt-In Cloud)
         effective_tier = tier if tier is not None else self._session_tier
-        # NOTE: `mode` is accepted below but never consulted — routing is driven
-        # entirely by effective_tier (see "Determine which tiers to attempt based
-        # on effective_tier and mode" further down, which only reads the former).
-        # A derived local/cloud mode used to be computed here and discarded;
-        # removed rather than left as a misleading no-op. Wire it up properly if
-        # `mode` is ever meant to override the tier split.
+
+        # Mode validation: cloud/local/auto + tier policy.
+        # Cloud branch only when effective_tier == 3.
+        # Validate conflicting flags before capture.
+        mode = (mode or "auto").strip().lower()
+        if mode not in {"auto", "local", "cloud"}:
+            mode = "auto"
+        if mode == "cloud" and effective_tier != 3:
+            return "Cloud mode requires --tier 3 (opt-in cloud).", "error"
+        if mode == "local" and effective_tier == 3:
+            return (
+                "Local mode conflicts with --tier 3 (cloud). Use --tier 1 or 2 for local.",
+                "error",
+            )
+        # In auto mode, tier 3 maps to cloud; tiers 1/2 map to local.
+        # Tier 0/0.5/None are local reflex/micro tiers.
 
         # Movie Feature D: Dry-Run Simulation Mode ("simulate: ...", "dry run: ...", or --dry-run)
         effective_dry_run = bool(dry_run)
@@ -3816,8 +3832,18 @@ class CelinaRouter:
             )
 
         if low in {"/jobs", "/swarm"}:
+            if not config.SWARM_BACKGROUND_ENABLED:
+                return (
+                    "Background/swarm commands are disabled. Set CELINA_SWARM_BACKGROUND_ENABLED=1 to enable.",
+                    "swarm",
+                )
             return self.get_supervisor().format_jobs(), "swarm"
         if low.startswith("/bg ") or low.startswith("/swarm "):
+            if not config.SWARM_BACKGROUND_ENABLED:
+                return (
+                    "Background/swarm commands are disabled. Set CELINA_SWARM_BACKGROUND_ENABLED=1 to enable.",
+                    "swarm",
+                )
             goal_txt = clean.split(None, 1)[1].strip() if len(clean.split(None, 1)) > 1 else ""
             if not goal_txt:
                 return (
@@ -3993,7 +4019,15 @@ class CelinaRouter:
 
         # === AGENT 2: GEAR 0 === (after the L0/reflex miss, before any model)
         _l1_started = time.perf_counter()
-        _l1_hit = _gear0.cache_lookup(clean)
+        # L1 cache is gated by config.L1_RESPONSE_CACHE_ENABLED (default off) and dry-run.
+        # Scoped by conversation_id and backend to prevent cross-conversation leakage.
+        _l1_hit = None
+        if config.L1_RESPONSE_CACHE_ENABLED and not effective_dry_run:
+            _l1_hit = _gear0.cache_lookup(
+                clean,
+                conversation_id=self.conversation_id,
+                backend="gear0",
+            )
         events.emit(
             "pipeline.stage",
             {
@@ -4014,7 +4048,9 @@ class CelinaRouter:
                 _l1_hit.content, "gear0_l1_cache", self.last_trace, callbacks
             )
         # Route for Agents 3-4 (stored, NOT dispatched here)
-        self.route_result = _agent2_gear0_decide(clean)
+        # allow_model=True when we have an effective tier that permits model use (not tier 0, not dry-run)
+        allow_model = effective_tier != 0 and not effective_dry_run
+        self.route_result = _agent2_gear0_decide(clean, allow_model=allow_model)
         if _user_emotion:
             self.route_result["user_emotion"] = _user_emotion
         if isinstance(self.route_result, dict):
@@ -4078,39 +4114,40 @@ class CelinaRouter:
         # Determine which tiers to attempt based on effective_tier and mode
         if effective_tier in {None, 0.5}:
             # Step 1: Tier 0.5 micro-tier (intent classification → Gear 0 execution)
-            # Always runs — this is the designed role (classifier, not answerer)
-            with _stage("L3", backend="micro") as _micro_out:
-                micro_reply, micro_err, micro_src = self._tier0_5_micro_classify(
-                    clean,
-                    effective_dry_run,
-                    approval_cb,
-                    status_cb,
-                    consent_cb,
-                    task_glow_cb,
-                )
-                _micro_out["hit"] = micro_reply is not None
-                _micro_out["resolved_at"] = (
-                    (micro_src or "tier0_5_micro") if micro_reply is not None else None
-                )
-            if micro_reply is not None:
-                self._synthesize_gear05_response(
-                    micro_reply,
-                    source=micro_src or "tier0_5_micro",
-                )
-                _log_resolved(
-                    resolved_at="L3",
-                    task_shape=str(self.route_result.get("task_shape", "tier0_5_micro")),
-                    router_confidence=float(self.route_result.get("confidence", 0.0)),
-                    user_accepted=True,
-                )
-                return self._finalize_reply(
-                    micro_reply, micro_src or "tier0_5_micro", self.last_trace, callbacks
-                )
+            # Gated by config.GEAR05_AUTO_ENABLED (default off).
+            if config.GEAR05_AUTO_ENABLED:
+                with _stage("L3", backend="micro") as _micro_out:
+                    micro_reply, micro_err, micro_src = self._tier0_5_micro_classify(
+                        clean,
+                        effective_dry_run,
+                        approval_cb,
+                        status_cb,
+                        consent_cb,
+                        task_glow_cb,
+                    )
+                    _micro_out["hit"] = micro_reply is not None
+                    _micro_out["resolved_at"] = (
+                        (micro_src or "tier0_5_micro") if micro_reply is not None else None
+                    )
+                if micro_reply is not None:
+                    self._synthesize_gear05_response(
+                        micro_reply,
+                        source=micro_src or "tier0_5_micro",
+                    )
+                    _log_resolved(
+                        resolved_at="L3",
+                        task_shape=str(self.route_result.get("task_shape", "tier0_5_micro")),
+                        router_confidence=float(self.route_result.get("confidence", 0.0)),
+                        user_accepted=True,
+                    )
+                    return self._finalize_reply(
+                        micro_reply, micro_src or "tier0_5_micro", self.last_trace, callbacks
+                    )
 
             # Step 2: Tier 0.5 smolLM free-text — only when Tier 1 is unavailable
-            # In auto mode, never let smolLM preempt Tier 1.
-            try_smollm = effective_tier == 0.5 or (
-                effective_tier is None and not self._tier1_available()
+            # and GEAR05_AUTO_ENABLED is set. In auto mode, never let smolLM preempt Tier 1.
+            try_smollm = config.GEAR05_AUTO_ENABLED and (
+                effective_tier == 0.5 or (effective_tier is None and not self._tier1_available())
             )
             if try_smollm:
                 events.emit(
@@ -4146,11 +4183,13 @@ class CelinaRouter:
                     return self._finalize_reply(
                         reply, src or "tier0_5_smolLM", self.last_trace, callbacks
                     )
-                # Preserve prior self._last_gear05_response on transient failure
+                # Report the transient failure. `_last_gear05_response` belongs
+                # to this turn only (ask() resets it), so there is nothing from
+                # a previous turn to preserve.
                 if err and effective_tier == 0.5:
                     return f"Tier 0.5 smolLM unavailable: {err}", "tier0_5_error"
 
-        if effective_tier is None:
+        if effective_tier is None and not effective_dry_run:
             _preempt_reply, _preempt_src = self._maybe_preempt_main_brain(clean, callbacks)
             if _preempt_reply is not None:
                 if _preempt_src == "model_safety_blocked":
@@ -4216,8 +4255,9 @@ class CelinaRouter:
             if err and effective_tier == 2:
                 return f"Tier 2 local heavy unavailable: {err}", "tier2_error"
 
-        if effective_tier in {None, 3}:
-            # Try Tier 3 (cloud via provider_router)
+        if effective_tier in {None, 3} and mode != "local":
+            # Try Tier 3 (cloud via provider_router). Local mode never reaches
+            # the cloud tier, even when no explicit tier was given.
             with _stage("tier3") as _tier3_out:
                 reply, err, src = self._tier3_cloud(
                     clean,
@@ -4245,7 +4285,18 @@ class CelinaRouter:
         if _esc_reply is not None:
             return _esc_reply, _esc_src
 
-        # All tiers exhausted
+        # All tiers exhausted. Distinguish an exhausted local route from a
+        # machine with no model at all: the first is a dead end worth naming,
+        # the second needs setup, and telling them apart is the difference
+        # between "try again" and "install something".
+        if self._tier1_available():
+            return (
+                "I couldn't process that request. No Gear 0 reflex matched, and the "
+                "local model route was exhausted without an answer. Try '/tier 2' for "
+                "the heavier local model or '/tier 3' for cloud (set a provider API "
+                "key in ~/.ai-env).",
+                "no_match",
+            )
         return (
             "I couldn't process that request. No Gear 0 reflex matched, and no local "
             "or cloud model is available. Try '/tier 1' for local Ollama or '/tier 3' "
@@ -4286,8 +4337,9 @@ class CelinaRouter:
     ) -> Any:
         """Wrap live Gear 0.5 string output into a ``Response`` and store it.
 
-        Preserved across subsequent transient Tier 0.5 failures so escalation
-        briefings receive the most recent valid draft rather than an empty one.
+        The stored value is scoped to the current turn: ``ask()`` resets it at
+        the start of every request, so a later turn never receives this one's
+        draft as if it were its own work.
         """
         resp = _agent4_main_brain.Response(
             text=str(generated_text),
@@ -4303,14 +4355,14 @@ class CelinaRouter:
         clean: str,
         callbacks: "_bh_mod.BrainCallbacks | None" = None,
     ) -> tuple[str | None, str | None]:
-        """Preempt Tier 1/2/3 with Main Brain when ``CELINA_ESCALATION=main_brain_preempt``.
+        """Preempt Tier 1/2/3 with Main Brain when escalation mode is ``main_brain_preempt``.
 
-        Default OFF (inert unless explicitly enabled). Only fires when a Main Brain
-        instance is loaded or its GGUF is present on disk; ordinary missing-model
-        failures or exceptions fall through. An explicit no-retry result stops
-        this turn before Tier 1 rather than assuming worker cleanup succeeded.
+        Default OFF (inert unless explicitly enabled via config.get_escalation_mode()).
+        Only fires when a Main Brain instance is loaded or its GGUF is present on disk;
+        ordinary missing-model failures or exceptions fall through. An explicit no-retry
+        result stops this turn before Tier 1 rather than assuming worker cleanup succeeded.
         """
-        mode = os.environ.get("CELINA_ESCALATION", "none").strip()
+        mode = config.get_escalation_mode()
         if mode != "main_brain_preempt":
             return None, None
 
@@ -4382,26 +4434,13 @@ class CelinaRouter:
         declined, so enabling it cannot preempt a local or cloud model that
         would have answered -- it only replaces the dead end.
 
-        `multi_turn` is passed as False on purpose: this method has no view of
-        conversation state, and claiming context is held would be a guess that
-        the 8 GB rule would then act on. False is the safe, conservative value
-        -- it permits sleeping the Main Brain, which is correct precisely
-        because nothing is claiming to depend on its context.
+        `multi_turn` is derived from conversation history via
+        `_has_conversation_history(self)`. This enables the 8 GB rule to
+        protect context when a conversation has history.
 
-        The Gear 0.5 `Response` is passed as **None**, deliberately. The live
-        path (gear0_5_micro / _tier0_5_smollm_generate) returns `str | None`,
-        not a `Response`, so there is no worker verdict to forward. An earlier
-        revision synthesised an empty `L3_failed` here; that was worse, because
-        it implied a worker verdict that never existed. `None` says "no worker
-        opinion", and the briefing records that absence honestly.
-
-        The consequence is real and is documented in HANDOFF_AGENT4.md: a
-        briefing built this way has an empty `draft_answer_unverified` and an
-        empty `draft_plan_skeleton`. It is not an error -- the Main Brain just
-        receives less -- but it is asserted by a test rather than left to be
-        discovered.
+        The Gear 0.5 `Response` (if any) is passed via `_last_gear05_response`.
         """
-        mode = os.environ.get("CELINA_ESCALATION", "none").strip()
+        mode = config.get_escalation_mode()
 
         if mode in {"none", "main_brain_preempt"}:
             # `main_brain_preempt` already had its chance before Tier 1.
@@ -4431,7 +4470,9 @@ class CelinaRouter:
                 )
                 _orch_started = time.perf_counter()
                 dispatcher = partial(
-                    _agent4_dispatch.dispatch, measure_available_ram=_agent4_available_ram_gb
+                    _agent4_dispatch.dispatch,
+                    measure_available_ram=_agent4_available_ram_gb,
+                    multi_turn=_has_conversation_history(self),
                 )
                 esc = orch.orchestrate(packaged, brain, dispatcher)
                 # Do not let telemetry failure discard a known safety refusal.
@@ -4632,6 +4673,12 @@ def _terminal_privacy_consent(summary: str, preview: str) -> str:
             except Exception:
                 return "local"
         return "local"
+    try:
+        from . import privacy as _privacy_mod
+
+        preview, _ = _privacy_mod.RedactionVault().strip_hard_secrets(preview)
+    except Exception:  # noqa: BLE001 - a display guard must not break the gate
+        preview = "[preview withheld: redaction unavailable]"
     print(f"\n🛡️  PRIVACY GATE — {summary}\nPreview (redacted):\n{preview}")
     try:
         choice = input("Action — [r]edact & send / [a]llow once / [L]ocal only: ").strip().lower()
@@ -4653,6 +4700,17 @@ def _resolve_speak_emotion(cr: CelinaRouter) -> str:
     route = getattr(cr, "route_result", None)
     user_emotion = route.get("user_emotion") if isinstance(route, dict) else None
     return voice.infer_emotion_tag(user_emotion)
+
+
+def _tier_arg(value: str) -> int | float:
+    """Parse a --tier value, keeping 0.5 distinct from the integer tiers."""
+    try:
+        number = float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid tier: {value!r}") from None
+    if number not in {0.0, 0.5, 1.0, 2.0, 3.0}:
+        raise argparse.ArgumentTypeError("tier must be one of 0, 0.5, 1, 2, 3")
+    return 0.5 if number == 0.5 else int(number)
 
 
 def main() -> None:
@@ -4701,15 +4759,19 @@ def main() -> None:
     )
     parser.add_argument(
         "--tier",
-        type=int,
-        choices=[0, 1, 2, 3],
+        type=_tier_arg,
+        choices=[0, 0.5, 1, 2, 3],
         default=None,
-        help="Compute tier: 0=0-LLM reflex only, 1=local fast (think=False), 2=local heavy, 3=opt-in cloud",
+        help="Compute tier: 0=0-LLM reflex only, 0.5=micro smolLM, 1=local fast (think=False), 2=local heavy, 3=opt-in cloud",
     )
     args = parser.parse_args()
 
     mode = "local" if args.local else ("cloud" if args.cloud else "auto")
-    tier_flag: int | None = args.tier
+    tier_flag: int | float | None = args.tier
+    # `--cloud` is a request for the cloud tier: honour it as an explicit
+    # tier 3 instead of letting the dead-end walk fall back to local.
+    if args.cloud and tier_flag is None:
+        tier_flag = 3
     if tier_flag in {1, 2} and mode == "auto":
         mode = "local"
     elif tier_flag == 3 and mode == "auto":
@@ -4740,6 +4802,7 @@ def main() -> None:
             approval_cb=_terminal_approval,
             consent_cb=_terminal_privacy_consent,
             dry_run=dry_run_flag,
+            tier=tier_flag,
         )
         print(f"[{src}] {reply}")
         if speak_flag and src not in {"error", "privacy"}:
@@ -4800,6 +4863,7 @@ def main() -> None:
                 approval_cb=_terminal_approval,
                 consent_cb=_terminal_privacy_consent,
                 dry_run=dry_run_flag,
+                tier=tier_flag,
             )
             print(f"\n{config.get_assistant_name()} [{src}]: {reply}")
             if speak_flag and src not in {"error", "privacy"}:
@@ -4852,10 +4916,15 @@ def detect_ram_tier_safe(total_gb: float | None = None) -> str:
     return f"{best}GB"
 
 
-def _agent2_gear0_decide(user_input: str) -> dict[str, Any]:
-    """Run Gear 0 routing; store nothing globally, never raises."""
+def _agent2_gear0_decide(user_input: str, *, allow_model: bool = False) -> dict[str, Any]:
+    """Run Gear 0 routing; store nothing globally, never raises.
+
+    The `allow_model` parameter gates the Arch-Router (GGUF) path behind
+    `config.GEAR0_ARCH_ROUTER_ENABLED`. When False, only the heuristic
+    fallback is used.
+    """
     try:
-        result = _gear0.route(user_input, list(_AGENT2_CANDIDATES))
+        result = _gear0.route(user_input, list(_AGENT2_CANDIDATES), allow_model=allow_model)
         _agent2_telemetry.log_event(
             "router_confidence",
             {

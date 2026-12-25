@@ -857,7 +857,7 @@ The unified `macubuntu` repository (`master`) integrates the full **celina-gate4
 - **Self-Improve Engine:** `features/celina/celina_pkg/selfimprove/` (L2–L7 evaluators, patcher, worktree, wiring facade), `self_heal.py`, `self_model.py`, `docs/selfimprove/`, `tests/selfimprove/`.
 
 ### 22.4 Memory, Knowledge Graph, MCP & Runtime Extensions
-- **Knowledge & Compression:** `bitemporal_kg.py`, `graph_store.py`, `memory_wal.py`, `context_compressor.py`, `seed_knowledge.py`, `world_model.py`, `sensory_buffer.py`, `persona.py`.
+- **Knowledge & Compression:** `bitemporal_kg.py`, `graph_store.py`, `context_compressor.py`, `seed_knowledge.py`, `world_model.py`, `sensory_buffer.py`, `persona.py`.
 - **Runtime, Bus & MCP:** `event_bus.py`, `brain_harness.py`, `harness.py`, `cli_bridge.py`, `doctor.py`, `registry.py`, `prompt_transpiler.py`, `web_scraper.py`, `runtime/`, `neural/`, `shortcuts/`, `mcp/`, `mcp_dbus_desktop.py`, `mcp_media_ondemand.py`, `mcp_proactive_observer.py`.
 - **Desktop Apps & Release Tooling:** `apps/celina-shortcuts/`, `apps/macubuntu-center/`, `celina/tools/`, `system/gnome/extensions/celina-island@macubuntu.org/`, `build-release.sh`, `build-zipapp.sh`, `setup-ab-install.sh`, `pyproject.toml`, `CODEOWNERS`, `.pre-commit-config.yaml`, `.secrets.baseline`.
 

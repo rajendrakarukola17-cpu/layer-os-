@@ -7,6 +7,23 @@
 
 ---
 
+## VM Execution — 2026-12-18 (runtime repair + cgroup observation)
+
+**Host:** same VirtualBox VM (Ubuntu 26.04, kernel 7.0.0-48-generic, 8 GB RAM).
+
+| Item | Observed result |
+|---|---|
+| Celina runtime | Reinstalled from this checkout with `features/celina/install.sh`; `celina.service` and `celina-eventd.service` **active (running)**, `celina-daemon.service` **disabled/inactive** (residual duplicate not enabled) |
+| `celina-ai.slice` (8 GB profile) | `MemoryHigh=3670016000` B (3500 MiB), `MemoryMax=4404019200` B (4200 MiB), `MemorySwapMax=2147483648` B (2 GiB) — exactly `profiles/8gb.env`; services confirmed placed under the slice |
+| Slice usage right after start | `memory.current` 60,407,808 B (~57.6 MiB), `memory.peak` 75,145,216 B (~71.7 MiB), swap current 0, `memory.events` `low=0 high=0 max=0 oom=0 oom_kill=0`, memory pressure ~0 |
+| L1 response cache | Default **off** in the installed runtime: store is a no-op and no DB is created. With `CELINA_L1_RESPONSE_CACHE_ENABLED=1`: same conversation+backend hits; other conversation and other backend both miss |
+| Background swarm | Default **off**: `/bg` and `/jobs` return the disabled notice. With `CELINA_SWARM_BACKGROUND_ENABLED=1`: `/bg` dry-run reports the `research` worker and `/jobs` lists cleanly |
+| Arch-Router | Default **off** (`GEAR0_ARCH_ROUTER_ENABLED=False`): `route(..., allow_model=True)` used the heuristic and never opened `llama-server` |
+
+This is a short observation window on one VM, not an 8 GB memory-pressure soak:
+whether the cap holds under load, and peak/swap behaviour during real model
+switching, remain **NOT VERIFIED**.
+
 ## VM Execution — 2026-12-16 (tree at `51e6122`; V2 run also carried the then-uncommitted lazy-import fix)
 
 **Host:** Ubuntu 26.04 (Resolute), kernel 7.0.0-48-generic, 8 GB RAM,

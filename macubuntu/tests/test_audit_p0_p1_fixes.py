@@ -1247,7 +1247,7 @@ def test_update11_dedup_wiring_remember_tier_bg_api_and_cleanup(tmp_path: Path, 
          when approval_cb is passed and falls back seamlessly to browser URL when unconfigured.
       5. apply-update.sh --dry-run --cleanup writes 0 files.
     """
-    from celina_pkg import api_actuators, cache, evidence, memory, router, tools
+    from celina_pkg import api_actuators, cache, config, evidence, memory, router, tools
     from celina_pkg.autonomy.supervisor import AsyncSupervisor
 
     db = memory.MemoryDB(tmp_path / "u11_mem.db")
@@ -1285,6 +1285,8 @@ def test_update11_dedup_wiring_remember_tier_bg_api_and_cleanup(tmp_path: Path, 
         worker_handlers={"research": lambda g: f"Found notes for {g}"},
     )
     rtr._supervisor = sup
+    # Background/swarm commands are opt-in; this test exercises the enabled path.
+    monkeypatch.setattr(config, "SWARM_BACKGROUND_ENABLED", True)
     bg_dry, bg_dry_src = rtr.ask("/bg research wayland latency", dry_run=True)
     assert "Dry-Run" in bg_dry and "research" in bg_dry and "dry-run" in bg_dry_src
     bg_live, bg_live_src = rtr.ask("/bg research wayland latency")

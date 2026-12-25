@@ -70,10 +70,11 @@ def test_l0_miss_falls_through(monkeypatch: pytest.MonkeyPatch) -> None:
     cr = router.CelinaRouter()
     l1_called = []
 
-    def _fake_l1(q: str):
+    def _fake_l1(q: str, **kw):
         l1_called.append(q)
         return None
 
+    monkeypatch.setattr(router.config, "L1_RESPONSE_CACHE_ENABLED", True)
     monkeypatch.setattr(router._gear0, "cache_lookup", _fake_l1)
     monkeypatch.setattr(cr, "_tier0_dispatch", lambda *a, **kw: (None, None))
     monkeypatch.setattr(cr, "_tier0_5_micro_classify", lambda *a, **kw: (None, None, None))
@@ -83,7 +84,7 @@ def test_l0_miss_falls_through(monkeypatch: pytest.MonkeyPatch) -> None:
         cr, "_tier1_local_fast", lambda *a, **kw: ("Quantum mechanics reply", None, "tier1")
     )
 
-    reply, src = cr.ask("explain quantum mechanics", mode="local", dry_run=True)
+    reply, src = cr.ask("explain quantum mechanics", mode="local", dry_run=False)
     assert reply == "Quantum mechanics reply"
     assert l1_called == ["explain quantum mechanics"]
 

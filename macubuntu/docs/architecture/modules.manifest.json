@@ -329,6 +329,10 @@
       "class": "optional",
       "inbound": 0
     },
+    "celina_pkg.feature_registry": {
+      "class": "optional",
+      "inbound": 0
+    },
     "celina_pkg.frontier_escalation": {
       "class": "optional",
       "inbound": 0
@@ -605,17 +609,13 @@
       "class": "optional",
       "inbound": 0
     },
-    "celina_pkg.memory_wal": {
-      "class": "optional",
-      "inbound": 0
-    },
     "celina_pkg.meta_orchestrator": {
       "class": "core",
       "inbound": 1
     },
     "celina_pkg.model_health": {
       "class": "optional",
-      "inbound": 0
+      "inbound": 1
     },
     "celina_pkg.model_integrity": {
       "class": "core",
@@ -751,7 +751,7 @@
     },
     "celina_pkg.privacy": {
       "class": "optional",
-      "inbound": 1
+      "inbound": 2
     },
     "celina_pkg.proactive": {
       "class": "experimental",

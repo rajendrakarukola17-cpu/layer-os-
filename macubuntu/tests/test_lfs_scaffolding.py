@@ -13,7 +13,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(REPO_ROOT / "macubuntu" / "features" / "celina"))
 
-from celina_pkg import download_models, telemetry  # noqa: E402
+from celina_pkg import download_models, gear0, telemetry  # noqa: E402
 from celina_pkg import __main__ as celina_main  # noqa: E402
 
 
@@ -91,7 +91,7 @@ def test_backend_status_event_is_recorded(tmp_path):
     assert rows[0][0] == "backend_status"
     payload = json.loads(rows[0][1])
     assert payload["frozen"] is False
-    assert set(payload["gear0"].values()) <= {"real", "fallback"}
+    assert set(payload["gear0"].values()) <= {"real", "fallback", "configured-unverified"}
 
 
 def test_startup_backend_status_hook_writes_event(tmp_path, monkeypatch):
@@ -110,4 +110,13 @@ def test_startup_backend_status_hook_writes_event(tmp_path, monkeypatch):
     assert len(rows) == 1
     gear0_status = json.loads(rows[0][0])["gear0"]
     assert set(gear0_status) == {"embed", "rerank", "extract", "route"}
-    assert set(gear0_status.values()) <= {"real", "fallback"}
+    assert set(gear0_status.values()) <= {"real", "fallback", "configured-unverified"}
+
+
+def test_file_presence_is_configured_unverified_never_real(tmp_path, monkeypatch):
+    """A GGUF on disk is a configuration, not proof of working inference."""
+    (tmp_path / gear0._ARCH_GGUF).write_bytes(b"not really a model")
+    monkeypatch.setattr(gear0, "MODELS_DIR", tmp_path)
+    status = gear0.backend_status()
+    assert status["route"] == "configured-unverified"
+    assert "real" not in status.values()

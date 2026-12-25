@@ -80,6 +80,7 @@ def run_doctor() -> dict[str, Any]:
             "gaps": ["state.json"],
             "warnings": [],
             "state": None,
+            "features": {},
         }
 
     gaps: list[str] = []
@@ -134,6 +135,19 @@ def run_doctor() -> dict[str, Any]:
     if not hardware.get("has_luks", False):
         warnings.append("No LUKS full-disk encryption detected")
 
+    # --- Feature gates: registry policy against the live config ---
+    try:
+        from . import feature_registry
+
+        features = feature_registry.snapshot()
+    except Exception:  # noqa: BLE001 - diagnostics must not break the doctor
+        features = {}
+    experimental_on = sorted(
+        name for name, item in features.items() if item["status"] != "stable" and item["enabled"]
+    )
+    if experimental_on:
+        warnings.append("experimental features enabled: " + ", ".join(experimental_on))
+
     status = "ok" if not gaps else "degraded"
     if state.get("schema_version") != "1.0":
         status = "critical"
@@ -151,6 +165,7 @@ def run_doctor() -> dict[str, Any]:
         "gaps": gaps,
         "warnings": warnings,
         "state": state,
+        "features": features,
     }
 
 
@@ -186,6 +201,14 @@ def print_report(report: dict[str, Any]) -> None:
         print(f"  ⚠️  Warnings ({len(report['warnings'])}):")
         for warn in report["warnings"]:
             print(f"     • {warn}")
+        print()
+
+    features = report.get("features") or {}
+    if features:
+        print("  Feature gates:")
+        for name, item in features.items():
+            mark = "on " if item["enabled"] else "off"
+            print(f"     • {name}: {mark} ({item['status']})")
         print()
 
     if not report["gaps"] and not report["warnings"]:

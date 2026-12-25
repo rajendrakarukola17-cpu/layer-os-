@@ -7,6 +7,8 @@
 **Assessment date:** 2026-12-17 (UTC)
 
 > **Update 2026-12-17:** `main` CI is green again (`lint` repaired in PR #28) and branch protection is active. `RY-03` is **complete in MANIFEST: 32/32 entries pinned** with revisions (see §3). G4's software path was executed on Ubuntu 26.04 WSL2 with `--verify` HEALTHY (0 required failures), rollback, uninstall/purge and approval-broker socket activation 12/12 (`docs/evidence-wsl-g4-2026-12-17/`); the hardware/desktop-only G4 steps remain `NOT VERIFIED`. The verdict is unchanged.
+>
+> **Update 2026-12-18:** `main` has advanced past `0e14584` (latest recorded local HEAD `112e014`, plus later commits). Every CI statement in this file was measured on the SHA it cites, not on today's HEAD; current-HEAD CI is **not asserted here** and must be re-read from the workflow graph. `RY-03` remains complete in `MANIFEST` (32/32). G4's hardware/desktop steps and the owner/signing gates remain **`NOT VERIFIED`**. Overall verdict unchanged: **`NOT RELEASE-VERIFIED` / `NO-GO`**.
 
 ---
 

@@ -78,7 +78,7 @@ python3 macubuntu/tools/update_protected_hashes.py --root macubuntu --check  # s
 git checkout "$CANDIDATE_SHA"  # must be the same SHA that passed RY-03
 cat docs/VM_HARDWARE_VERIFICATION_CHECKLIST.md   # full G4-1..G4-8 steps
 bash macubuntu/tools/vm-verification-checklist.sh --dry-run  # expect 0 failures dry-run
-sudo bash macubuntu/install.sh --profile minimal --dry-run    # or --profile macos-only per checklist
+bash macubuntu/install.sh --profile default-8gb --dry-run    # run as your normal user; the installer requests sudo itself where needed
 # Then on real hardware (not dry-run), per-checklist:
 # G4-1 install + G4-2 reboot persistence + G4-3 llama lifecycle + G4-4 memory RSS/swap +
 # G4-5 voice E2E + G4-6 cross-UID D-Bus + G4-7 rollback + G4-8 uninstall, plus

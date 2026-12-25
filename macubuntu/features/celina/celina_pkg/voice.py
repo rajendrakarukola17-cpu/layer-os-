@@ -1799,8 +1799,7 @@ def _serve_voice_socket() -> None:
         text, detected, err = _transcribe_wav_inline(
             str(req.get("wav", "")), lang_hint=req.get("lang"), model=model
         )
-        return json.dumps({"text": text, "language": detected, "error": err},
-                          ensure_ascii=False)
+        return json.dumps({"text": text, "language": detected, "error": err}, ensure_ascii=False)
 
     try:
         while True:
@@ -1829,7 +1828,9 @@ def _cli() -> None:
         "--worker", action="store_true", help="Run persistent warm-standby JSON-lines STT worker"
     )
     parser.add_argument(
-        "--serve", action="store_true", help="Serve the STT worker on $XDG_RUNTIME_DIR/celina/voice.sock"
+        "--serve",
+        action="store_true",
+        help="Serve the STT worker on $XDG_RUNTIME_DIR/celina/voice.sock",
     )
     parser.add_argument("--lang", default="auto", help="Optional Whisper language code (en/te/hi)")
     args = parser.parse_args()

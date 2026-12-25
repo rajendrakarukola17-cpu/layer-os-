@@ -3,8 +3,8 @@
 An Ubuntu desktop customization, continuity, and local-first AI assistant (**Celina**) repository rooted in [`macubuntu/`](macubuntu/).
 
 > **Current review (2026-12-16):** **`NOT RELEASE-VERIFIED` — NO-GO** for `0.1.0-rc1` and GA. This checkout is on `arena/eece5bea-rayanos-phase1` at base `c08a08b27a525bfbc83afb410022fa986d442ec9`; it is not a release candidate, and no promotion or release sign-off is implied.
-> The repository also contains status and evidence claims dated **2026-12-17**, which is future-dated relative to this review. Those claims are retained as repository records but are **not treated as verified evidence** until their dates, provenance and exact source revision are reconciled. In particular, do not rely on the future-dated model API resolutions, WSL install/socket-activation report, or CI claims as gates passed as of this review.
-> The supported-hardware, real-model inference, GNOME desktop, voice, 8 GB memory-pressure, trusted issuer, and release-candidate CI gates remain **NOT VERIFIED** here. See [`PRODUCTION_READINESS.md`](PRODUCTION_READINESS.md) and [`docs/PRODUCTION_FEATURE_MATRIX.md`](docs/PRODUCTION_FEATURE_MATRIX.md) for the current conservative accounting.
+> The repository contains release-status, model-resolution, WSL install/socket-activation, and CI claims dated **2026-12-17 or later**, which are future-dated relative to this review. They are retained as repository records but are **not treated as verified evidence** until their dates, provenance and exact source revisions are reconciled. Do not rely on those claims as gates passed as of this review.
+> The supported-hardware, real-model inference, GNOME desktop, voice, 8 GB memory-pressure, trusted issuer, and release-candidate CI gates remain **NOT VERIFIED** here. See [`PRODUCTION_READINESS.md`](PRODUCTION_READINESS.md) and [`docs/PRODUCTION_FEATURE_MATRIX.md`](docs/PRODUCTION_FEATURE_MATRIX.md) for conservative accounting.
 
 ---
 
@@ -49,8 +49,8 @@ The capability table below is a historical snapshot tied to `origin/main` commit
 **Requirements:** Ubuntu 24.04 / 26.04 LTS (x86_64, 8 GB+ RAM recommended), **Python >= 3.12** (hard requirement enforced by Stage 00 preflight and `ops/bin/check_imports.py`), non-root user account.
 
 ```bash
-git clone https://github.com/rajendrakarukola17-cpu/rayanos.git
-cd rayanos/macubuntu
+git clone https://github.com/rajendrakarukola17-cpu/rayanos-phase1.git
+cd rayanos-phase1/macubuntu
 
 # 1. Read-only preflight & health validation (zero system writes)
 ./ops/bin/preflight.sh --strict

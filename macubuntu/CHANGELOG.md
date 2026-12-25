@@ -8,6 +8,13 @@ Versioning follows three explicit release tracks defined in [`../docs/RELEASE_RE
 
 ---
 
+## [Unreleased] — 2026-12-18
+
+### Removed
+- **`celina_pkg/memory_wal.py`:** imported nowhere, tested nowhere, and it
+  requires `aiosqlite`, which is not a declared dependency. `memory.py` owns
+  WAL mode in the running system. Recorded in `AUDIT.md`.
+
 ## [Unreleased] — Round 2 Post-Merge Rebase on `bde26a5` + #138 Review-Prompt on `b31a95d` + Combined @ `ac863c2` (2026-12-06 — Verdict: `NOT RELEASE-VERIFIED`)
 
 ### Post-Merge Rebase on `bde26a5` (`ec2f001` → `bde26a5`, PR `#137` `D-03`+`D-05` merged — D-04 NOT landed — degraded not broken on GNOME 46-49, §2D)

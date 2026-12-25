@@ -215,6 +215,108 @@ def test_emotion_is_carried_through(monkeypatch):
     assert resp.emotion == "sad"
 
 
+# -- served-model identity before chat (NEW-08 follow-up) --------------------
+
+
+class _IdentityTransport(_RunningTransport):
+    """A running server that records reloads and reports a served model."""
+
+    def __init__(self, served, *, strict=True, stale_after_reload=None):
+        self.served = served
+        self.strict = strict
+        self.stale_after_reload = stale_after_reload
+        self.calls: list[str] = []
+
+    def running(self):
+        return True
+
+    def start_ready(self, path):
+        self.calls.append(f"start:{Path(path).name}")
+        if self.stale_after_reload is not None:
+            self.served = self.stale_after_reload
+        else:
+            self.served = Path(path).name
+
+    def served_model_strict(self):
+        if self.served is None:
+            return None, "multiple-models"
+        return self.served, ""
+
+    def served_model(self):
+        return self.served
+
+    def chat(self, *a, **kw):
+        self.calls.append("chat")
+        return {"choices": [{"message": {"content": "ok"}}]}
+
+
+def test_stale_strict_identity_is_reloaded_before_chat(monkeypatch):
+    brain = mb.MainBrain("8GB")
+    transport = _IdentityTransport("some-other-model.gguf")
+    monkeypatch.setattr(mb, "_resolve_model", lambda p: Path(p))
+    monkeypatch.setattr(brain, "_transport", lambda: transport)
+
+    resp = brain.reason(FIXTURE_BRIEFING)
+
+    assert resp.ok()
+    assert transport.calls == [f"start:{Path(brain.model_path).name}", "chat"]
+
+
+def test_ambiguous_strict_identity_is_reloaded_before_chat(monkeypatch):
+    brain = mb.MainBrain("8GB")
+    transport = _IdentityTransport(None)  # strict returns (None, "multiple-models")
+    monkeypatch.setattr(mb, "_resolve_model", lambda p: Path(p))
+    monkeypatch.setattr(brain, "_transport", lambda: transport)
+
+    assert brain.reason(FIXTURE_BRIEFING).ok()
+    assert transport.calls[0].startswith("start:")
+
+
+def test_lenient_identity_is_the_fallback_when_strict_is_absent(monkeypatch):
+    brain = mb.MainBrain("8GB")
+    transport = _IdentityTransport("some-other-model.gguf", strict=False)
+    monkeypatch.setattr(mb, "_resolve_model", lambda p: Path(p))
+    monkeypatch.setattr(brain, "_transport", lambda: transport)
+
+    assert brain.reason(FIXTURE_BRIEFING).ok()
+    assert transport.calls[0].startswith("start:")
+
+
+def test_matching_identity_is_not_reloaded(monkeypatch):
+    brain = mb.MainBrain("8GB")
+    transport = _IdentityTransport(Path(brain.model_path).name)
+    monkeypatch.setattr(mb, "_resolve_model", lambda p: Path(p))
+    monkeypatch.setattr(brain, "_transport", lambda: transport)
+
+    assert brain.reason(FIXTURE_BRIEFING).ok()
+    assert transport.calls == ["chat"]
+
+
+def test_still_stale_after_reload_is_refused_not_chatted(monkeypatch):
+    brain = mb.MainBrain("8GB")
+    transport = _IdentityTransport("some-other-model.gguf", stale_after_reload="still-other.gguf")
+    monkeypatch.setattr(mb, "_resolve_model", lambda p: Path(p))
+    monkeypatch.setattr(brain, "_transport", lambda: transport)
+
+    resp = brain.reason(FIXTURE_BRIEFING)
+
+    assert not resp.ok()
+    assert "stale model after reload" in resp.metadata["reason"]
+    assert "chat" not in transport.calls
+
+
+def test_transport_without_identity_methods_is_not_refused(monkeypatch):
+    """Absence of identity reporting is not evidence of a wrong model."""
+    brain = mb.MainBrain("8GB")
+    transport = _RunningTransport()  # running/unload only
+    monkeypatch.setattr(mb, "_resolve_model", lambda p: Path(p))
+    monkeypatch.setattr(brain, "_transport", lambda: transport)
+
+    # No chat() on this transport, but the failure is the chat call, not identity.
+    resp = brain.reason(FIXTURE_BRIEFING)
+    assert "chat_failed" in resp.metadata["reason"]
+
+
 # -- lifecycle safety --------------------------------------------------------
 
 
@@ -298,9 +400,7 @@ def test_model_file_present_is_true_for_a_nonempty_file(tmp_path):
     assert mb._resolve_model(str(real)) == real
 
 
-def test_main_brain_skips_lfs_pointer_and_uses_weights_from_configured_dir(
-    tmp_path, monkeypatch
-):
+def test_main_brain_skips_lfs_pointer_and_uses_weights_from_configured_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("CELINA_MODELS_DIR", str(tmp_path))
     brain = mb.MainBrain("8GB")
     model = tmp_path / Path(brain.model_path).name

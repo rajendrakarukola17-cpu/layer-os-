@@ -138,15 +138,21 @@ def migrate_memory_db(
         def _cols(table: str) -> set[str]:
             return {str(r[1]) for r in src_conn.execute(f'PRAGMA table_info("{table}")').fetchall()}
 
+        def _qident(name: str) -> str:
+            """Quote a SQLite identifier, doubling embedded double quotes."""
+            return '"' + str(name).replace('"', '""') + '"'
+
         def _sel(table: str, wanted: dict[str, str]) -> list:
             if table not in tables:
                 return []
             have = _cols(table)
             exprs = ", ".join(
-                ('"' + col + '"') if col in have else (default + ' AS "' + col + '"')
+                (_qident(col)) if col in have else (default + " AS " + _qident(col))
                 for col, default in wanted.items()
             )
-            return src_conn.execute(f'SELECT {exprs} FROM "{table}"').fetchall()
+            # Identifiers come from this database's own sqlite_master and are
+            # quoted; the values are not interpolated.  # nosec B608
+            return src_conn.execute(f"SELECT {exprs} FROM {_qident(table)}").fetchall()  # nosec B608
 
         # Known tables: migrate row-by-row. Missing optional columns (older
         # v4.4 DBs without e.g. facts.confidence) fall back to defaults rather
@@ -177,9 +183,9 @@ def migrate_memory_db(
         unrecognized_rows: dict[str, list] = {}
         for tbl in unrecognized_tables:
             # Quote table name for safety (identifiers, not literals)
-            qtbl = f'"{tbl}"'
+            qtbl = _qident(tbl)
             schema_row = src_conn.execute(
-                f"SELECT sql FROM sqlite_master WHERE type='table' AND name={qtbl}"
+                f"SELECT sql FROM sqlite_master WHERE type='table' AND name={qtbl}"  # nosec B608
             ).fetchone()
             unrecognized_schema[tbl] = schema_row[0] if schema_row else ""
             try:
@@ -187,11 +193,15 @@ def migrate_memory_db(
                 # rowid) table returns no rowid, so INSERT OR REPLACE cannot
                 # dedupe on re-runs and silently duplicates rows. Keying the
                 # copy on rowid makes repeated in-place runs idempotent.
-                unrecognized_rows[tbl] = src_conn.execute(f"SELECT rowid, * FROM {qtbl}").fetchall()
+                unrecognized_rows[tbl] = src_conn.execute(
+                    f"SELECT rowid, * FROM {qtbl}"  # nosec B608
+                ).fetchall()
             except sqlite3.Error:
                 try:
                     # WITHOUT ROWID tables have no rowid to key on.
-                    unrecognized_rows[tbl] = src_conn.execute(f"SELECT * FROM {qtbl}").fetchall()
+                    unrecognized_rows[tbl] = src_conn.execute(
+                        f"SELECT * FROM {qtbl}"  # nosec B608
+                    ).fetchall()
                 except sqlite3.Error:
                     unrecognized_rows[tbl] = []  # table may be a view or unreadable
     finally:

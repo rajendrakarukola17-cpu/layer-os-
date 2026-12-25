@@ -63,6 +63,7 @@ def test_get_and_validate_unknown_key(env_file, capsys):
 
 def test_gear0_threshold_is_env_tunable(tmp_path, monkeypatch):
     db = tmp_path / "l0_exact.db"
+    monkeypatch.setattr(config, "L1_RESPONSE_CACHE_ENABLED", True)
     gear0.cache_store("hello world", "hi", db_path=db)
     monkeypatch.setenv("CELINA_L1_THRESHOLD", "0.10")
     hit = gear0.cache_lookup("hello world", db_path=db)
@@ -153,3 +154,27 @@ class TestProfileTimeout:
         # A hung reconfigure must come back as a normal failure exit code, not
         # as an unhandled exception in the CLI.
         assert control.cmd_profile(_ns(action="16gb", dry_run=False)) == 1
+
+
+def test_experimental_gates_are_allowlisted_bools():
+    for key in (
+        "CELINA_GEAR0_ARCH_ROUTER_ENABLED",
+        "CELINA_GEAR05_AUTO_ENABLED",
+        "CELINA_L1_RESPONSE_CACHE_ENABLED",
+        "CELINA_SWARM_BACKGROUND_ENABLED",
+    ):
+        assert control.SCHEMA[key][0] == "bool", key
+        assert control.validate_value(key, "on") == "1"
+        assert control.validate_value(key, "off") == "0"
+
+
+def test_escalation_mode_uses_config_precedence(monkeypatch):
+    monkeypatch.delenv("CELINA_ESCALATION", raising=False)
+    monkeypatch.setitem(config.ENV, "CELINA_ESCALATION", "orchestrator")
+    assert config.get_escalation_mode() == "orchestrator"
+    # Process environment wins over the env file, and is stripped.
+    monkeypatch.setenv("CELINA_ESCALATION", "  main_brain\n")
+    assert config.get_escalation_mode() == "main_brain"
+    # An empty process value falls through to the env file.
+    monkeypatch.setenv("CELINA_ESCALATION", "")
+    assert config.get_escalation_mode() == "orchestrator"

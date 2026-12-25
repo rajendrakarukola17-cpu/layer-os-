@@ -86,12 +86,19 @@ def _onnx_session(filename: str) -> Any | None:
 
 
 def backend_status() -> dict[str, str]:
-    """Report backend indicators; session or file presence is not successful inference."""
+    """Report backend indicators; session or file presence is not successful inference.
+
+    File presence or a configuration flag is reported as ``configured-unverified``,
+    never as ``real``; only an explicitly verified backend may be labelled ``real``.
+    """
+    # Arch-Router (GGUF) is configured-unverified when the file exists but has not
+    # been verified through a successful inference call.
+    route_status = "configured-unverified" if (MODELS_DIR / _ARCH_GGUF).exists() else "fallback"
     return {
         "embed": "fallback",  # tokenizer/input contract is not verified; session not opened
         "rerank": "fallback",  # tokenizer and model contract are not verified
         "extract": "fallback",  # regex-only path; GLiNER2 ONNX is never invoked
-        "route": "gguf" if (MODELS_DIR / _ARCH_GGUF).exists() else "fallback",
+        "route": route_status,
     }
 
 
@@ -282,18 +289,31 @@ def _get_llama() -> Any:
     return _llama
 
 
-def route(user_input: str, candidates: list[str]) -> dict[str, Any]:
+def route(user_input: str, candidates: list[str], *, allow_model: bool = False) -> dict[str, Any]:
     """Routes `user_input` to {intent, task_shape, confidence}.
 
-    Prefers Arch-Router on llama-server (GBNF grammar forces strict JSON);
-    falls back to a deterministic heuristic when the server/model is absent.
-    Never raises.
+    Prefers Arch-Router on llama-server (GBNF grammar forces strict JSON) when
+    `allow_model` is True and `config.GEAR0_ARCH_ROUTER_ENABLED` is set;
+    falls back to a deterministic heuristic otherwise. Never raises.
     """
+    # Arch-Router is gated behind config.GEAR0_ARCH_ROUTER_ENABLED and allow_model.
+    # When either is false, we skip the GGUF path entirely and use the heuristic.
+    use_arch_router = allow_model
+    if use_arch_router:
+        try:
+            from . import config
+
+            use_arch_router = config.GEAR0_ARCH_ROUTER_ENABLED
+        except Exception:
+            use_arch_router = False
+
     server = None
-    try:
-        server = _get_llama()
-    except Exception:
-        server = None
+    if use_arch_router:
+        try:
+            server = _get_llama()
+        except Exception:
+            server = None
+
     if server is not None:
         try:
             if server.health():
@@ -447,10 +467,22 @@ def _ensure_l1_v2_table(conn: sqlite3.Connection) -> None:
             embedding BLOB NOT NULL,
             response_json TEXT NOT NULL,
             created_at REAL NOT NULL,
-            embedder_id TEXT NOT NULL
+            embedder_id TEXT NOT NULL,
+            conversation_id TEXT NOT NULL DEFAULT '',
+            backend TEXT NOT NULL DEFAULT ''
         )
         """
     )
+    # Migration: add columns if they don't exist (for existing databases)
+    try:
+        conn.execute("ALTER TABLE l1_cache_v2 ADD COLUMN conversation_id TEXT NOT NULL DEFAULT ''")
+    except sqlite3.OperationalError:
+        pass  # column already exists
+    try:
+        conn.execute("ALTER TABLE l1_cache_v2 ADD COLUMN backend TEXT NOT NULL DEFAULT ''")
+    except sqlite3.OperationalError:
+        pass  # column already exists
+    conn.commit()
 
 
 # Skipped-row surfacing for L1 lookup (in-memory only; no persistence).
@@ -551,8 +583,28 @@ def _decode_l1_blob(blob: Any) -> tuple[Any | None, str | None]:
     return _try_float_blob(raw)
 
 
-def cache_store(text: str, response: str, *, db_path: Path | None = None) -> None:
-    """Stores a response in the versioned L1 cache (same DB file as L0)."""
+def cache_store(
+    text: str,
+    response: str,
+    *,
+    db_path: Path | None = None,
+    conversation_id: str = "",
+    backend: str = "",
+) -> None:
+    """Stores a response in the versioned L1 cache (same DB file as L0).
+
+    Entries are scoped by `conversation_id` and `backend` to prevent cross-
+    conversation leakage and backend mismatches. The L1 cache is gated by
+    `config.L1_RESPONSE_CACHE_ENABLED` (default off).
+    """
+    try:
+        from . import config
+
+        if not config.L1_RESPONSE_CACHE_ENABLED:
+            return
+    except Exception:
+        return
+
     target = _l1_db_path(db_path)
     target.parent.mkdir(parents=True, exist_ok=True)
     vec = embed(text)
@@ -561,14 +613,16 @@ def cache_store(text: str, response: str, *, db_path: Path | None = None) -> Non
     try:
         _ensure_l1_v2_table(conn)
         conn.execute(
-            "INSERT INTO l1_cache_v2 (input_hash, embedding, response_json, created_at, embedder_id)"
-            " VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO l1_cache_v2 (input_hash, embedding, response_json, created_at, embedder_id, conversation_id, backend)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
             (
                 hashlib.sha256((text or "").strip().lower().encode("utf-8")).hexdigest(),
                 blob,
                 json.dumps({"content": response}),
                 time.time(),
                 EMBEDDER_ID,
+                conversation_id or "",
+                backend or "",
             ),
         )
         conn.commit()
@@ -591,7 +645,12 @@ def _env_int(key: str, default: int, lo: int, hi: int) -> int:
 
 
 def cache_lookup(
-    text: str, threshold: float | None = None, *, db_path: Path | None = None
+    text: str,
+    threshold: float | None = None,
+    *,
+    db_path: Path | None = None,
+    conversation_id: str = "",
+    backend: str = "",
 ) -> Optional[l0_cache.Response]:
     """Semantic L1 lookup: returns the cached Response when cosine >= threshold.
 
@@ -601,7 +660,21 @@ def cache_lookup(
     no code edit required. An explicit `threshold` argument always wins.
     Only rows stamped with the current `EMBEDDER_ID` are considered;
     legacy unversioned rows are ignored (cache miss), never compared.
+
+    The L1 cache is gated by `config.L1_RESPONSE_CACHE_ENABLED` (default off)
+    and scoped by `conversation_id` and `backend` to prevent cross-conversation
+    leakage and backend mismatches.
     """
+    try:
+        from . import config
+
+        if not config.L1_RESPONSE_CACHE_ENABLED:
+            telemetry.log_event("L1_miss", {"reason": "disabled"})
+            return None
+    except Exception:
+        telemetry.log_event("L1_miss", {"reason": "config_error"})
+        return None
+
     target = _l1_db_path(db_path)
     if not target.exists():
         telemetry.log_event("L1_miss", {"reason": "no_db"})
@@ -613,8 +686,14 @@ def cache_lookup(
         conn.commit()
         rows = conn.execute(
             "SELECT embedding, response_json FROM l1_cache_v2"
-            " WHERE embedder_id = ? ORDER BY created_at DESC LIMIT ?",
-            (EMBEDDER_ID, _env_int("CELINA_L1_RECENT_LIMIT", _L1_RECENT_LIMIT, 50, 5000)),
+            " WHERE embedder_id = ? AND conversation_id = ? AND backend = ?"
+            " ORDER BY created_at DESC LIMIT ?",
+            (
+                EMBEDDER_ID,
+                conversation_id or "",
+                backend or "",
+                _env_int("CELINA_L1_RECENT_LIMIT", _L1_RECENT_LIMIT, 50, 5000),
+            ),
         ).fetchall()
     finally:
         conn.close()
