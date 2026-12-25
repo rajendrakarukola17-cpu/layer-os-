@@ -8,9 +8,12 @@ from __future__ import annotations
 import importlib.util
 import shutil
 import sys
+import threading
 import time
 from pathlib import Path
 from unittest import mock
+
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "features" / "celina"))
@@ -45,6 +48,15 @@ def test_unified_hybrid_recall_returns_all_three_legs_and_rrf(tmp_path: Path):
         )
         mem.associate("budget_q4.xlsx", "finance_review", "opened_after")
         mem.associate("finance_review", "board_retreat", "triggered_by")
+
+        # The batched multi-seed graph leg must match the prior per-seed union.
+        graph_seeds = ["budget_q4.xlsx", "board_retreat"]
+        expected_hops: dict[str, int] = {}
+        for seed in graph_seeds:
+            for item in mem.graph_walk(seed, hops=2)["memories"]:
+                mid = item["mem_id"]
+                expected_hops[mid] = min(expected_hops.get(mid, 99), item["min_hop"])
+        assert mem._graph_recall_many(graph_seeds, 2) == expected_hops
 
         # Hybrid RRF recall must fuse and return items from ALL THREE legs (keyword, vector, graph)!
         hits = mem.recall("budget_q4.xlsx forecasting expenditure", k=10, strategy="hybrid")
@@ -118,6 +130,87 @@ def test_graph_walk_ebbinghaus_decay_minhash_dedupe_and_stability_guarantees(tmp
         mem.close()
 
 
+def test_autonomy_run_forever_stop_event_interrupts_idle_wait():
+    engine = AutonomyEngine.__new__(AutonomyEngine)
+    engine._stop = False
+    engine._stop_event = threading.Event()
+    stepped = threading.Event()
+
+    def idle_step():
+        stepped.set()
+        return None
+
+    engine.step = idle_step
+    worker = threading.Thread(
+        target=engine.run_forever, kwargs={"poll_interval": 10.0}, daemon=True
+    )
+    worker.start()
+    assert stepped.wait(timeout=1)
+    engine.request_stop()
+    worker.join(timeout=1)
+    assert not worker.is_alive()
+
+
+def test_vector_scoring_releases_database_lock_for_writers(tmp_path: Path):
+    mem = memory.CelinaMemory(db_path=tmp_path / "concurrent.db", prefer_ariadne=False)
+    mem.remember("first vector recall item", entities=["first"])
+    scoring = threading.Event()
+    resume = threading.Event()
+    recall_done = threading.Event()
+
+    class BlockingMatrix:
+        def __matmul__(self, _query):
+            scoring.set()
+            assert resume.wait(timeout=2)
+            return [0.99]
+
+    monkeypatch_matrix = BlockingMatrix()
+    mem._hybrid_vector_matrix = lambda: (list(mem._conn.execute(
+        "SELECT mem_id FROM hybrid_memories WHERE archived = 0"
+    ).fetchone()), monkeypatch_matrix)
+
+    def recall() -> None:
+        try:
+            mem.recall("first vector recall", strategy="vector", k=2)
+        finally:
+            recall_done.set()
+
+    worker = threading.Thread(target=recall, daemon=True)
+    worker.start()
+    try:
+        assert scoring.wait(timeout=1)
+        written: list[str] = []
+        writer = threading.Thread(
+            target=lambda: written.append(mem.remember("concurrent writer record")), daemon=True
+        )
+        writer.start()
+        writer.join(timeout=1)
+        assert not writer.is_alive(), "vector scoring held the DB lock and blocked a writer"
+        assert written
+    finally:
+        resume.set()
+        worker.join(timeout=2)
+        mem.close()
+    assert recall_done.is_set()
+
+
+def test_vector_matrix_cache_is_invalidated_when_memories_are_written(tmp_path: Path):
+    if importlib.util.find_spec("numpy") is None:
+        pytest.skip("NumPy core runtime dependency is not installed in this test environment")
+    mem = memory.CelinaMemory(db_path=tmp_path / "cache.db", prefer_ariadne=False)
+    try:
+        first = mem.remember("alpha vector cache entry", entities=["alpha"])
+        assert mem.recall("alpha vector cache", strategy="vector", k=5)
+        assert mem._hybrid_vector_cache_matrix is not None
+        second = mem.remember("beta vector cache entry", entities=["beta"])
+        assert mem._hybrid_vector_cache_matrix is None
+        hits = mem.recall("beta vector cache", strategy="vector", k=5)
+        assert second in {hit["mem_id"] for hit in hits}
+        assert first in {hit["mem_id"] for hit in hits}
+    finally:
+        mem.close()
+
+
 def test_memweave_router_and_autonomy_graph_walk_preplanning(tmp_path: Path, monkeypatch):
     db = memory.MemoryDB(db_path=tmp_path / "memory.db")
     try:
@@ -138,8 +231,9 @@ def test_memweave_router_and_autonomy_graph_walk_preplanning(tmp_path: Path, mon
         assert any("Priya" in h["text"] for h in ctx_hits)
 
         # Test-only bypass exercises graph logic with a MagicMock executor.
-        from celina_pkg.autonomy import engine as engine_module
         from types import SimpleNamespace
+
+        from celina_pkg.autonomy import engine as engine_module
         monkeypatch.setattr(engine_module, "_trusted_autonomy_dispatch_available", lambda: True)
         # AutonomyEngine pre-planning calls graph_walk() & passes known_failed_attempts to router
         r._memory.associate("deploy", "legacy_ftp_upload", "failed_attempt")

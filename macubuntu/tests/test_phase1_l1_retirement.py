@@ -9,7 +9,7 @@ transactionally with v2/other data intact, and is idempotent; restore
 refuses without confirmation, refuses after post-retirement writes
 (diverged) and with WAL sidecars present, and round-trips cleanly.
 """
-import sqlite3
+import os
 from contextlib import closing
 from pathlib import Path
 
@@ -138,6 +138,10 @@ def test_restore_refuses_after_post_retirement_writes(db_path, qdir):
     assert _counts(db_path)["legacy_present"] is False
 
 
+@pytest.mark.skipif(
+    os.geteuid() == 0,
+    reason="root can write through mode 0444, so chmod alone cannot simulate an unwritable WAL",
+)
 def test_restore_refuses_with_uncheckpointed_wal(db_path, qdir):
     result = lr.retire(db_path, quarantine_dir=qdir, confirm_retire=True)
     wal = Path(str(db_path) + "-wal")

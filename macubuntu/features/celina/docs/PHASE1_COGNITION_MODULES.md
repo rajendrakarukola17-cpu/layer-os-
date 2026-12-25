@@ -3,24 +3,36 @@
 The registry carries 9 cognition specialists (`specialist_registry._COGNITION`),
 all `status="execution"` with empty `model_path`. This document records, per
 specialist, its backing module, manifest classification, production importers,
-and the fallback behavior verified by fixture execution. Guard:
+and fallback behavior verified by fixture execution. Guard:
 `macubuntu/tests/test_phase1_cognition_modules.py`. Registry-level facts
 (`cognition_stubs() == []`, symmetric-conflict invariant) are pinned by the
-same test; dispatch reachability was traced earlier (cognition entries are
-never default-dispatched; `candidates_for` has no production caller).
+same test. Registry status and trigger metadata do not establish that a model
+can be selected or run.
 
-## Production reachability (traced)
+## Production reachability (traced; not a readiness claim)
 
-- `MetaOrchestrator.orchestrate()` runs **only** when the router escalation
-  mode env `CELINA_ESCALATION=orchestrator` (default `"none"`; lazy import
-  inside the branch; any exception falls back to no-match). Default installs
-  never touch the cognition pipeline through the router.
+- Router `ask()` calls `_agent4_maybe_escalate()` only after Tier 1, Tier 2,
+  and Tier 3 decline. `CELINA_ESCALATION` defaults to `"none"`, so neither
+  escalation branch runs on the default path. `CELINA_ESCALATION=orchestrator`
+  opts into `MetaOrchestrator.orchestrate()` at that final fallback point;
+  exceptions and ordinary failure degrade to the no-match reply. This is
+  implemented opt-in wiring, **not** a default-enabled or hardware-validated
+  cognition pipeline.
+- In that opt-in path the orchestrator directly uses `WorldModel`,
+  `SymbolicVerifier`, `CausalDebate`, `TheoryOfMind`, `NarrativeAgent`, and a
+  lazily imported `ReAcTree`; it also receives the specialist dispatcher.
+  Direct module use is distinct from selecting those registry entries as
+  standalone models.
+- `dispatch.select_specialist()` excludes entries with empty `model_path` from
+  its default pool. Therefore the nine registry cognition entries are not
+  independently model-dispatched merely because their status is `execution`.
+  The registry's `candidates_for()` helper is not the dispatch selection path.
 - `world_model.py` hosts two classes: the cognition `WorldModel`
   (used by the orchestrator) and `OSWorldModel` (hardware/headroom context
-  the router briefing always builds). They are easy to conflate; only the
-  former is a cognition specialist.
+  the router briefing builds). They are easy to conflate; only the former is a
+  cognition specialist.
 - `evolution_daemon` and `embodied` have **zero** importers in `celina_pkg`:
-  they are not reachable from any production path today, whatever their
+  they are not reachable from these production paths today, whatever their
   registry status says.
 
 ## Per-module table

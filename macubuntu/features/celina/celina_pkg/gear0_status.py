@@ -12,7 +12,6 @@ Examples:
 
 from __future__ import annotations
 
-import os
 import shutil
 import sys
 
@@ -20,12 +19,32 @@ from .gear0_audit import audit_read
 
 
 def status_gear0() -> str:
-    """Show Gear 0 system status."""
-    lines = []
-    lines.append("🤖 Celina Gear 0 Status")
-    lines.append("=" * 30)
-    lines.append(f"Python: {sys.version.split()[0]}")
-    lines.append(f"Resident: {'YES' if os.environ.get('CELINA_GEAR0_RESIDENT') == '1' else 'NO'}")
+    """Report observable Gear 0 backend selection without claiming health."""
+    lines = ["🤖 Celina Gear 0 Status", "=" * 30, f"Python: {sys.version.split()[0]}"]
+    # CELINA_GEAR0_RESIDENT was only a process environment marker. It does
+    # not pin memory or prove a module/model is loaded, so do not present it as
+    # measured residency.
+    lines.append("Residency: not measured")
+
+    try:
+        from . import gear0
+
+        backends = gear0.backend_status()
+        lines.append(
+            "Backend selection (not health): "
+            + ", ".join(
+                f"{name}={backends[name]}" for name in ("embed", "rerank", "extract", "route")
+            )
+        )
+        lines.append(
+            "Neural embed/rerank/extract are disabled; deterministic/hash/regex fallbacks are used."
+        )
+        if backends.get("route") == "configured-unverified":
+            lines.append(
+                "Router GGUF file is present; load, health, and inference were not checked."
+            )
+    except Exception as exc:
+        lines.append(f"Backend selection: unavailable ({type(exc).__name__})")
 
     tools = ["playerctl", "pactl", "amixer", "calcurse", "khal", "mosquitto_pub", "notify-send"]
     available = [t for t in tools if shutil.which(t)]
@@ -41,8 +60,7 @@ def status_gear0() -> str:
     except Exception:
         pass
 
-    lines.append("")
-    lines.append("✓ Gear 0 is operational — zero LLM tokens, zero AI RAM, 100% local.")
+    lines.extend(("", "Status is diagnostic only; it does not verify model health or residency."))
     return "\n".join(lines)
 
 

@@ -483,32 +483,32 @@ class MemoryDB:
             return
         cnt = self._conn.execute("SELECT COUNT(*) FROM memory_fts").fetchone()[0]
         if cnt == 0:
-            for r in self._conn.execute("SELECT key, value, cloud_safe FROM facts").fetchall():
-                self._conn.execute(
-                    "INSERT INTO memory_fts (category, key_or_topic, content, cloud_safe) VALUES ('fact', ?, ?, ?)",
-                    (r["key"], r["value"], int(r["cloud_safe"])),
-                )
-            for ep in self._conn.execute(
-                "SELECT id, summary, key_entities, cloud_safe FROM episodes"
-            ).fetchall():
-                self._conn.execute(
-                    "INSERT INTO memory_fts (category, key_or_topic, content, cloud_safe) VALUES ('episode', ?, ?, ?)",
-                    (f"ep_{ep['id']}: {ep['key_entities']}", ep["summary"], int(ep["cloud_safe"])),
-                )
+            self._conn.execute(
+                """
+                INSERT INTO memory_fts (category, key_or_topic, content, cloud_safe)
+                SELECT 'fact', key, value, cloud_safe FROM facts
+                """
+            )
+            self._conn.execute(
+                """
+                INSERT INTO memory_fts (category, key_or_topic, content, cloud_safe)
+                SELECT 'episode', 'ep_' || id || ': ' || key_entities, summary, cloud_safe
+                FROM episodes
+                """
+            )
         # Always verify kg_triples backfill even on upgraded DBs that already had fact/episode rows
         kg_fts_cnt = self._conn.execute(
             "SELECT COUNT(*) FROM memory_fts WHERE category = 'kg'"
         ).fetchone()[0]
         if kg_fts_cnt == 0:
-            for kg in self._conn.execute(
-                "SELECT subject, predicate, object, cloud_safe FROM kg_triples"
-            ).fetchall():
-                triple_key = f"{kg['subject']}|{kg['predicate']}|{kg['object']}"
-                triple_text = f"{kg['subject']} --[{kg['predicate']}]--> {kg['object']}"
-                self._conn.execute(
-                    "INSERT INTO memory_fts (category, key_or_topic, content, cloud_safe) VALUES ('kg', ?, ?, ?)",
-                    (triple_key, triple_text, int(kg["cloud_safe"])),
-                )
+            self._conn.execute(
+                """
+                INSERT INTO memory_fts (category, key_or_topic, content, cloud_safe)
+                SELECT 'kg', subject || '|' || predicate || '|' || object,
+                       subject || ' --[' || predicate || ']--> ' || object, cloud_safe
+                FROM kg_triples
+                """
+            )
 
     def _migrate_legacy_json(self) -> None:
         legacy = config.LEGACY_GRAPH_FILE
@@ -1197,21 +1197,26 @@ class MemoryDB:
                 ).fetchall()
                 if old_rows:
                     superseded_count = len(old_rows)
-                    for r in old_rows:
-                        old_key = f"{r['subject']}|{r['predicate']}|{r['object']}"
-                        self._conn.execute(
-                            "UPDATE kg_triples SET valid_until = ?, confidence = 0.2 WHERE subject = ? AND predicate = ? AND object = ?",
-                            (now_utc, r["subject"], r["predicate"], r["object"]),
+                    old_keys = [f"{r['subject']}|{r['predicate']}|{r['object']}" for r in old_rows]
+                    self._conn.execute(
+                        """
+                        UPDATE kg_triples SET valid_until = ?, confidence = 0.2
+                        WHERE lower(subject) = lower(?)
+                          AND lower(replace(replace(predicate, ' ', '_'), '-', '_')) = ?
+                          AND lower(object) != lower(?) AND confidence > 0.25
+                          AND (valid_until IS NULL OR valid_until = '')
+                        """,
+                        (now_utc, s, norm_pred, o),
+                    )
+                    if self._fts_enabled:
+                        self._conn.executemany(
+                            "DELETE FROM memory_fts WHERE category = 'kg' AND key_or_topic = ?",
+                            [(key,) for key in old_keys],
                         )
-                        if self._fts_enabled:
-                            self._conn.execute(
-                                "DELETE FROM memory_fts WHERE category = 'kg' AND key_or_topic = ?",
-                                (old_key,),
-                            )
-                        self._conn.execute(
-                            "DELETE FROM memory_vectors WHERE category = 'kg' AND item_key = ?",
-                            (old_key,),
-                        )
+                    self._conn.executemany(
+                        "DELETE FROM memory_vectors WHERE category = 'kg' AND item_key = ?",
+                        [(key,) for key in old_keys],
+                    )
             self._conn.execute(
                 """
                 INSERT INTO kg_triples (subject, predicate, object, confidence, cloud_safe, updated_at,
@@ -2182,6 +2187,7 @@ class MemoryDB:
 # ============================================================================
 
 _HYBRID_VEC_DIM = 128
+_MAX_HYBRID_VECTOR_CACHE_BYTES = 64 * 1024 * 1024
 _MINHASH_NUM_PERM = 32
 _MINHASH_PRIMES = tuple(
     (2654435761 + i * 2246822519) & 0xFFFFFFFF for i in range(_MINHASH_NUM_PERM)
@@ -2354,6 +2360,9 @@ class CelinaMemory:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self._embedder = embedder
+        self._hybrid_vector_cache_ids: list[str] = []
+        self._hybrid_vector_cache_matrix: Any | None = None
+        self._hybrid_vector_cache_data_version: int | None = None
         self._ariadne = None
         self.backend = "sqlite_hybrid_native"
 
@@ -2482,6 +2491,47 @@ class CelinaMemory:
             )
             self._conn.commit()
 
+    def _hybrid_vector_matrix(self) -> tuple[list[str], Any] | None:
+        """Return a bounded NumPy matrix cache for hybrid vectors, if affordable."""
+        current_version = int(self._conn.execute("PRAGMA data_version").fetchone()[0])
+        if (
+            self._hybrid_vector_cache_matrix is not None
+            and self._hybrid_vector_cache_data_version == current_version
+        ):
+            return self._hybrid_vector_cache_ids, self._hybrid_vector_cache_matrix
+        rows = self._conn.execute(
+            "SELECT mem_id, vector_json FROM hybrid_memories WHERE archived = 0"
+        ).fetchall()
+        if not rows:
+            return None
+        try:
+            import numpy as np
+
+            ids = [str(row["mem_id"]) for row in rows]
+            vectors = [json.loads(row["vector_json"] or "[]") for row in rows]
+            dims = {len(vector) for vector in vectors if isinstance(vector, list)}
+            if len(dims) != 1:
+                return None
+            vector_dim = next(iter(dims))
+            if not vector_dim or len(rows) * vector_dim * 4 > _MAX_HYBRID_VECTOR_CACHE_BYTES:
+                return None
+            matrix = np.asarray(vectors, dtype=np.float32)
+            if matrix.ndim != 2 or matrix.shape != (len(rows), vector_dim):
+                return None
+        except (ImportError, ValueError, TypeError):
+            return None
+        self._hybrid_vector_cache_ids = ids
+        self._hybrid_vector_cache_matrix = matrix
+        self._hybrid_vector_cache_data_version = int(
+            self._conn.execute("PRAGMA data_version").fetchone()[0]
+        )
+        return ids, matrix
+
+    def _invalidate_hybrid_vector_cache(self) -> None:
+        self._hybrid_vector_cache_ids = []
+        self._hybrid_vector_cache_matrix = None
+        self._hybrid_vector_cache_data_version = None
+
     def _embed_text(self, text: str) -> list[float]:
         if self._embedder is not None:
             for fn_name in ("embed", "encode"):
@@ -2568,6 +2618,7 @@ class CelinaMemory:
                 (mid, clean, " ".join(ents)),
             )
             self._conn.commit()
+            self._invalidate_hybrid_vector_cache()
         return mid
 
     def associate(
@@ -2704,6 +2755,53 @@ class CelinaMemory:
             "failed_attempts": failed_attempts,
         }
 
+    def _graph_recall_many(self, seeds: list[str], hops: int) -> dict[str, int]:
+        """Return memory IDs reachable from several seeds in one recursive query.
+
+        This is equivalent to taking the minimum ``min_hop`` across individual
+        ``graph_walk(seed)`` calls, but walks the graph once and scans the memory
+        entity JSON only once rather than once per seed.
+        """
+        roots = list(dict.fromkeys(_norm_entity(seed) for seed in seeds if _norm_entity(seed)))
+        if not roots:
+            return {}
+        max_hops = max(1, min(4, int(hops)))
+        root_selects = " UNION ALL ".join(
+            "SELECT ? AS root" if i == 0 else "SELECT ?" for i in range(len(roots))
+        )
+        with self._lock:
+            rows = self._conn.execute(
+                f"""
+                WITH RECURSIVE roots(root) AS ({root_selects}),
+                walk(root, node, depth, path) AS (
+                    SELECT root, root, 0, '|' || root || '|'
+                    FROM roots
+                    UNION ALL
+                    SELECT
+                        w.root,
+                        CASE WHEN e.src_entity = w.node THEN e.dst_entity ELSE e.src_entity END,
+                        w.depth + 1,
+                        w.path || (CASE WHEN e.src_entity = w.node THEN e.dst_entity ELSE e.src_entity END) || '|'
+                    FROM walk AS w
+                    JOIN hybrid_graph_edges AS e
+                      ON e.src_entity = w.node OR e.dst_entity = w.node
+                    WHERE w.depth < ?
+                      AND instr(w.path, '|' || (CASE WHEN e.src_entity = w.node THEN e.dst_entity ELSE e.src_entity END) || '|') = 0
+                ),
+                node_depths(node, depth) AS (
+                    SELECT node, MIN(depth) FROM walk GROUP BY node
+                )
+                SELECT hm.mem_id, MIN(nd.depth) AS min_hop
+                FROM hybrid_memories AS hm
+                JOIN json_each(hm.entities_json) AS ent
+                JOIN node_depths AS nd ON nd.node = ent.value
+                WHERE hm.archived = 0
+                GROUP BY hm.mem_id
+                """,  # nosec B608 — root-select SQL fragments are fixed; all values are bound
+                (*roots, max_hops),
+            ).fetchall()
+        return {str(row["mem_id"]): int(row["min_hop"]) for row in rows}
+
     def recall(
         self,
         query: str,
@@ -2724,18 +2822,23 @@ class CelinaMemory:
             strat = "hybrid"
         top_k = max(1, int(k))
         ref_now = float(now) if now is not None else time.time()
+        q_vec = self._embed_text(query) if strat in {"vector", "hybrid"} else []
 
+        # Hold the connection lock only while taking the consistent DB snapshot.
+        # Dense scoring, RRF, sorting, and result assembly operate on local data.
         with self._lock:
             rows_by_id: dict[str, sqlite3.Row] = {
                 str(r["mem_id"]): r
                 for r in self._conn.execute(
-                    "SELECT * FROM hybrid_memories WHERE archived = 0"
+                    """
+                    SELECT mem_id, importance, updated_at, last_used_at, use_count, retention
+                    FROM hybrid_memories WHERE archived = 0
+                    """
                 ).fetchall()
             }
             if not rows_by_id:
                 return []
 
-            # Leg 1: Keyword (SQLite FTS5 BM25)
             kw_ranked: list[str] = []
             if strat in {"keyword", "hybrid"}:
                 fts_q = _build_fts_query(query)
@@ -2752,106 +2855,137 @@ class CelinaMemory:
                     except sqlite3.OperationalError:
                         kw_ranked = []
 
-            # Leg 2: Vector (Dense semantic cosine similarity; FAISS if installed else pure-Python)
-            vec_ranked: list[str] = []
+            cached_vectors: tuple[list[str], Any] | None = None
+            vector_rows: dict[str, str] | None = None
             if strat in {"vector", "hybrid"}:
-                q_vec = self._embed_text(query)
-                scored_vec: list[tuple[float, str]] = []
-                for mid, row in rows_by_id.items():
-                    r_vec = json.loads(row["vector_json"] or "[]")
-                    sim = _cosine_sim(q_vec, r_vec)
-                    if sim >= 0.12:
-                        scored_vec.append((sim, mid))
-                scored_vec.sort(key=lambda x: x[0], reverse=True)
-                vec_ranked = [mid for _s, mid in scored_vec[: max(20, top_k * 4)]]
+                cached_vectors = self._hybrid_vector_matrix()
+                if cached_vectors is None:
+                    vector_rows = {
+                        str(row["mem_id"]): row["vector_json"]
+                        for row in self._conn.execute(
+                            "SELECT mem_id, vector_json FROM hybrid_memories WHERE archived = 0"
+                        ).fetchall()
+                    }
 
-            # Leg 3: Graph (Multi-hop WITH RECURSIVE traversal from entities mentioned in query)
-            graph_ranked: list[str] = []
+            best_hop_by_mid: dict[str, int] = {}
             if strat in {"graph", "hybrid"}:
                 q_ents = _extract_entities(query)
-                # Also match any known edge entity that appears as a substring of the query
                 q_low = (query or "").lower()
                 known_edge_ents = {
                     str(r[0])
                     for r in self._conn.execute(
-                        "SELECT src_entity FROM hybrid_graph_edges UNION SELECT dst_entity FROM hybrid_graph_edges",
+                        """
+                        SELECT src_entity FROM hybrid_graph_edges WHERE instr(?, src_entity) > 0
+                        UNION
+                        SELECT dst_entity FROM hybrid_graph_edges WHERE instr(?, dst_entity) > 0
+                        """,
+                        (q_low, q_low),
                     ).fetchall()
                 }
                 seeds = list(
                     dict.fromkeys(q_ents + [e for e in known_edge_ents if e and e in q_low])
                 )
-                best_hop_by_mid: dict[str, int] = {}
-                for seed in seeds[:6]:
-                    walk = self.graph_walk(seed, hops=hops)
-                    for m in walk["memories"]:
-                        mid = m["mem_id"]
-                        h = int(m["min_hop"])
-                        if mid not in best_hop_by_mid or h < best_hop_by_mid[mid]:
-                            best_hop_by_mid[mid] = h
-                graph_ranked = [
-                    mid
-                    for mid, _h in sorted(
-                        best_hop_by_mid.items(),
-                        key=lambda kv: (kv[1], -float(rows_by_id[kv[0]]["importance"])),
-                    )
-                ][: max(20, top_k * 4)]
+                best_hop_by_mid = self._graph_recall_many(seeds[:6], hops)
 
-            # Reciprocal Rank Fusion (RRF, k_rrf=60) + Ebbinghaus retention modulation
-            rrf_k = 60.0
-            leg_lists = {
-                "keyword": kw_ranked,
-                "vector": vec_ranked,
-                "graph": graph_ranked,
-            }
-            scores: dict[str, float] = {}
-            legs_hit: dict[str, list[str]] = {}
-            leg_ranks: dict[str, dict[str, int]] = {}
+        # Vector cosine scores are computed after releasing the SQLite connection lock.
+        vec_ranked: list[str] = []
+        if strat in {"vector", "hybrid"}:
+            scored_vec: list[tuple[float, str]] = []
+            if cached_vectors is not None:
+                try:
+                    import numpy as np
 
-            for leg_name, ranked in leg_lists.items():
-                for rank_idx, mid in enumerate(ranked, start=1):
-                    scores[mid] = scores.get(mid, 0.0) + (1.0 / (rrf_k + rank_idx))
-                    legs_hit.setdefault(mid, []).append(leg_name)
-                    leg_ranks.setdefault(mid, {})[leg_name] = rank_idx
+                    cached_ids, matrix = cached_vectors
+                    sims = matrix @ np.asarray(q_vec, dtype=np.float32)
+                    for idx, sim_value in enumerate(sims):
+                        mid = cached_ids[idx]
+                        if mid in rows_by_id and float(sim_value) >= 0.12:
+                            scored_vec.append((float(sim_value), mid))
+                except (ImportError, ValueError, TypeError):
+                    cached_vectors = None
+            if cached_vectors is None:
+                for mid in rows_by_id:
+                    r_vec = json.loads((vector_rows or {}).get(mid) or "[]")
+                    sim = _cosine_sim(q_vec, r_vec)
+                    if sim >= 0.12:
+                        scored_vec.append((sim, mid))
+            scored_vec.sort(key=lambda x: x[0], reverse=True)
+            vec_ranked = [mid for _s, mid in scored_vec[: max(20, top_k * 4)]]
 
-            results: list[dict[str, Any]] = []
-            for mid, raw_rrf in scores.items():
-                row = rows_by_id[mid]
-                ret = compute_ebbinghaus_decay(
-                    updated_at=float(row["updated_at"]),
-                    last_used_at=float(row["last_used_at"]),
-                    use_count=int(row["use_count"]),
-                    confidence=1.0,
-                    now=ref_now,
-                )
-                imp = float(row["importance"])
-                final_score = raw_rrf * (0.65 + 0.25 * ret + 0.10 * imp)
-                results.append(
-                    {
-                        "mem_id": mid,
-                        "text": str(row["text"]),
-                        "score": round(final_score, 6),
-                        "rrf_score": round(raw_rrf, 6),
-                        "legs": legs_hit[mid],
-                        "leg_ranks": leg_ranks[mid],
-                        "strategy": strat,
-                        "importance": imp,
-                        "retention": round(ret, 4),
-                        "entities": json.loads(row["entities_json"] or "[]"),
-                        "metadata": json.loads(row["meta_json"] or "{}"),
-                    },
-                )
-            results.sort(key=lambda x: x["score"], reverse=True)
-            top = results[:top_k]
+        graph_ranked = [
+            mid
+            for mid, _h in sorted(
+                best_hop_by_mid.items(),
+                key=lambda kv: (kv[1], -float(rows_by_id[kv[0]]["importance"])),
+            )
+        ][: max(20, top_k * 4)]
 
-            # Spaced-repetition reinforcement on recalled memories
-            if top:
+        # Reciprocal Rank Fusion (RRF, k_rrf=60) + Ebbinghaus retention modulation.
+        rrf_k = 60.0
+        leg_lists = {"keyword": kw_ranked, "vector": vec_ranked, "graph": graph_ranked}
+        scores: dict[str, float] = {}
+        legs_hit: dict[str, list[str]] = {}
+        leg_ranks: dict[str, dict[str, int]] = {}
+        for leg_name, ranked in leg_lists.items():
+            for rank_idx, mid in enumerate(ranked, start=1):
+                scores[mid] = scores.get(mid, 0.0) + (1.0 / (rrf_k + rank_idx))
+                legs_hit.setdefault(mid, []).append(leg_name)
+                leg_ranks.setdefault(mid, {})[leg_name] = rank_idx
+
+        results: list[dict[str, Any]] = []
+        for mid, raw_rrf in scores.items():
+            row = rows_by_id[mid]
+            ret = compute_ebbinghaus_decay(
+                updated_at=float(row["updated_at"]),
+                last_used_at=float(row["last_used_at"]),
+                use_count=int(row["use_count"]),
+                confidence=1.0,
+                now=ref_now,
+            )
+            imp = float(row["importance"])
+            final_score = raw_rrf * (0.65 + 0.25 * ret + 0.10 * imp)
+            results.append(
+                {
+                    "mem_id": mid,
+                    "score": round(final_score, 6),
+                    "rrf_score": round(raw_rrf, 6),
+                    "legs": legs_hit[mid],
+                    "leg_ranks": leg_ranks[mid],
+                    "strategy": strat,
+                    "importance": imp,
+                    "retention": round(ret, 4),
+                }
+            )
+        results.sort(key=lambda x: x["score"], reverse=True)
+        top = results[:top_k]
+
+        # Fetch full payloads and reinforce only final hits in a short write section.
+        if top:
+            top_ids = [item["mem_id"] for item in top]
+            with self._lock:
+                details: dict[str, sqlite3.Row] = {}
+                for start_idx in range(0, len(top_ids), 500):
+                    id_batch = top_ids[start_idx : start_idx + 500]
+                    placeholders = ",".join("?" for _ in id_batch)
+                    detail_rows = self._conn.execute(
+                        f"SELECT mem_id, text, entities_json, meta_json FROM hybrid_memories "
+                        f"WHERE archived = 0 AND mem_id IN ({placeholders})",  # nosec B608 — generated ? markers, values are bound
+                        tuple(id_batch),
+                    ).fetchall()
+                    details.update({str(row["mem_id"]): row for row in detail_rows})
+                top = [item for item in top if item["mem_id"] in details]
                 for item in top:
-                    self._conn.execute(
+                    detail = details[item["mem_id"]]
+                    item["text"] = str(detail["text"])
+                    item["entities"] = json.loads(detail["entities_json"] or "[]")
+                    item["metadata"] = json.loads(detail["meta_json"] or "{}")
+                if top:
+                    self._conn.executemany(
                         "UPDATE hybrid_memories SET last_used_at = ?, use_count = use_count + 1 WHERE mem_id = ?",
-                        (ref_now, item["mem_id"]),
+                        [(ref_now, item["mem_id"]) for item in top],
                     )
-                self._conn.commit()
-            return top
+                    self._conn.commit()
+        return top
 
     def decay_and_dedupe(
         self,
@@ -2877,6 +3011,13 @@ class CelinaMemory:
             ).fetchall()
 
             surviving: list[tuple[str, list[int]]] = []
+            # A pair whose MinHash estimate is >= any positive threshold must
+            # share at least one value at the same permutation index. Indexing
+            # each permutation value therefore preserves exact threshold
+            # semantics while avoiding comparisons with unrelated signatures.
+            minhash_buckets: list[dict[int, list[tuple[str, list[int]]]]] = [
+                {} for _ in range(_MINHASH_NUM_PERM)
+            ]
             for r in rows:
                 mid = str(r["mem_id"])
                 ret = compute_ebbinghaus_decay(
@@ -2899,9 +3040,17 @@ class CelinaMemory:
                     "UPDATE hybrid_memories SET retention = ? WHERE mem_id = ?", (ret, mid)
                 )
                 sig = json.loads(r["minhash_json"] or "[]")
+                if jaccard_threshold <= 0:
+                    candidates = surviving
+                else:
+                    candidate_map: dict[str, list[int]] = {}
+                    for idx, value in enumerate(sig[:_MINHASH_NUM_PERM]):
+                        for candidate in minhash_buckets[idx].get(value, []):
+                            candidate_map[candidate[0]] = candidate[1]
+                    candidates = list(candidate_map.items())
                 is_dup = any(
                     _minhash_jaccard(sig, prev_sig) >= jaccard_threshold
-                    for _, prev_sig in surviving
+                    for _, prev_sig in candidates
                 )
                 if is_dup:
                     self._conn.execute(
@@ -2911,6 +3060,8 @@ class CelinaMemory:
                     deduped += 1
                 else:
                     surviving.append((mid, sig))
+                    for idx, value in enumerate(sig[:_MINHASH_NUM_PERM]):
+                        minhash_buckets[idx].setdefault(value, []).append((mid, sig))
 
             self._conn.commit()
         return {

@@ -82,6 +82,17 @@ def _wait_and_reap(proc: subprocess.Popen, timeout: float) -> int | None:
             return None
 
 
+def _terminate_and_reap(proc: subprocess.Popen, *, grace_seconds: float = 1.0) -> None:
+    """Best-effort graceful stop followed by bounded kill-and-reap."""
+    if proc.poll() is not None:
+        return
+    try:
+        proc.terminate()
+    except OSError:
+        pass
+    _wait_and_reap(proc, grace_seconds)
+
+
 def _communicate_and_reap(proc: subprocess.Popen, input: bytes | None, timeout: float) -> None:
     """communicate() with a deadline that kills the child on timeout.
 
@@ -638,7 +649,8 @@ def _try_speak_kokoro(lang_code: str, text: str, gen: int) -> bool:
     try:
         import numpy as np
         from kokoro_onnx import Kokoro
-    except Exception:
+    except Exception as exc:
+        logger.debug("Kokoro TTS unavailable; falling back: %s", exc)
         return False
 
     # Cache Kokoro instance across sentences to avoid per-sentence model reload.
@@ -654,6 +666,7 @@ def _try_speak_kokoro(lang_code: str, text: str, gen: int) -> bool:
     fd, wav_path = tempfile.mkstemp(prefix="celina_kokoro_", suffix=".wav")
     os.close(fd)
     os.chmod(wav_path, 0o600)
+    player: subprocess.Popen | None = None
     try:
         voice_name = config.KOKORO_VOICE_EN if lang_code == "en" else config.KOKORO_VOICE_HI
         kokoro_lang = "en-us" if lang_code == "en" else "hi"
@@ -684,8 +697,15 @@ def _try_speak_kokoro(lang_code: str, text: str, gen: int) -> bool:
             _ACTIVE_TTS_PROCS[:] = [p for p in _ACTIVE_TTS_PROCS if p.poll() is None]
         return True
     except Exception:
+        logger.exception("Kokoro TTS failed; falling back to the next voice backend")
+        if player is not None:
+            _terminate_and_reap(player)
         return False
     finally:
+        if player is not None and player.poll() is None:
+            _terminate_and_reap(player)
+        with _TTS_LOCK:
+            _ACTIVE_TTS_PROCS[:] = [proc for proc in _ACTIVE_TTS_PROCS if proc.poll() is None]
         try:
             os.remove(wav_path)
         except OSError:
@@ -782,6 +802,8 @@ def _speak_segment(lang_code: str, text: str, gen: int, emotion_tag: str | None 
         fd, wav_path = tempfile.mkstemp(prefix="celina_tts_", suffix=".wav")
         os.close(fd)
         os.chmod(wav_path, 0o600)
+        synth: subprocess.Popen | None = None
+        player: subprocess.Popen | None = None
         try:
             synth = subprocess.Popen(
                 [*piper_cmd, "--model", str(model_path), "--output_file", wav_path],
@@ -791,15 +813,12 @@ def _speak_segment(lang_code: str, text: str, gen: int, emotion_tag: str | None 
             )
             with _TTS_LOCK:
                 if gen != _TTS_GEN:
-                    synth.terminate()
                     return
                 _ACTIVE_TTS_PROCS[:] = [p for p in _ACTIVE_TTS_PROCS if p.poll() is None]
                 _ACTIVE_TTS_PROCS.append(synth)
             _communicate_and_reap(synth, text.encode("utf-8"), 20)
             with _TTS_LOCK:
                 _ACTIVE_TTS_PROCS[:] = [p for p in _ACTIVE_TTS_PROCS if p.poll() is None]
-
-            with _TTS_LOCK:
                 if gen != _TTS_GEN:
                     return
 
@@ -817,7 +836,6 @@ def _speak_segment(lang_code: str, text: str, gen: int, emotion_tag: str | None 
                     )
                     with _TTS_LOCK:
                         if gen != _TTS_GEN:
-                            player.terminate()
                             return
                         _ACTIVE_TTS_PROCS[:] = [p for p in _ACTIVE_TTS_PROCS if p.poll() is None]
                         _ACTIVE_TTS_PROCS.append(player)
@@ -826,8 +844,13 @@ def _speak_segment(lang_code: str, text: str, gen: int, emotion_tag: str | None 
                         _ACTIVE_TTS_PROCS[:] = [p for p in _ACTIVE_TTS_PROCS if p.poll() is None]
                     return
         except Exception:
-            pass
+            logger.exception("Piper TTS or audio playback failed; trying fallback voice")
         finally:
+            for child in (player, synth):
+                if child is not None and child.poll() is None:
+                    _terminate_and_reap(child)
+            with _TTS_LOCK:
+                _ACTIVE_TTS_PROCS[:] = [p for p in _ACTIVE_TTS_PROCS if p.poll() is None]
             try:
                 os.remove(wav_path)
             except OSError:
@@ -836,6 +859,7 @@ def _speak_segment(lang_code: str, text: str, gen: int, emotion_tag: str | None 
     # Fallback: lightweight espeak-ng with matching language voice (-v te / -v hi / -v en-gb)
     if shutil.which("espeak-ng"):
         espeak_voice = config.get_espeak_for_lang(lang_code)
+        proc: subprocess.Popen | None = None
         try:
             proc = subprocess.Popen(
                 ["espeak-ng", "-v", espeak_voice, "-s", "160", text],
@@ -844,15 +868,17 @@ def _speak_segment(lang_code: str, text: str, gen: int, emotion_tag: str | None 
             )
             with _TTS_LOCK:
                 if gen != _TTS_GEN:
-                    proc.terminate()
                     return
                 _ACTIVE_TTS_PROCS[:] = [p for p in _ACTIVE_TTS_PROCS if p.poll() is None]
                 _ACTIVE_TTS_PROCS.append(proc)
             _wait_and_reap(proc, 30)
+        except Exception:
+            logger.exception("espeak-ng TTS failed")
+        finally:
+            if proc is not None and proc.poll() is None:
+                _terminate_and_reap(proc)
             with _TTS_LOCK:
                 _ACTIVE_TTS_PROCS[:] = [p for p in _ACTIVE_TTS_PROCS if p.poll() is None]
-        except Exception:
-            pass
 
 
 def is_speaking() -> bool:

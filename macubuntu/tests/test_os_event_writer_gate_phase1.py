@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 
 import pytest
 
@@ -90,6 +91,30 @@ def test_spotlight_lease_covers_refresh_and_close(event_monitor, monkeypatch):
     assert calls == ["refresh", "close"]
     with writer_gate.maintenance_lease(root):
         pass
+
+
+def test_spotlight_refresh_scheduler_runs_in_background_and_coalesces(event_monitor, monkeypatch):
+    _root, monitor = event_monitor
+    started = threading.Event()
+    finish = threading.Event()
+    calls = []
+
+    def slow_refresh():
+        started.set()
+        finish.wait(timeout=3)
+        calls.append("done")
+        return 1
+
+    monkeypatch.setattr(monitor, "_refresh_spotlight_with_lease", slow_refresh)
+    assert monitor.schedule_spotlight_refresh()
+    assert started.wait(timeout=1)
+    assert not monitor.schedule_spotlight_refresh()
+    finish.set()
+    deadline = time.monotonic() + 2
+    while monitor._spotlight_refresh_in_progress and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert calls == ["done"]
+    assert not monitor._spotlight_refresh_in_progress
 
 
 def test_refresh_exception_releases_lease(event_monitor, monkeypatch):
@@ -243,7 +268,7 @@ def test_event_daemon_holds_lease_for_idle_loop_and_cleanup(event_monitor, monke
         def poll_once(self):
             confirm_locked("poll")
 
-        def maybe_refresh_spotlight(self):
+        def schedule_spotlight_refresh(self):
             confirm_locked("refresh")
 
     monkeypatch.setattr(os_events, "OSEventMonitor", FakeMonitor)
@@ -301,7 +326,10 @@ def test_event_oneshot_holds_lease_until_poll_returns(event_monitor, monkeypatch
         pass
 
 
-def test_event_daemon_exception_cleans_up_before_releasing_gate(event_monitor, monkeypatch):
+def test_event_daemon_poll_exception_is_logged_and_cleanup_releases_gate(
+    event_monitor, monkeypatch, caplog
+):
+    import signal
     import sys
 
     root, _ = event_monitor
@@ -326,10 +354,13 @@ def test_event_daemon_exception_cleans_up_before_releasing_gate(event_monitor, m
     monkeypatch.setattr(os_events.ios_ancs, "stop_ios_bridge", lambda: check_held("bridge-stop"))
     monkeypatch.setattr(os_events.atexit, "register", lambda _f: None)
     monkeypatch.setattr(os_events.atexit, "unregister", lambda _f: calls.append("unregister"))
-    monkeypatch.setattr(os_events.signal, "signal", lambda *_: None)
+    handlers = {}
+    monkeypatch.setattr(os_events.signal, "signal", lambda sig, fn: handlers.update({sig: fn}))
+    monkeypatch.setattr(os_events.time, "sleep", lambda _seconds: handlers[signal.SIGTERM]())
     monkeypatch.setattr(sys, "argv", ["os_events", "--daemon"])
-    with pytest.raises(RuntimeError, match="poll failed"):
+    with caplog.at_level("ERROR", logger=os_events.__name__):
         os_events.main()
+    assert "OS event monitor poll failed" in caplog.text
     assert calls == ["thaw", "bridge-stop", "unregister"]
     with writer_gate.maintenance_lease(root):
         pass

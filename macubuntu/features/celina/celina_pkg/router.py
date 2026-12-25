@@ -10,11 +10,12 @@
 """
 
 import argparse
-import ctypes
 import contextlib
 import contextvars
+import ctypes
 import dataclasses
 import datetime
+import email.utils
 import functools
 import gc
 import hashlib
@@ -22,6 +23,7 @@ import json
 import logging
 import math
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -35,6 +37,30 @@ from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger("celina.router")
+_HTTP_REQUEST_CANCEL_EVENT: contextvars.ContextVar[threading.Event | None] = contextvars.ContextVar(
+    "celina_http_request_cancel_event", default=None
+)
+
+
+def _retry_after_seconds(
+    value: str | None, *, now: datetime.datetime | None = None
+) -> float | None:
+    """Parse delta-seconds or HTTP-date Retry-After, capped to a safe wait."""
+    if not value:
+        return None
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        try:
+            parsed = email.utils.parsedate_to_datetime(value)
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=datetime.timezone.utc)
+            current = now or datetime.datetime.now(datetime.timezone.utc)
+            seconds = (parsed - current).total_seconds()
+        except (TypeError, ValueError, OverflowError):
+            return None
+    return min(30.0, max(0.0, seconds))
+
 
 from . import l0_cache
 from .l0_cache import get_l0_cache
@@ -99,11 +125,11 @@ import requests
 
 from . import (
     automation,
-    events,
     cache,
     capabilities,
     config,
     context_compressor,
+    events,
     everyday_agents,
     # Re-exported for compatibility: tests patch router.everyday_trainer.
     everyday_trainer,  # noqa: F401
@@ -590,8 +616,15 @@ def _trace_pipeline(ask):
         # Exposed so a test or a caller can correlate the events it is about to
         # cause with the reply it gets back.
         self.last_request_id = request_id
-        events.emit("pipeline.start", {"input_len": len(text.strip()), "request_id": request_id})
+        cancel_event = threading.Event()
+        cancel_lock, active_cancel_events = self._request_cancel_state()
+        with cancel_lock:
+            active_cancel_events.add(cancel_event)
+        cancel_token = _HTTP_REQUEST_CANCEL_EVENT.set(cancel_event)
         try:
+            events.emit(
+                "pipeline.start", {"input_len": len(text.strip()), "request_id": request_id}
+            )
             reply = ask(self, text, *args, **kwargs)
         except Exception:
             events.emit(
@@ -616,6 +649,10 @@ def _trace_pipeline(ask):
         finally:
             _pipeline_result.reset(token)
             events.reset_request_id(request_token)
+            _HTTP_REQUEST_CANCEL_EVENT.reset(cancel_token)
+            cancel_lock, active_cancel_events = self._request_cancel_state()
+            with cancel_lock:
+                active_cancel_events.discard(cancel_event)
 
     return traced
 
@@ -636,6 +673,8 @@ class CelinaRouter:
         self.cache = response_cache if response_cache is not None else cache.get_cache()
         self.last_trace: TurnTrace | None = None
         self._http: requests.Session = _build_pooled_session()
+        self._request_cancel_lock = threading.Lock()
+        self._active_request_cancel_events: set[threading.Event] = set()
         self._last_warm_ts: float = 0.0
         self._compute_why: str | None = None
         self._session_tier: int | float | None = None
@@ -645,6 +684,27 @@ class CelinaRouter:
         self._last_gear05_response: Any | None = None
         # Lazily built on first /bg or /jobs use; None until then.
         self._supervisor: Any | None = None
+
+    def _request_cancel_state(self) -> tuple[threading.Lock, set[threading.Event]]:
+        """Lazily initialize cancellation state for normally or partially constructed routers."""
+        lock = getattr(self, "_request_cancel_lock", None)
+        if lock is None:
+            lock = threading.Lock()
+            self._request_cancel_lock = lock
+        active = getattr(self, "_active_request_cancel_events", None)
+        if active is None:
+            active = set()
+            self._active_request_cancel_events = active
+        return lock, active
+
+    def cancel_pending_requests(self) -> int:
+        """Cancel all current router requests at their next retry/response boundary."""
+        lock, active_events = self._request_cancel_state()
+        with lock:
+            active = tuple(active_events)
+        for cancel_event in active:
+            cancel_event.set()
+        return len(active)
 
     @property
     def conversation_id(self) -> str:
@@ -1466,24 +1526,41 @@ class CelinaRouter:
         headers: dict[str, str] | None = None,
         retries: int = 3,
         stream: bool = False,
+        cancel_event: threading.Event | None = None,
     ) -> requests.Response:
-        """Executes pooled HTTP/1.1 keep-alive POST with backoff retries on transient 5xx/network blips."""
+        """POST with bounded, cancellable jittered retries on transient network failures."""
+        if cancel_event is None:
+            cancel_event = _HTTP_REQUEST_CANCEL_EVENT.get()
         last_exc: Exception | None = None
         for attempt in range(retries):
+            if cancel_event is not None and cancel_event.is_set():
+                raise RuntimeError("HTTP request retry cancelled")
+            retry_after: float | None = None
             try:
                 resp = self._http.post(
                     url, headers=headers, json=payload, timeout=timeout, stream=stream
                 )
-                if resp.status_code in {429, 502, 503, 504} and attempt < retries - 1:
+                if cancel_event is not None and cancel_event.is_set():
                     resp.close()
-                    time.sleep(1.5 * (attempt + 1))
-                    continue
-                return resp
+                    raise RuntimeError("HTTP request cancelled")
+                if resp.status_code in {429, 502, 503, 504} and attempt < retries - 1:
+                    retry_after = _retry_after_seconds(resp.headers.get("Retry-After"))
+                    resp.close()
+                else:
+                    return resp
             except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as exc:
                 last_exc = exc
                 if attempt == retries - 1:
                     raise
-                time.sleep(1.5 * (attempt + 1))
+            if retry_after is not None:
+                delay = min(30.0, retry_after + random.uniform(0.0, 0.25))
+            else:
+                delay = min(30.0, 1.5 * (attempt + 1) * random.uniform(0.8, 1.2))
+            if cancel_event is not None:
+                if cancel_event.wait(delay):
+                    raise RuntimeError("HTTP request retry cancelled")
+            else:
+                time.sleep(delay)
         assert last_exc is not None
         raise last_exc
 

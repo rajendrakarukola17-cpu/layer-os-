@@ -18,6 +18,7 @@ import argparse
 import atexit
 import datetime
 import json
+import logging
 import os
 import re
 import shutil
@@ -40,6 +41,7 @@ from . import (
     spotlight_index,
 )
 
+_LOG = logging.getLogger(__name__)
 ApprovalCallback = Callable[[str, str], bool]
 
 WATCHED_USER_SERVICES: tuple[str, ...] = (
@@ -528,6 +530,7 @@ class OSEventMonitor:
             )
         )
         self._last_spotlight_refresh: float = 0.0
+        self._spotlight_refresh_in_progress = False
         self._lock = threading.Lock()
         self._latest_usb_alert: dict[str, Any] | None = None
         self._dbus_failed_units: set[str] = set()
@@ -558,16 +561,10 @@ class OSEventMonitor:
             else:
                 self._dbus_failed_units.discard(clean)
 
-    @_with_event_writer_lease
-    def maybe_refresh_spotlight(
-        self, *, interval_sec: float = 900.0, now: float | None = None
-    ) -> int:
-        ts = now if now is not None else time.time()
-        if ts - self._last_spotlight_refresh < interval_sec:
-            return 0
-        self._last_spotlight_refresh = ts
-        idx = spotlight_index.SpotlightIndex()
+    def _refresh_spotlight_work(self) -> int:
+        idx = None
         try:
+            idx = spotlight_index.SpotlightIndex()
             count = idx.refresh()
             # Incrementally refresh semantic document chunks ONLY on AC power with >=2 GB free RAM
             on_battery = False
@@ -587,9 +584,51 @@ class OSEventMonitor:
                         pass
             return count
         except Exception:
-            return 0
+            _LOG.exception("Spotlight indexing failed")
+            raise
         finally:
-            idx.close()
+            if idx is not None:
+                idx.close()
+
+    @_with_event_writer_lease
+    def _refresh_spotlight_with_lease(self) -> int:
+        return self._refresh_spotlight_work()
+
+    @_with_event_writer_lease
+    def maybe_refresh_spotlight(
+        self, *, interval_sec: float = 900.0, now: float | None = None
+    ) -> int:
+        ts = now if now is not None else time.time()
+        if ts - self._last_spotlight_refresh < interval_sec:
+            return 0
+        self._last_spotlight_refresh = ts
+        return self._refresh_spotlight_work()
+
+    def schedule_spotlight_refresh(self, *, interval_sec: float = 900.0) -> bool:
+        """Launch slow indexing away from the event poll thread, at most once at a time."""
+        ts = time.time()
+        with self._lock:
+            if (
+                self._spotlight_refresh_in_progress
+                or ts - self._last_spotlight_refresh < interval_sec
+            ):
+                return False
+            self._last_spotlight_refresh = ts
+            self._spotlight_refresh_in_progress = True
+
+        def worker() -> None:
+            try:
+                self._refresh_spotlight_with_lease()
+            except Exception:
+                # The worker logs its indexing failure; keep daemon thread exceptions contained.
+                pass
+            finally:
+                with self._lock:
+                    self._spotlight_refresh_in_progress = False
+
+        thread = threading.Thread(target=worker, name="spotlight-index-refresh", daemon=True)
+        thread.start()
+        return True
 
     @_with_event_writer_lease
     def poll_once(self, *, now: datetime.datetime | None = None) -> dict[str, Any]:
@@ -1186,8 +1225,14 @@ def _run_event_loop(args: argparse.Namespace) -> None:
 
         interval = max(2.0, float(args.interval))
         while not stop_flag["stop"]:
-            mon.poll_once()
-            mon.maybe_refresh_spotlight()
+            try:
+                mon.poll_once()
+            except Exception:
+                _LOG.exception("OS event monitor poll failed; continuing daemon loop")
+            try:
+                mon.schedule_spotlight_refresh()
+            except Exception:
+                _LOG.exception("Spotlight refresh failed; continuing daemon loop")
             time.sleep(interval)
     finally:
         # Cleanup normally occurs before the enclosing main lease is released.
