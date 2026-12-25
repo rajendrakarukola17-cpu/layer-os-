@@ -70,11 +70,10 @@ def test_retry_after_accepts_http_date():
 
 def test_router_cancel_pending_requests_reaches_active_ask_context():
     session = _Session([_Response(503)])
-    instance = SimpleNamespace(
-        _request_cancel_lock=threading.Lock(),
-        _active_request_cancel_events=set(),
-        _http=session,
-    )
+    instance = router.CelinaRouter.__new__(router.CelinaRouter)
+    instance._request_cancel_lock = threading.Lock()
+    instance._active_request_cancel_events = set()
+    instance._http = session
     entered = threading.Event()
     release = threading.Event()
     captured: list[threading.Event] = []

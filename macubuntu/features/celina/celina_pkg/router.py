@@ -614,8 +614,9 @@ def _trace_pipeline(ask):
         # cause with the reply it gets back.
         self.last_request_id = request_id
         cancel_event = threading.Event()
-        with self._request_cancel_lock:
-            self._active_request_cancel_events.add(cancel_event)
+        cancel_lock, active_cancel_events = self._request_cancel_state()
+        with cancel_lock:
+            active_cancel_events.add(cancel_event)
         cancel_token = _HTTP_REQUEST_CANCEL_EVENT.set(cancel_event)
         try:
             events.emit("pipeline.start", {"input_len": len(text.strip()), "request_id": request_id})
@@ -644,8 +645,9 @@ def _trace_pipeline(ask):
             _pipeline_result.reset(token)
             events.reset_request_id(request_token)
             _HTTP_REQUEST_CANCEL_EVENT.reset(cancel_token)
-            with self._request_cancel_lock:
-                self._active_request_cancel_events.discard(cancel_event)
+            cancel_lock, active_cancel_events = self._request_cancel_state()
+            with cancel_lock:
+                active_cancel_events.discard(cancel_event)
 
     return traced
 
@@ -676,10 +678,23 @@ class CelinaRouter:
         self.os_world_model = os_world_model or OSWorldModel()
         self._last_gear05_response: Any | None = None
 
+    def _request_cancel_state(self) -> tuple[threading.Lock, set[threading.Event]]:
+        """Lazily initialize cancellation state for normally or partially constructed routers."""
+        lock = getattr(self, "_request_cancel_lock", None)
+        if lock is None:
+            lock = threading.Lock()
+            self._request_cancel_lock = lock
+        active = getattr(self, "_active_request_cancel_events", None)
+        if active is None:
+            active = set()
+            self._active_request_cancel_events = active
+        return lock, active
+
     def cancel_pending_requests(self) -> int:
         """Cancel all current router requests at their next retry/response boundary."""
-        with self._request_cancel_lock:
-            active = tuple(self._active_request_cancel_events)
+        lock, active_events = self._request_cancel_state()
+        with lock:
+            active = tuple(active_events)
         for cancel_event in active:
             cancel_event.set()
         return len(active)
