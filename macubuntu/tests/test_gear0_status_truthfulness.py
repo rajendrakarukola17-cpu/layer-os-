@@ -40,5 +40,5 @@ def test_status_does_not_call_a_present_router_artifact_healthy(
 
     status = gear0_status.status_gear0()
 
-    assert "route=gguf" in status
+    assert "route=configured-unverified" in status
     assert "Router GGUF file is present; load, health, and inference were not checked." in status

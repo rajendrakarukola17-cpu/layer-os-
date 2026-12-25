@@ -39,7 +39,7 @@ def status_gear0() -> str:
         lines.append(
             "Neural embed/rerank/extract are disabled; deterministic/hash/regex fallbacks are used."
         )
-        if backends.get("route") == "gguf":
+        if backends.get("route") == "configured-unverified":
             lines.append(
                 "Router GGUF file is present; load, health, and inference were not checked."
             )

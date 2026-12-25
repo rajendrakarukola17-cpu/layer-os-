@@ -1197,9 +1197,7 @@ class MemoryDB:
                 ).fetchall()
                 if old_rows:
                     superseded_count = len(old_rows)
-                    old_keys = [
-                        f"{r['subject']}|{r['predicate']}|{r['object']}" for r in old_rows
-                    ]
+                    old_keys = [f"{r['subject']}|{r['predicate']}|{r['object']}" for r in old_rows]
                     self._conn.execute(
                         """
                         UPDATE kg_triples SET valid_until = ?, confidence = 0.2
@@ -2772,7 +2770,7 @@ class CelinaMemory:
             "SELECT ? AS root" if i == 0 else "SELECT ?" for i in range(len(roots))
         )
         with self._lock:
-            rows = self._conn.execute(  # nosec B608 — fixed placeholder fragments; values remain bound
+            rows = self._conn.execute(
                 f"""
                 WITH RECURSIVE roots(root) AS ({root_selects}),
                 walk(root, node, depth, path) AS (
@@ -2799,7 +2797,7 @@ class CelinaMemory:
                 JOIN node_depths AS nd ON nd.node = ent.value
                 WHERE hm.archived = 0
                 GROUP BY hm.mem_id
-                """,
+                """,  # nosec B608 — root-select SQL fragments are fixed; all values are bound
                 (*roots, max_hops),
             ).fetchall()
         return {str(row["mem_id"]): int(row["min_hop"]) for row in rows}
@@ -2971,7 +2969,7 @@ class CelinaMemory:
                     placeholders = ",".join("?" for _ in id_batch)
                     detail_rows = self._conn.execute(
                         f"SELECT mem_id, text, entities_json, meta_json FROM hybrid_memories "
-                        f"WHERE archived = 0 AND mem_id IN ({placeholders})",
+                        f"WHERE archived = 0 AND mem_id IN ({placeholders})",  # nosec B608 — generated ? markers, values are bound
                         tuple(id_batch),
                     ).fetchall()
                     details.update({str(row["mem_id"]): row for row in detail_rows})

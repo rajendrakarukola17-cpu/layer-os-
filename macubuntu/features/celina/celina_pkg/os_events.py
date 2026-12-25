@@ -608,7 +608,10 @@ class OSEventMonitor:
         """Launch slow indexing away from the event poll thread, at most once at a time."""
         ts = time.time()
         with self._lock:
-            if self._spotlight_refresh_in_progress or ts - self._last_spotlight_refresh < interval_sec:
+            if (
+                self._spotlight_refresh_in_progress
+                or ts - self._last_spotlight_refresh < interval_sec
+            ):
                 return False
             self._last_spotlight_refresh = ts
             self._spotlight_refresh_in_progress = True

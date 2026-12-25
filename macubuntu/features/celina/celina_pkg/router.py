@@ -42,7 +42,9 @@ _HTTP_REQUEST_CANCEL_EVENT: contextvars.ContextVar[threading.Event | None] = con
 )
 
 
-def _retry_after_seconds(value: str | None, *, now: datetime.datetime | None = None) -> float | None:
+def _retry_after_seconds(
+    value: str | None, *, now: datetime.datetime | None = None
+) -> float | None:
     """Parse delta-seconds or HTTP-date Retry-After, capped to a safe wait."""
     if not value:
         return None
@@ -58,6 +60,7 @@ def _retry_after_seconds(value: str | None, *, now: datetime.datetime | None = N
         except (TypeError, ValueError, OverflowError):
             return None
     return min(30.0, max(0.0, seconds))
+
 
 from . import l0_cache
 from .l0_cache import get_l0_cache
@@ -619,7 +622,9 @@ def _trace_pipeline(ask):
             active_cancel_events.add(cancel_event)
         cancel_token = _HTTP_REQUEST_CANCEL_EVENT.set(cancel_event)
         try:
-            events.emit("pipeline.start", {"input_len": len(text.strip()), "request_id": request_id})
+            events.emit(
+                "pipeline.start", {"input_len": len(text.strip()), "request_id": request_id}
+            )
             reply = ask(self, text, *args, **kwargs)
         except Exception:
             events.emit(
