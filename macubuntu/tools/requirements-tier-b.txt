@@ -11,6 +11,6 @@
 cryptography==51.0.1
 pycryptodomex==3.24.2
 requests==2.34.2
-protobuf==7.37.0
+protobuf==7.37.1
 srp==1.0.22
 aiohttp==3.14.5
